@@ -3,7 +3,7 @@
 Puts the Re:OWON firmware on an OWON HDS307S oscilloscope over USB, updates it, and goes back to the original firmware.
 To use it, read [INSTALL.md](INSTALL.md).
 
-- `flash/ramloader.html`: the page, for a browser with Web Serial. Open it from the disk; it needs `ramlaunch/` beside `flash/`.
+- `flash/ramloader.html`: the page, for a browser with Web Serial. On the web it loads the newest release itself; opened from the disk you choose the file. It needs `ramlaunch/` beside `flash/`.
 - `flash/reowon.mjs`: the command line tool. Run `npm ci` here once, then `node flash/reowon.mjs --help`.
 - `ramloader/`: the program that both start in the memory of the scope (Rust); its protocol is in `ramloader/README.md`.
 - `ramlaunch/`: starts it from the original firmware V8.8.2.
