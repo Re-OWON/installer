@@ -22,7 +22,7 @@ pub const JUMP_RECORD_AT: u32 = 0x0D_0000;
 /// the preamble, the command 0xC9, the command 0x03 with the address, and the CRC-16 (polynomial
 /// 0x8005) of the two commands. Source: the recorded images of the configuration flash that hold
 /// it; the CRC-32 of its first 16 bytes, 0x9B11_A660, was read back on a scope, and the CRC-16 rule
-/// gives that of a file TD wrote (docs/18-fpga-multiboot.md, "Flash layout").
+/// gives that of a file TD wrote (docs/developer/18-fpga-multiboot.md, "Flash layout").
 pub const JUMP_RECORD: [u8; 22] = [
     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xCC, 0x55, 0xAA, 0x33, 0xC9, 0x00, 0x00, 0x06,
     0x03, 0x10, 0x00, 0x00, 0x2E, 0xCD,

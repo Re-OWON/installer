@@ -38,7 +38,7 @@ const list = async () => JSON.parse(ports).filter(([path]) => existsSync(path)).
 process.exitCode = await startCommand(argv, {binding: {list, open: (options) => real.open(options)}});
 """
 
-# The original firmware's *IDN? answer, a host-visible format (docs/16-usb-scpi.md).
+# The original firmware's *IDN? answer, a host-visible format (docs/history/16-usb-scpi.md).
 STOCK_IDN = "OWON,HDS307S,12345678,V8.8.2"
 
 # Computes the exact byte stream stock_v8_8_2.js sends for loader.bin, on a recording transport (as stock_v8_8_2_test.py does).

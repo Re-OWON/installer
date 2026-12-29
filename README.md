@@ -9,7 +9,7 @@ To use it, read [INSTALL.md](INSTALL.md).
 - `ramloader/`: the program that both start in the memory of the scope (Rust); its protocol is in `ramloader/README.md`.
 - `agreement/`: tests that the loader and the firmware agree.
 - `webinstall/site_make.py` puts the page together for https://re-owon.github.io/installer/; `.github/workflows/page.yml` checks every change and publishes the page from `main`.
-- `firmware/`: the firmware sources. How an install works inside: `docs/17-dualboot-mcu.md` there.
+- `firmware/`: the firmware sources. How an install works inside: `docs/developer/17-dualboot-mcu.md` there.
 
 ## Build and test
 
