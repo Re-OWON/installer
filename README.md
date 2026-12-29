@@ -8,7 +8,7 @@ To use it, read [INSTALL.md](INSTALL.md).
 - `ramloader/`: the program that both start in the memory of the scope (Rust); its protocol is in `ramloader/README.md`.
 - `ramlaunch/`: starts it from the original firmware V8.8.2.
 - `agreement/`: tests that the loader and the firmware agree.
-- `firmware/`: the firmware sources. How an install works inside: `firmware/docs/17-dualboot-mcu.md`.
+- `firmware/`: the firmware sources. How an install works inside: `docs/17-dualboot-mcu.md` there.
 
 ## Build and test
 
