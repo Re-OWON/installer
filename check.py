@@ -9,6 +9,7 @@ Writes the target/ directories of cargo and temporary directories. One line per 
 The last line is VERDICT check PASS|FAIL. Exit 0 = PASS, 1 = FAIL, 2 = wrong usage.
 """
 import concurrent.futures
+import glob
 import os
 import subprocess
 import sys
@@ -40,7 +41,7 @@ def site():
 
 
 def python_tests():
-    tests = sorted("%s/%s" % (d, f) for d in ("flash", "ramlaunch") for f in os.listdir(os.path.join(HERE, d)) if f.endswith("_test.py"))
+    tests = sorted(f for d in ("flash", "ramlaunch") for f in glob.glob(d + "/*_test.py", root_dir=HERE))
     for name in tests:
         if name in NEED_EMULATOR:
             print("NOT RUN %s: needs emulator modules that are not in firmware/" % name)
