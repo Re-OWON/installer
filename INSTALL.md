@@ -10,9 +10,8 @@
 ## What you need
 
 - the charger, a USB cable, and a PC with 11 MB of room for each backup
-- the release file `REOWON.UPP`, and the installer of the same release
-- for **the page**: a desktop browser with Web Serial (Chromium, Chrome, Edge)
-- for **the tool**, `reowon.mjs`: Node.js 20 or newer; run `npm ci` once in the folder of the installer, then work in its folder `flash`
+- for **the page**, https://re-owon.github.io/installer/ : a desktop browser with Web Serial (Chromium, Chrome, Edge). It loads the release file itself
+- for **the tool**, `reowon.mjs`: the release file `REOWON.UPP` from https://github.com/Re-OWON/firmware/releases , the installer of the same release, and Node.js 20 or newer; run `npm ci` once in the folder of the installer, then work in its folder `flash`
 
 The page and the tool do the same. Use one of them. The page always shows the next step at the top.
 
@@ -20,7 +19,7 @@ The page and the tool do the same. Use one of them. The page always shows the ne
 
 1. Connect the charger and the USB cable, and switch the scope on.
 2. **Start the loader**, a small program that runs in the scope until it restarts.
-   Page: press "Connect", choose the release file, press "Start the loader". When the page asks, press "Connect" again and choose "HDS307S loader".
+   Page: press "Connect", then "Start the loader". If the page could not load the release file, or was opened from the disk, choose `REOWON.UPP` first. When the page asks, press "Connect" again and choose "HDS307S loader".
    Tool: `node reowon.mjs start REOWON.UPP`
 3. **Back up the scope** into a new, empty folder (`DIR`).
    Page: "Back up into a folder…". Tool: `node reowon.mjs backup DIR`
