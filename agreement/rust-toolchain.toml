@@ -1,0 +1,3 @@
+[toolchain]
+# The toolchain of ../ramloader and ../firmware/mcu; the tests run on the PC and need no target of the chip.
+channel = "nightly-2026-12-27"

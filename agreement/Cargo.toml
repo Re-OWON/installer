@@ -1,0 +1,30 @@
+# Host tests, their own workspace beside ramloader/: no .cargo/config.toml, so cargo builds for the PC.
+[workspace]
+resolver = "2"
+
+[package]
+name = "loader-agreement"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Host tests that the RAM loader's own copies of the flash map, formats, CRC, battery floor and USB driver agree with the bootloader, the app and the FPGA crate; tests only, never in a firmware image"
+
+[dev-dependencies]
+ramloader = { path = "../ramloader" }
+boot = { package = "hds307s-boot", path = "../firmware/mcu/boot" }   # layout, app, crc and link.x
+app = { path = "../firmware/mcu/app" }                # low_battery
+fpgamap = { path = "../firmware/mcu/fpgamap" }        # image, spi1bus
+settings = { path = "../firmware/mcu/settings" }      # loader_image
+drivers = { path = "../firmware/mcu/drivers" }        # adc, drive_flash
+# tests/cdc: the register model of `usbd` and the reference device (usb-device + usbd-serial)
+usbd = { path = "../firmware/mcu/usbd", default-features = false }
+usb-device = "0.3.3"
+usbd-serial = "0.2.2"
+critical-section = { version = "1", features = ["std"] }
+
+# The copy the firmware is built with (firmware/mcu/Cargo.toml says why): a patch holds only in its own workspace.
+[patch.crates-io]
+usb-device = { path = "../firmware/mcu/vendor/usb-device" }
+
+[profile.dev]
+opt-level = 1

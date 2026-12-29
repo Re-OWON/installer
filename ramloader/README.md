@@ -6,7 +6,7 @@ It is a workspace of its own beside `mcu/`: own `Cargo.toml`, `Cargo.lock`, tool
 no code of the app, and of the bootloader only the memory functions (`../mcu/memloops/src/loops.rs`, taken as a module);
 the direct dependencies are `gd32f3` and `cortex-m`. Where it must agree with
 them (flash map, app record, FPGA header, CRC-32, battery floor, image header) it holds its own copy, and the host tests
-of `../mcu/loader-agreement` compare each copy with the original.
+of `../agreement` compare each copy with the original.
 The library half has no hardware: `no_std`, no allocation, `forbid(unsafe_code)`. The binary half is the start-up code,
 the chip and the USB port; the image starts with the header of `src/image_header.rs`. Which file is in which half: "Code".
 The binary also holds the memory functions (crate `memloops`: `memcpy`, `memmove`, `memset`, `memcmp`, the ARM
@@ -15,7 +15,7 @@ in that crate.
 `src/cdc.rs` is a USB serial device for the loader: endpoint 0 and one CDC-ACM function, every descriptor in the one
 table of `src/cdc/descriptors.rs`. It has no data buffer: a received packet stays in its endpoint (NAK) until `read` takes
 it. A request it does not know is refused with STALL. `src/usb.rs` below it drives the chip's USB block by polling, with
-three fixed endpoints; `src/run/usb_registers.rs` is its access to the chip. `../mcu/loader-agreement/tests/cdc/` runs both on
+three fixed endpoints; `src/run/usb_registers.rs` is its access to the chip. `../agreement/tests/cdc/` runs both on
 a register model and compares them with `usb-device` + `usbd-serial`, the reference.
 Build: `cargo build --release` in `ramloader/`. Host tests, same directory: `cargo test --target
 x86_64-unknown-linux-gnu`; the test run of `mcu/` does not include them.
