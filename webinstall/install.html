@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Re:OWON installer</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #f4f6f9; --card: #ffffff; --text: #1a2028; --muted: #46525f; --line: #c9d1da;
+  --accent: #1b5ec9; --on-accent: #ffffff; --accent-soft: #e5eefc; --accent-text: #174fa8;
+  --danger: #a01c1c; --on-danger: #ffffff; --danger-soft: #fdecec;
+  --off: #e3e7ec; --on-off: #4d5864; --focus: #0b3d91;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12161b; --card: #1b2128; --text: #e7eaee; --muted: #a9b3be; --line: #38424d;
+    --accent: #8db8ff; --on-accent: #0a1526; --accent-soft: #1b2b45; --accent-text: #a9caff;
+    --danger: #ff9b9b; --on-danger: #2a0707; --danger-soft: #3a1c1f;
+    --off: #2a323b; --on-off: #a5afba; --focus: #cfe0ff;
+  }
+}
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header, main, footer { max-width: 52rem; margin: 0 auto; padding: 0 1rem; }
+header { padding-top: 1.5rem; }
+h1 { font-size: 1.5rem; margin: 0 0 .25rem; letter-spacing: .01em; }
+h2 { font-size: 1.15rem; margin: 0 0 .5rem; }
+h3 { font-size: 1rem; margin: 0 0 .25rem; }
+p { margin: 0 0 .6rem; }
+.lead { color: var(--muted); margin-bottom: 1rem; }
+.small { font-size: .875rem; }
+.muted { color: var(--muted); }
+section.card, .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.1rem; margin: 0 0 1rem; }
+section.card[data-next="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.step-no { display: inline-block; min-width: 1.6rem; height: 1.6rem; line-height: 1.6rem; text-align: center; border-radius: 50%; background: var(--accent-soft);
+  color: var(--accent-text); font-weight: 600; font-size: .9rem; margin-right: .4rem; }
+.badge { display: none; margin-left: .5rem; padding: 0 .5rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: .75rem; font-weight: 600;
+  vertical-align: middle; }
+section.card[data-next="true"] .badge { display: inline-block; }
+.next { border-left: 6px solid var(--accent); background: var(--accent-soft); }
+.next h2 { color: var(--accent-text); font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; margin-bottom: .2rem; }
+.next p { font-size: 1.1rem; font-weight: 600; margin: 0; }
+.warn, .error { border-left: 6px solid var(--danger); background: var(--danger-soft); }
+.warn p, .error p { margin-bottom: .4rem; }
+.warn strong, .error h2 { color: var(--danger); }
+.notice { border-left: 6px solid var(--accent); background: var(--card); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: .5rem 0; }
+.row .why { flex: 1 1 14rem; color: var(--muted); font-size: .875rem; }
+.files { list-style: none; margin: .5rem 0; padding: 0; }
+.files li { display: grid; grid-template-columns: 11rem 1fr; gap: .25rem .75rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--line); }
+.files .chosen { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; min-width: 0; overflow-wrap: anywhere; }
+.files .name { font-weight: 600; }
+button, input[type="file"]::file-selector-button { font: inherit; font-weight: 600; padding: .45rem .95rem; border-radius: 6px; border: 1px solid var(--accent);
+  background: transparent; color: var(--accent-text); cursor: pointer; }
+input[type="file"]::file-selector-button { margin-right: .6rem; }
+button[data-next="true"], input[type="file"][data-next="true"]::file-selector-button { background: var(--accent); color: var(--on-accent); }
+input[type="checkbox"][data-next="true"] { outline: 3px solid var(--accent); outline-offset: 2px; }
+button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+button:disabled, input[type="file"]:disabled::file-selector-button, input[type="file"]:disabled { background: var(--off); border-color: var(--line); color: var(--on-off); cursor: not-allowed; }
+input[type="file"] { font: inherit; max-width: 100%; }
+input[type="file"]:disabled { background: transparent; border: 0; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+label.check { display: flex; gap: .6rem; align-items: flex-start; margin: .6rem 0; }
+label.check input { flex: none; margin-top: .35rem; width: 1.1rem; height: 1.1rem; }
+section.boot { border: 2px solid var(--danger); }
+section.boot h2 { color: var(--danger); }
+progress { width: 100%; height: 1rem; accent-color: var(--accent); }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: .1rem 1rem; margin: .5rem 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.pill { display: inline-block; padding: 0 .6rem; border-radius: 999px; border: 1px solid var(--line); font-size: .875rem; }
+.pill[data-on="true"] { border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+table { border-collapse: collapse; width: 100%; font-size: .875rem; }
+th, td { text-align: left; padding: .2rem .5rem .2rem 0; border-top: 1px solid var(--line); }
+details { margin: .5rem 0; }
+.when-closed { overflow-wrap: anywhere; }
+details[open] + .when-closed { display: none; }
+summary { cursor: pointer; font-weight: 600; color: var(--accent-text); }
+footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
+[hidden] { display: none !important; }
+@media (max-width: 34rem) {
+  .files li { grid-template-columns: 1fr; }
+  section.card, .panel { padding: .85rem; }
+}
+@media (max-width: 26rem) { #card-restore .badge { margin-left: 2rem; } }   /* wraps below this long title: aligned with it */
+</style>
+</head>
+<body>
+<header>
+  <h1>Re:OWON installer</h1>
+  <p class="lead">Install or update the Re:OWON firmware on the scope, over the USB cable. This page runs on your computer and sends nothing anywhere.</p>
+</header>
+<main id="app"><noscript>This page needs JavaScript.</noscript></main>
+<script src="common/rl_wire.js"></script>
+<script src="common/rl_session.js"></script>
+<script src="common/rl_restore.js"></script>
+<script src="common/rl_start.js"></script>
+<script src="common/stock_v8_8_2.js"></script>
+<script src="stock_web_transport.js"></script>
+<script src="common/rl_stock.js"></script>
+<script src="rl_page_start.js"></script>
+<script src="rl_page_port.js"></script>
+<script src="rl_page_state.js"></script>
+<script>
+"use strict";
+// The one loader image this page writes through: the line of installer/common/ramloader.pin, null = none. ramloader_pin.py writes it.
+const LOADER_PIN = '{"sha256": "9e17bbc0f3ae991493bd57c556cf1c2c7403a1e81c761dfaf81d6b9b636f4f60", "image_length": 22472, "header_crc": "61d585d1", "read_only_length": 22472, "read_only_crc": "5beacee3"}';
+
+/* The drawing of the page. It shows what RL.allowedActions, RL.blockedBy, RL.nextStep, RL.nextControl, RL.leaveWarning, RL.leaveHeading, RL.singleFilesLine and the state of the
+   Controller say and decides nothing itself: every click goes to a Controller method. The elements are made once; `draw(state)` only sets their text,
+   `hidden` and `disabled`, so the focus and a chosen file survive every change of the state. */
+const RLPage = (() => {
+  const el = (tag, attrs = {}, ...kids) => {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs)) {
+      if (name === "class") node.className = value;
+      else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+      else node.setAttribute(name, value);
+    }
+    node.append(...kids);
+    return node;
+  };
+  const text = (id, parent) => parent.querySelector(`[data-id="${id}"]`);
+  const bytes = (n) => `${Number(n).toLocaleString("en-US")} bytes`;
+  const volts = (mv) => mv === null ? "not read" : `${(mv / 1000).toFixed(2)} V`;
+
+  // The card that holds the next step (a mark on a card, nothing is hidden).
+  const CARD_OF = {connect: "connect", chooseRelease: "connect", startLoader: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "connect", switch: "install", fixFiles: "install",
+    chooseBoot: "connect", confirmBoot: "install", confirmDisplay: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore"};
+  const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
+    stale: "Out of date: the scope was written after this backup."};
+  const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost", app: "Firmware runs", rescue: "Rescue mode", original: "Original firmware", started: "Loader started"};
+  const ACCESS_TEXT = ["Backup only", "Writable", "Writable", "Writable with its switch"];
+
+  let controller = null, last = null;
+  const ui = {gated: [], cards: {}};
+
+  // A button (or a file input) that the allowed actions switch, with the reason beside it while it is off.
+  function gated(action, control, reason) {
+    ui.gated.push({action, control, reason});
+    reason.id = reason.id || `why-${ui.gated.length}`;
+    control.setAttribute("aria-describedby", reason.id);
+    return control;
+  }
+  const why = () => el("span", {class: "why"});
+  const button = (label, action, onclick, cls = "") => gated(action, el("button", {type: "button", class: cls, onclick}, label), why());
+
+  async function pickFolder(mode, then) {
+    try { await then(await window.showDirectoryPicker({mode})); } catch (err) {
+      if (!err || err.name !== "AbortError") ui.notice = `The folder could not be opened (${err && err.message ? err.message : err}).`;
+    }
+    if (last) draw(last);
+  }
+
+  function download(name, data) {
+    const url = URL.createObjectURL(new Blob([data], {type: "application/octet-stream"}));
+    const link = el("a", {href: url, download: name});
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  function fileInput(label, onchoose, id) {
+    const input = el("input", {type: "file", id, "aria-label": label});
+    input.addEventListener("change", () => { const file = input.files[0]; input.value = ""; if (file) onchoose(file); });
+    return input;
+  }
+
+  function card(id, number, title, ...body) {
+    const section = el("section", {class: "card", id: `card-${id}`, "aria-labelledby": `h-${id}`},
+      el("h2", {id: `h-${id}`}, el("span", {class: "step-no", "aria-hidden": "true"}, String(number)), title, el("span", {class: "badge"}, "Next")), ...body);
+    ui.cards[id] = section;
+    return section;
+  }
+
+  function buildTop() {
+    return el("div", {},
+      el("section", {class: "panel next", id: "next", "aria-live": "polite"}, el("h2", {}, "Next step"), el("p", {"data-id": "next"})),
+      el("section", {class: "panel warn", id: "leave", role: "alert", hidden: ""},
+        el("p", {}, el("strong", {"data-id": "leaveHeading"})), el("p", {"data-id": "leave"})),
+      el("section", {class: "panel notice", id: "progress", hidden: ""}, el("p", {"data-id": "progress"}),
+        el("progress", {"data-id": "bar", max: "100", "aria-label": "Progress"})),
+      el("section", {class: "panel error", id: "error", role: "alert", hidden: ""}, el("h2", {}, "This did not work"), el("p", {"data-id": "errorText"}),
+        el("dl", {class: "facts"}, el("dt", {}, "The scope now"), el("dd", {"data-id": "errorNow"}), el("dt", {"data-id": "errorTodoLabel"}, "What to do"), el("dd", {"data-id": "errorTodo"}))),
+      el("section", {class: "panel notice", id: "message", role: "status", hidden: ""}, el("p", {"data-id": "message"})));
+  }
+
+  function buildConnect() {
+    const body = el("div", {},
+      el("p", {}, "Connect the scope with the USB cable; if it is off, switch it on. Press Connect and choose the scope in the list of the browser."),
+      el("div", {class: "row"}, el("span", {class: "pill", "data-id": "link"}), button("Connect", "connect", () => controller.connect())),
+      el("ul", {class: "files"}, fileRow("release", "Release file (REOWON.UPP)", (file) => controller.chooseRelease(file), () => controller.removeRelease())),
+      el("div", {class: "row"}, button("Start the loader", "startLoader", () => controller.startLoader())),
+      el("div", {class: "row"}, button("Read state", "readState", () => controller.readState())),
+      el("dl", {class: "facts", "data-id": "unit", hidden: ""},
+        el("dt", {}, "Loader"), el("dd", {"data-id": "version"}), el("dt", {}, "Battery"), el("dd", {"data-id": "battery"}),
+        el("dt", {}, "Chip"), el("dd", {"data-id": "chip"}), el("dt", {}, "Unfinished"), el("dd", {"data-id": "unfinished"})),
+      el("details", {"data-id": "areas", hidden: ""}, el("summary", {}, "Memory areas of the scope"),
+        el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Area"), el("th", {}, "Size"), el("th", {}, "Use"))), el("tbody", {"data-id": "areaRows"}))));
+    return card("connect", 1, "Connect the scope", body);
+  }
+
+  function buildBackup() {
+    const folder = el("div", {"data-id": "folder"},
+      el("div", {class: "row"},
+        button("Back up into a folder…", "backupFolder", () => pickFolder("readwrite", (dir) => controller.backupFolder(dir))),
+        button("Use the folder of an earlier backup…", "loadFolder", () => pickFolder("read", (dir) => controller.loadFolder(dir)))));
+    const downloads = el("div", {},
+      el("div", {class: "row"}, button("Download the backup files", "backupDownload", () => controller.backupDownload())),
+      el("div", {class: "row"}, el("label", {for: "backup-files"}, "Then choose the saved files again:"),
+        gated("loadFiles", el("input", {type: "file", id: "backup-files", multiple: "", onchange: (e) => { const list = [...e.target.files]; e.target.value = ""; if (list.length) controller.loadFiles(list); }}), why())));
+    const body = el("div", {},
+      el("p", {}, "Nothing is written to the scope before its whole content is saved. The page saves the flash, the drive, the FPGA images and the option bytes, reads them back from the disk and compares them with the scope."),
+      el("p", {}, el("span", {class: "pill", "data-id": "backup"})),
+      folder, el("details", {"data-id": "nofolder"}, el("summary", {}, "Without a folder: use downloads"), downloads));
+    ui.downloads = downloads;
+    return card("backup", 2, "Back up the scope", body);
+  }
+
+  const AREA_NAME = (area) => RL.AREA_LABEL[area].replace(/^the /, "").replace(/^./, (c) => c.toUpperCase());
+
+  /* One chooser: the file input while nothing is chosen, else the name, the size and Remove. `key` is an area or "release". */
+  function fileRow(key, label, onchoose, onremove, extra = []) {
+    const input = fileInput(label, onchoose, `file-${key}`);
+    const remove = gated("removeFile", el("button", {type: "button", onclick: onremove}, "Remove"), why());
+    remove.setAttribute("aria-label", `Remove: ${label}`);
+    const name = el("span", {class: "name"}), size = el("span", {class: "muted"});
+    const chosen = el("span", {class: "chosen", hidden: ""}, name, size, remove);
+    ui.rows[key] = {input, chosen, name, size};
+    return el("li", {}, el("label", {for: `file-${key}`}, label), el("span", {class: "chosen"}, input, chosen), ...extra);
+  }
+  const areaRow = (area, label = AREA_NAME(area), extra = []) =>
+    fileRow(area, label, (file) => controller.chooseFile(area, file), () => controller.removeFile(area), extra);
+
+  const RISK_UNDERSTOOD = "I understand that the scope may not start again if this step is interrupted.";
+
+  function buildInstall() {
+    const unfreeze = el("input", {type: "checkbox", id: "unfreeze", onchange: (e) => controller.setUnfreeze(e.target.checked)});
+    const confirm = el("input", {type: "checkbox", id: "confirm-boot", onchange: (e) => controller.setBootConfirmed(e.target.checked)});
+    const displayConfirm = el("input", {type: "checkbox", id: "confirm-display", onchange: (e) => controller.setDisplayConfirmed(e.target.checked)});
+    const install = button("Install", "install", () => controller.install());
+    Object.assign(ui, {unfreeze, confirm, displayConfirm, install});
+    const slotBSwitch = el("label", {class: "check", style: "grid-column: 1 / -1; margin: 0"}, unfreeze,
+      el("span", {}, "Allow writing FPGA slot B. This file then takes the place of the restore image of the release file: leave this off unless you know that you need it."));
+    return card("install", 3, "Install", el("div", {},
+      el("p", {}, "Install writes the bootloader, the app and both FPGA slots of the release file in one go and reads them back. A bootloader that the scope has already is not written again."),
+      el("p", {}, el("strong", {"data-id": "release"})),
+      el("details", {"data-id": "single"}, el("summary", {}, "Single files"),
+        el("ul", {class: "files"}, areaRow("drive"), areaRow("fpga_b", AREA_NAME("fpga_b"), [slotBSwitch]))),
+      el("p", {class: "small when-closed", "data-id": "singleFiles"}),
+      el("p", {class: "muted small", "data-id": "fileProblem"}),
+      el("p", {"data-id": "display", hidden: ""}),
+      el("div", {"data-id": "displayQuestion", hidden: ""},
+        el("p", {}, `${RL.UNTESTED_DISPLAY}. Do you want to go on?`),
+        el("label", {class: "check"}, displayConfirm, el("span", {}, "Yes, install on this scope all the same."))),
+      el("div", {"data-id": "risk", hidden: ""},
+        el("p", {}, "The bootloader starts everything else. If the cable or the battery fails while it is written, the scope may not start again."),
+        el("label", {class: "check"}, confirm, el("span", {}, RISK_UNDERSTOOD))),
+      el("div", {class: "row"}, install),
+      el("p", {class: "muted small"}, "Calibration data and option bytes are only read, never written.")));
+  }
+
+  // The way back: the original backup is chosen here, the backup of the scope as it is now is the one of card 2.
+  function buildRestore() {
+    const confirm = el("input", {type: "checkbox", id: "confirm-restore", onchange: (e) => controller.setRestoreConfirmed(e.target.checked)});
+    const files = el("input", {type: "file", id: "original-files", multiple: "",
+      onchange: (e) => { const list = [...e.target.files]; e.target.value = ""; if (list.length) controller.chooseOriginalFiles(list); }});
+    const remove = gated("removeFile", el("button", {type: "button", onclick: () => controller.removeOriginal()}, "Remove"), why());
+    remove.setAttribute("aria-label", "Remove: the original backup");
+    ui.restoreConfirm = confirm;
+    return card("restore", 4, "Back to the original firmware", el("div", {},
+      el("p", {}, "This writes the original firmware back from the backup taken before the first install on this scope: FPGA slot A, the app, then the bootloader. " +
+        "The Re:OWON firmware is gone after it. The drive and FPGA slot B are not written."),
+      el("p", {}, "It needs two backups: the one from before the first install, chosen here, and a new one of the scope as it is now, taken in step 2 into another folder."),
+      el("div", {class: "row", "data-id": "originalFolder"},
+        button("Choose the folder of the original backup…", "chooseOriginal", () => pickFolder("read", (dir) => controller.chooseOriginalFolder(dir)))),
+      el("ul", {class: "files"},
+        el("li", {"data-id": "originalFiles"}, el("label", {for: "original-files"}, "Files of the original backup"), el("span", {class: "chosen"}, gated("chooseOriginal", files, why()))),
+        el("li", {"data-id": "originalChosen", hidden: ""}, el("span", {}, "Original backup: "), el("span", {class: "chosen"}, el("span", {class: "name", "data-id": "originalName"}), remove))),
+      el("p", {}, "The bootloader is written last. If the cable or the battery fails while it is written, the scope may not start again. " +
+        "In two short moments of that write a power cut leaves a scope that does not start at all; it then needs the opened case and a debug probe."),
+      el("label", {class: "check"}, confirm, el("span", {}, RISK_UNDERSTOOD)),
+      el("div", {class: "row"}, button("Write the original firmware", "restore", () => controller.restoreOriginal(), "danger"))));
+  }
+
+  function build(host) {
+    ui.rows = {};
+    host.replaceChildren(buildTop(), buildConnect(), buildBackup(), buildInstall(), buildRestore(), el("footer", {},
+      el("p", {}, "This page runs on your computer and sends nothing anywhere. Opened from the web, it loads the release file from there."),
+      el("p", {}, "Backups and files stay on your disk. Close this page when you are done.")));
+    // the reasons sit beside their controls: move them after the control
+    for (const {control, reason} of ui.gated) control.after(reason);
+  }
+
+  const set = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+  const show = (node, on) => { node.hidden = !on; };
+
+  function progressLine(s) {
+    const p = s.progress, label = (area) => RL.AREA_LABEL[area] || area;
+    if (!p) return {line: `The page is ${RL.BUSY_TEXT[s.busy] || "working"}…`, value: null};
+    const part = p.total ? ` ${bytes(p.done)} of ${bytes(p.total)} (${Math.floor(100 * p.done / p.total)} %)` : "";
+    const lines = {
+      loader: `Sending the loader to the scope: ${p.done} of ${p.total} lines.`,
+      "loader-wait": "The loader is sent. The page waits until it runs on the scope.", read: `Reading ${p.area}:${part}`, check: `Checking ${label(p.area)} in the loader before writing:${part}`,
+      write: `Writing ${label(p.area)}:${part}`, boot: `Sending the bootloader to the loader:${part}`,
+      commit: `The loader writes the bootloader by itself. This takes up to ${Math.round(p.deadlineS || 0)} seconds.`,
+    };
+    return {line: lines[p.what] || `The page is ${RL.BUSY_TEXT[s.busy] || "working"}…`, value: p.total && p.what !== "commit" ? Math.floor(100 * p.done / p.total) : null};
+  }
+
+  function drawTop(s) {
+    const step = RL.nextStep(s), warning = RL.leaveWarning(s);
+    set(text("next", ui.top), step.text);
+    for (const [id, node] of Object.entries(ui.cards)) node.dataset.next = String(CARD_OF[step.id] === id);
+    show(text("leave", ui.top).parentElement, !!warning);
+    set(text("leave", ui.top), warning || "");
+    set(text("leaveHeading", ui.top), RL.leaveHeading(s));
+    const working = !!s.busy, bar = text("bar", ui.top);
+    show(bar.parentElement, working);
+    if (working) {
+      const {line, value} = progressLine(s);
+      set(text("progress", ui.top), line);
+      if (value === null) bar.removeAttribute("value"); else bar.value = value;
+    }
+    show(text("errorText", ui.top).parentElement, !!s.error);
+    if (s.error) { set(text("errorText", ui.top), s.error.text); set(text("errorNow", ui.top), s.error.now); set(text("errorTodo", ui.top), s.error.todo);
+      const same = s.error.todo === step.text;         // the banner above says it already
+      show(text("errorTodoLabel", ui.top), !same); show(text("errorTodo", ui.top), !same);
+    }
+    const note = s.message || ui.notice || "";
+    show(text("message", ui.top).parentElement, !!note);
+    set(text("message", ui.top), note);
+  }
+
+  function drawConnect(s) {
+    const c = ui.cards.connect;
+    const link = text("link", c);
+    set(link, LINK_TEXT[s.link]); link.dataset.on = String(s.link === "connected");
+    show(text("unit", c), !!s.unit); show(text("areas", c), !!s.unit);
+    if (!s.unit) return;
+    set(text("version", c), `version ${s.unit.version}`);
+    set(text("battery", c), volts(s.unit.batteryMv));
+    set(text("chip", c), s.unit.chipId);
+    set(text("unfinished", c), RL.unfinishedText(s));
+    const rows = text("areaRows", c);
+    rows.replaceChildren(...s.unit.areas.map((a) => el("tr", {}, el("td", {}, a.label), el("td", {}, bytes(a.length)), el("td", {}, ACCESS_TEXT[a.access]))));
+  }
+
+  // The name of a chosen file, with the version when the page loaded it itself.
+  const nameOf = (file) => file.version ? `${file.name}, version ${file.version}` : file.name;
+
+  // The rows of the files: name and size, or the chooser.
+  function drawFiles(s) {
+    const card = ui.cards.install, allowed = RL.allowedActions(s);
+    for (const [key, {input, chosen, name, size}] of Object.entries(ui.rows)) {
+      const file = key === "release" ? s.release : RL.isSingle(s, key) ? s.files[key] : null;
+      show(chosen, !!file); show(input, !file);
+      input.disabled = !!s.busy;
+      if (!file) continue;
+      set(name, nameOf(file));
+      set(size, bytes(file.length));
+    }
+    set(text("release", card), s.release ? `Release file: ${nameOf(s.release)}.` : RL.NO_RELEASE);
+    const boot = !!s.files.boot;
+    show(text("risk", card), boot);
+    card.classList.toggle("boot", boot); ui.install.classList.toggle("danger", boot);
+    ui.unfreeze.checked = s.unfreeze; ui.unfreeze.disabled = !allowed.setUnfreeze;
+    ui.confirm.checked = s.bootConfirmed; ui.confirm.disabled = !allowed.setBootConfirmed;
+    set(text("fileProblem", card), s.fileProblem || "");
+    const single = RL.singleFilesLine(s);
+    set(text("singleFiles", card), single || ""); show(text("singleFiles", card), !!single);
+  }
+
+  // The kind of the display is known from the proven backup; an untested one is asked about.
+  function drawDisplay(s) {
+    const card = ui.cards.install, known = s.backup === "proven" && !!s.display;
+    show(text("display", card), known); set(text("display", card), known ? s.display.text : "");
+    show(text("displayQuestion", card), known && RL.displayAsked(s));
+    ui.displayConfirm.checked = s.displayConfirmed; ui.displayConfirm.disabled = !RL.allowedActions(s).setDisplayConfirmed;
+  }
+
+  function drawRestore(s) {
+    const c = ui.cards.restore, chosen = s.restore.original;
+    show(text("originalFolder", c), !chosen && s.folderSupported); show(text("originalFiles", c), !chosen && !s.folderSupported);
+    show(text("originalChosen", c), !!chosen);
+    set(text("originalName", c), chosen ? chosen.name : "");
+    ui.restoreConfirm.checked = s.restore.confirmed; ui.restoreConfirm.disabled = !RL.allowedActions(s).setRestoreConfirmed;
+  }
+
+  // The one filled control is the one that the next step names.
+  function drawNext(s) {
+    const next = RL.nextControl(s), boxes = {chooseRelease: ui.rows.release.input, confirm: ui.confirm, displayConfirm: ui.displayConfirm, restoreConfirm: ui.restoreConfirm, switch: ui.unfreeze};
+    for (const {action, control} of ui.gated) control.dataset.next = String(action === next);
+    for (const [name, control] of Object.entries(boxes)) control.dataset.next = String(name === next);
+  }
+
+  function draw(s) {
+    last = s;
+    if (!ui.top) return;
+    if (s.busy) ui.notice = "";
+    const allowed = RL.allowedActions(s);
+    for (const {action, control, reason} of ui.gated) {
+      control.disabled = !allowed[action];
+      const sentence = allowed[action] || s.busy ? null : RL.blockedBy(s, action);
+      set(reason, sentence || "");
+    }
+    drawNext(s); drawTop(s); drawConnect(s); drawFiles(s); drawDisplay(s); drawRestore(s);
+    set(text("backup", ui.cards.backup), BACKUP_TEXT[s.backup]);
+    show(text("folder", ui.cards.backup), s.folderSupported);
+    if (!s.folderSupported || s.backup === "saved") text("nofolder", ui.cards.backup).open = true;
+  }
+
+  function mount(host) {
+    controller = new RL.Controller({serial: navigator.serial, clock: RL.browserClock, pin: LOADER_PIN, folderSupported: typeof window.showDirectoryPicker === "function",
+      download, onChange: (s) => draw(s)});
+    build(host);
+    ui.top = host.firstElementChild;
+    window.addEventListener("beforeunload", (event) => {
+      const warning = RL.leaveWarning(controller.state);
+      if (warning) { event.preventDefault(); event.returnValue = warning; }
+    });
+    draw(controller.state);
+    if (window.location.protocol !== "file:") controller.loadRelease((url, options) => window.fetch(url, options));
+    return controller;
+  }
+
+  return {mount, draw, build};
+})();
+RLPage.mount(document.getElementById("app"));
+</script>
+</body>
+</html>

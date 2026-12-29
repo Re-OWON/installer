@@ -1,4 +1,4 @@
-//! The exports of the loader's JavaScript client (`installer/flash/rl_wire.js`, `rl_session.js`) as
+//! The exports of the loader's JavaScript client (`installer/common/rl_wire.js`, `rl_session.js`) as
 //! Node.js evaluates them. Without Node.js the test fails, it never skips.
 
 use std::path::Path;
@@ -13,9 +13,9 @@ const entries = typeof value === "object" ? Object.entries(value) : [["", value]
 for (const [key, v] of entries) console.log(`${key}\t${text(v)}`);
 "#;
 
-/// The entries of the export `name` of a file of `installer/flash`, sorted by key.
+/// The entries of the export `name` of a file of `installer/common`, sorted by key.
 pub fn entries(file: &str, name: &str) -> Vec<(String, String)> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../flash").join(file);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../common").join(file);
     let output = Command::new("node")
         .args(["-e", PRINT, "--"])
         .arg(path.canonicalize().unwrap_or_else(|err| panic!("{}: {err}", path.display())))

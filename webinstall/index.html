@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Re:OWON installer</title>
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23101418' d='M0 0h16v16H0z'/%3E%3Cpath fill='none' stroke='%23ffe600' stroke-width='2' d='M1 12h3V4h4v8h4V4h3'/%3E%3C/svg%3E">
+<style>
+/* Colours and shapes of the start page. */
+:root { --ch1: #ffe600; --ch2: #6ac6f6; --trig: #ff7d20; --stop: #ff6b61; --bar: #101418; --grid: #4a4c4a; --text: #f2f4f5; --soft: #b4b6bd; }
+* { box-sizing: border-box; }
+html { color-scheme: dark; background: #000; }
+body { margin: 0; color: var(--text); font: 1.0625rem/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.wide { max-width: 50rem; margin: 0 auto; padding: 0 1.25rem; }
+h1, h2, p, ul { margin: 0; }
+h1 { font-size: clamp(2rem, 1.5rem + 2.2vw, 3rem); line-height: 1.08; letter-spacing: -.03em; }
+h2 { font-size: 1.35rem; line-height: 1.2; letter-spacing: -.01em; }
+a { color: var(--ch2); }
+a:focus-visible { outline: 3px solid var(--ch2); outline-offset: 4px; }
+.status { background: var(--bar); border-bottom: 1px solid var(--grid); }
+.status .wide { display: flex; align-items: center; min-height: 3.25rem; }
+.name { color: inherit; text-decoration: none; font-weight: 700; font-size: 1.15rem; }
+.name b { color: var(--ch1); }
+.state { margin-left: auto; padding: .1rem .6rem; border: 1px solid var(--trig); border-radius: 3px; color: var(--trig); font-size: .875rem; }
+main.wide { padding-top: 2.5rem; padding-bottom: 3rem; }
+.lead { margin-top: 1rem; font-size: 1.2rem; color: var(--soft); }
+.risk { margin: 2rem 0; border-left: 4px solid var(--stop); padding-left: 1.25rem; }
+ul { margin: .6rem 0 2rem; padding-left: 1.2rem; }
+li { margin-top: .35rem; }
+.start { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
+.button { padding: .8rem 1.4rem; border-radius: 4px; background: var(--ch1); color: #000; font-weight: 700; text-decoration: none; }
+.button:hover { background: #fff; }
+footer { border-top: 1px solid var(--grid); color: var(--soft); font-size: .9375rem; }
+footer .wide { padding-top: 1.25rem; padding-bottom: 2rem; }
+footer a { color: inherit; }
+</style>
+</head>
+<body>
+<header class="status">
+  <div class="wide"><a class="name" href="../">Re<b>:</b>OWON</a><span class="state">Early work</span></div>
+</header>
+<main class="wide">
+  <h1>Installer</h1>
+  <p class="lead">Installs or updates Re:OWON on an OWON HDS307S over USB, or puts the original firmware back.</p>
+  <p class="risk"><strong>An install can leave a scope that does not start.</strong> This page has not been used on a scope yet, only tested on a PC.</p>
+  <h2>You need</h2>
+  <ul>
+    <li>for the first install: the original firmware V8.8.2 on the scope (System key, System, About)</li>
+    <li>Chrome, Edge or Chromium on a PC, and a USB cable</li>
+    <li>the charger, connected the whole time</li>
+    <li>11 MB on the PC for each backup. Without the first backup there is no way back to the original firmware.</li>
+  </ul>
+  <p class="start"><a class="button" href="install.html">Open the installer</a>
+    <a href="https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md">Install guide</a></p>
+</main>
+<footer><p class="wide">An independent project, not connected to OWON. Licence: <a href="LICENSE.txt">GPL, version 3 or later</a>.</p></footer>
+</body>
+</html>

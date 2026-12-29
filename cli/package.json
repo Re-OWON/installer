@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "The one package the Node tools of this directory need: the serial port of reowon.mjs.",
+  "dependencies": {
+    "@serialport/bindings-cpp": "13.0.1"
+  }
+}

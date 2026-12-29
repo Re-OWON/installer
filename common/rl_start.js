@@ -1,0 +1,260 @@
+"use strict";
+/* The start of the RAM loader: the PC takes a loader image to our running app, or to our bootloader (the rescue), over the console rows
+   RAMLOAD <len>, RAMLOADW <hex offset> <hex bytes>, RAMLOADX (drop the take) and RAMLOADGO (check and start); then the loader's port is
+   waited for and says HELLO. Both starters answer `ok` alike; their refusals differ (STARTERS). Loaded after rl_wire.js and rl_session.js:
+   by a page as a plain script, by rl_start_node.mjs as a module. Opens nothing itself: the transport, the clock and the way to the
+   loader's port are passed in (start). */
+const RLStart = ((wire, session) => {
+const {LOADER_LIMITS, RECEIVE_SLICE_S, TOOL, USB, WIRE, crc32, concat, toHex, hex8, view, Failure, LinkLost} = wire;
+
+// ---------------------------------------------------------------- constants
+const START = {
+  LINE_BYTES: 128,        // the most bytes one RAMLOADW takes (S1W_MAX, mcu/console/src/lib.rs)
+  ANSWER_S: 3.0,          // one reply; under the 5 s after which the app drops a take, so that RAMLOADX still arrives
+  GO_REPLY_S: 3.0,        // how long a refusal of RAMLOADGO is waited for; none, or the port vanishing, is the normal case
+  LOADER_WAIT_S: 20.0,    // the loader's port after RAMLOADGO
+  LOADER_POLL_S: 0.5,
+  LINE_PLAN_S: 0.03,      // a planning figure, not measured: one line and its answer over USB
+  RESTARTS: 2,            // how often a take that the rescue dropped (a USB suspend) is begun again
+};
+// The header of a loader image, ramloader/src/image_header.rs (its lengths: LOADER_LIMITS of rl_wire.js).
+const IMAGE_HEADER = {MAGIC: 0xD2444C52, FORMAT: 1, LINK_ADDR: 0x20002000, CRC_AT: 28};
+const REPLY_PREFIXES = ["RAMLOAD", "ERR"];
+// The rescue's answers to a line that is not ours, e.g. the AT text of a program that looks for modems.
+const STRAY = ["ERR syntax", "ERR too long"];
+const SWITCH_OFF_ON = "switch the scope off and on again, it then starts as usual";
+
+/* The two programs that take an image: `usb` the id of their port, `holds` what becomes of a take without RAMLOADX, `dropped` with
+   it, `retakes` whether a dropped take is begun again, `refusal` the sentence for an ERR answer of RAMLOADGO: the app's is shown as the
+   app says it. The app restarts the scope after RAMLOADX only if a take had begun (mcu/console/README.md). */
+const RESCUE_REFUSALS = {
+  "ERR incomplete": "The rescue did not get the whole image (ERR incomplete): run start again.",
+  "ERR header": "The rescue finds no loader header in the image (ERR header): build the image again and run start again.",
+  "ERR link addr": "The image is not linked for the loader's address, says the rescue (ERR link addr): build the image again and run start again.",
+  "ERR length": "The rescue does not take an image of this length (ERR length): build the image again and run start again.",
+  "ERR entry": "The entry point of the image lies outside the image, says the rescue (ERR entry): build the image again and run start again.",
+  "ERR crc": "The rescue found the CRC of the image wrong (ERR crc), so it was damaged on the way: check the cable and run start again.",
+};
+const STARTERS = {
+  app: {
+    name: "app", usb: {vendor: USB.vendor, product: 0x1235}, retakes: false,
+    holds: "the app drops the take after 5 s without a line and the scope restarts",
+    dropped: "RAMLOADX dropped the take, the scope restarts if the take had begun",
+    refusal: (line) => line,
+  },
+  rescue: {
+    name: "rescue", usb: {vendor: USB.vendor, product: 0x1237}, retakes: true,
+    holds: "the rescue keeps the take until the next RAMLOAD", dropped: "RAMLOADX dropped the take and the rescue runs as before",
+    refusal: (line) => (Object.hasOwn(RESCUE_REFUSALS, line) ? RESCUE_REFUSALS[line] : `The rescue refused to start the image (${line}): run start again.`),
+  },
+};
+
+// ---------------------------------------------------------------- the image
+// Why a starter would refuse this image, or null. The CRC-32 is over the whole image with its own word read as zero.
+function imageFault(image) {
+  const {HEADER_LEN, MAX_LEN} = LOADER_LIMITS, {MAGIC, FORMAT, LINK_ADDR, CRC_AT} = IMAGE_HEADER;
+  const hex = (n) => `0x${hex8(n).toUpperCase()}`;
+  if (image.length < HEADER_LEN) return `image is ${image.length} B, shorter than the ${HEADER_LEN}-byte header`;
+  const v = view(image), u16 = (at) => v.getUint16(at, true), u32 = (at) => v.getUint32(at, true);
+  if (u32(0) !== MAGIC) return `magic is ${hex(u32(0))}, not ${hex(MAGIC)}`;
+  if (u16(4) !== FORMAT) return `format is ${u16(4)}, not ${FORMAT}`;
+  if (u16(6) !== HEADER_LEN) return `header length is ${u16(6)}, not ${HEADER_LEN}`;
+  if (u32(16) !== image.length) return `image length field is ${u32(16)}, the file is ${image.length} B`;
+  const entry = u32(12), target = entry - 1;
+  if (entry % 2 === 0) return `entry offset ${hex(entry)} is even; the Thumb bit must be set`;
+  if (target < HEADER_LEN || target >= image.length) {
+    return `entry target ${hex(target)} is not in [0x${HEADER_LEN.toString(16).toUpperCase()}, 0x${image.length.toString(16).toUpperCase()})`;
+  }
+  const computed = crc32(concat(image.subarray(0, CRC_AT), new Uint8Array(4), image.subarray(CRC_AT + 4)));
+  if (u32(CRC_AT) !== computed) return `CRC is ${hex(u32(CRC_AT))}, computed ${hex(computed)}`;
+  if (u32(8) !== LINK_ADDR) return `image links at ${hex(u32(8))}, not ${hex(LINK_ADDR)}`;
+  if (image.length > MAX_LEN) return `image is ${image.length} B, over MAX_LEN ${MAX_LEN}`;
+  return null;
+}
+
+/** The RAMLOADW lines ({off, chunk}, in order) of a loader image; a Failure for one that the starters refuse. */
+function checked(image) {
+  const fault = imageFault(image), lines = [];
+  if (fault !== null) throw new Failure(`The image is not a loader image the app takes: ${fault}.`);
+  for (let off = 0; off < image.length; off += START.LINE_BYTES) lines.push({off, chunk: image.subarray(off, off + START.LINE_BYTES)});
+  return lines;
+}
+
+// ---------------------------------------------------------------- the console
+// A battery refusal arrives as the record `%LOWBAT <length> <command> <below 0|1> <mV> <floor>`, numbers in hex (mcu/console/src/reply/flash.rs).
+function replyText(line) {
+  const m = /^%LOWBAT \d+ (\S*) +([01]) ([0-9a-f]+) ([0-9a-f]+)$/.exec(line);
+  if (m === null) return line;
+  const what = m[2] === "1" ? `ERR low battery ${parseInt(m[3], 16)} mV < ${parseInt(m[4], 16)}` : "ERR battery unreadable";
+  return m[1] ? `${m[1]} ${what}` : what;
+}
+
+/* The console as lines of text over a {send(bytes), receive(ms)} transport; a transport whose port is gone throws LinkLost. */
+class ConsoleLines {
+  constructor(transport, clock) { this.transport = transport; this.clock = clock; this.text = ""; }
+
+  send(command) { return this.transport.send(new TextEncoder().encode(`${command}\n`)); }
+
+  // The next whole line that arrives before `end`, or null. What waits in the PC is read before the time is judged: a PC that slept between
+  // a line and its answer finds the answer there.
+  async next(end) {
+    for (;;) {
+      const cut = this.text.indexOf("\n");
+      if (cut >= 0) {
+        const line = this.text.slice(0, cut).trim();
+        this.text = this.text.slice(cut + 1);
+        return replyText(line);
+      }
+      const left = Math.max(0, end - this.clock.now());
+      const got = await this.transport.receive(Math.min(left, RECEIVE_SLICE_S) * 1000);
+      if (!got.length && left <= WIRE.TICK_S) return null;
+      this.text += String.fromCharCode(...got);
+    }
+  }
+
+  async answer(end) {
+    for (;;) {
+      const line = await this.next(end);
+      if (line === null || REPLY_PREFIXES.some((prefix) => line.startsWith(prefix))) return line;
+    }
+  }
+
+  // One command and its answer, null for none within ANSWER_S. What arrived before is dropped; a held answer to a line of somebody else
+  // comes first and is passed over, ours then has ANSWER_S again.
+  async ask(command) {
+    this.text = "";
+    while ((await this.transport.receive(0)).length) { /* dropped */ }
+    const end = this.clock.now() + START.ANSWER_S;
+    await this.send(command);
+    let line = await this.answer(end);
+    if (!STRAY.includes(line)) return line;
+    const again = this.clock.now() + START.ANSWER_S;
+    while (STRAY.includes(line)) line = await this.answer(again);
+    return line;
+  }
+}
+
+// ---------------------------------------------------------------- the take
+// The starter says `not started`: its take is gone at this offset.
+class Dropped extends Error {
+  constructor(off, answer) { super(answer); this.off = off; this.answer = answer; }
+}
+
+/* One take over the console of `starter` (a row of STARTERS): the sentences of the ways it ends. */
+class Take {
+  constructor(lines, starter, say) { this.console = lines; this.starter = starter; this.say = say; }
+
+  async call(command, where) {
+    try { return await this.console.ask(command); } catch (err) {
+      if (!(err instanceof LinkLost)) throw err;
+      throw new Failure(`The console went away ${where} (${wire.reasonOf(err)}): ${this.starter.holds}; connect again and run start again (RAMLOADX cannot be sent).`);
+    }
+  }
+
+  // RAMLOADX, best effort; the tail of the sentence that says what it did.
+  async drop() {
+    let answer = null;
+    try { answer = await this.console.ask("RAMLOADX"); } catch (err) { if (!(err instanceof LinkLost)) throw err; }
+    if (answer === "RAMLOADX ok") return this.starter.dropped;
+    return `RAMLOADX got no answer: ${this.starter.holds}`;
+  }
+
+  async stop(why) { throw new Failure(`${why}; ${await this.drop()}; run start again.`); }
+
+  async begin(length) {
+    const answer = await this.call(`RAMLOAD ${length}`, "before the first line");
+    if (answer !== "RAMLOAD ok") await this.stop(`The ${this.starter.name} did not take the image (${answer ?? `no answer within ${START.ANSWER_S} s`})`);
+  }
+
+  async write({off, chunk}) {
+    const answer = await this.call(`RAMLOADW ${off.toString(16)} ${toHex(chunk)}`, `at offset ${off}`);
+    if (answer === "RAMLOADW ok") return;
+    if (answer === null) await this.stop(`The line at offset ${off} got no answer within ${START.ANSWER_S} s: it is lost`);
+    if (answer.endsWith("not started")) throw new Dropped(off, answer);
+    await this.stop(`The ${this.starter.name} refused the line at offset ${off} (${answer}): a line was lost or doubled`);
+  }
+
+  // RAMLOAD and every line. The app's dropped take ends the run; the rescue's is begun again, RESTARTS times at most.
+  async put(lines, length) {
+    for (let attempt = 0; ; attempt++) {
+      await this.begin(length);
+      try {
+        for (const line of lines) await this.write(line);
+        return;
+      } catch (err) {
+        if (!(err instanceof Dropped)) throw err;
+        if (!this.starter.retakes) await this.stop(`The app dropped the take at offset ${err.off} (no line for 5 s, ${err.answer})`);
+        if (attempt === START.RESTARTS) await this.stop(`The rescue dropped the take ${attempt + 1} times, the last at offset ${err.off} (${err.answer})`);
+        this.say(`The rescue dropped the take at offset ${err.off} (${err.answer}): taking the image again.`);
+      }
+    }
+  }
+
+  // RAMLOADGO. An error answer is a Failure; no answer, or the port vanishing (the starter left the USB), is the handover.
+  async go() {
+    try {
+      await this.console.send("RAMLOADGO");
+      this.say(`Image sent, RAMLOADGO given: the ${this.starter.name} hands over to the loader.`);
+      const end = this.console.clock.now() + START.GO_REPLY_S;
+      for (let line = await this.console.next(end); line !== null; line = await this.console.next(end)) {
+        if (/^(RAMLOADGO )?ERR/.test(line) && !STRAY.includes(line)) throw new Failure(this.starter.refusal(line));
+      }
+    } catch (err) { if (!(err instanceof LinkLost)) throw err; }
+  }
+}
+
+// ---------------------------------------------------------------- the loader
+/** The one port `find()` lists, waited for up to LOADER_WAIT_S; several are not guessed. */
+async function waitLoader(find, clock) {
+  const end = clock.now() + START.LOADER_WAIT_S;
+  for (;;) {
+    const found = await find();
+    if (found.length === 1) return found[0];
+    if (clock.now() >= end) {
+      throw new Failure(`The loader's port (USB id ${USB.vendor.toString(16)}:${USB.product.toString(16)}) did not appear within ${START.LOADER_WAIT_S} s ` +
+        `(${found.length ? `${found.length} ports found, name one with --port` : "none found"}): ${SWITCH_OFF_ON}.`);
+    }
+    await clock.sleep(START.LOADER_POLL_S);
+  }
+}
+
+/** Open the loader's port and say HELLO; the port can show up a moment before it opens and answers, so a lost link is tried again.
+ *  `host` = the host of a Session (reopen, close, now, sleep), `transport` its bytes. Returns the Hello; the port stays open. */
+async function connectLoader(host, transport = host) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await host.reopen();
+      return await new session.Session(transport, host).connect();
+    } catch (err) {
+      await host.close();
+      if (!(err instanceof LinkLost) || attempt === TOOL.RECONNECTS) throw err;
+    }
+    await host.sleep(TOOL.RECONNECT_PAUSE_S);
+  }
+}
+
+/** Let go of the starter's port, wait for the loader's port and say HELLO; the tail every starter shares after the image is on the scope.
+ *  clock {now(), sleep(s)} in seconds; say(sentence): progress; loader {release(), find(), connect(port)}: let go of the starter's port,
+ *  list the loader's ports ({path}), open one -> its Hello. */
+async function reachLoader({clock, say, loader}) {
+  await loader.release();
+  const port = await waitLoader(loader.find, clock);
+  const hello = await loader.connect(port);
+  say(`The loader runs on ${port.path}: version ${hello.version}, battery ${hello.batteryMv} mV, chip id ${hex8(hello.chipId)}.`);
+  return hello;
+}
+
+/** Take `image` into `starter` (a row of STARTERS), start it, wait for the loader's port and say HELLO; a Failure for every way it stops.
+ *  transport {send(bytes), receive(ms)}: the open port of the starter; clock, say, loader: as reachLoader. */
+async function start(image, starter, {transport, clock, say, loader}) {
+  const lines = checked(image);
+  say(`Taking ${image.length} bytes in ${lines.length} lines.`);
+  const take = new Take(new ConsoleLines(transport, clock), starter, say);
+  await take.put(lines, image.length);
+  await take.go();
+  return reachLoader({clock, say, loader});
+}
+
+return {START, IMAGE_HEADER, STARTERS, RESCUE_REFUSALS, checked, waitLoader, connectLoader, reachLoader, start};
+})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
+if (typeof module === "object") module.exports = RLStart;

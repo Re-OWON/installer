@@ -1,0 +1,138 @@
+"use strict";
+/* The start of the loader from the web page: which program is on a chosen port, the newest release from the server of the page, whether a
+   chosen loader file is the one of the page, and rl_start.js run over a Web Serial port. Loaded after rl_wire.js, rl_session.js and rl_start.js, before rl_page_port.js and rl_page_state.js. */
+const RLPageStart = ((wire, starter, stock, StockTransport) => {
+const {USB, Failure, reasonOf, parsePin, sha256Hex} = wire;
+const {START, STARTERS, checked, connectLoader, reachLoader, start} = starter;
+const {STOCK_PRODUCT, identifyStock} = stock;
+
+const WRONG_LOADER_FILE = "The loader in this file is not the one of this page: take the page and the file of the same release.";
+
+// What the browser offers at Connect: the loader, the two programs that start it, and a scope on the original firmware.
+const SERIAL_FILTERS = [{usbVendorId: USB.vendor, usbProductId: USB.product},
+  ...Object.values(STARTERS).map(({usb}) => ({usbVendorId: usb.vendor, usbProductId: usb.product})),
+  {usbVendorId: USB.vendor, usbProductId: STOCK_PRODUCT}];
+
+// The program on a port of the browser: "original" (a scope on the original firmware), "app" or "rescue" (the keys of STARTERS), or "loader".
+function programOn(port) {
+  const {usbProductId} = port.getInfo();
+  if (usbProductId === STOCK_PRODUCT) return "original";
+  const found = Object.entries(STARTERS).find(([, {usb}]) => usb.product === usbProductId);
+  return found ? found[0] : "loader";
+}
+
+// The loader ports that the user has allowed and that are plugged in now.
+async function loaderPorts(serial) {
+  return (await serial.getPorts()).filter((port) => port.getInfo().usbVendorId === USB.vendor && port.getInfo().usbProductId === USB.product);
+}
+
+// Why this file cannot be started by a page with the pin line `pin`, as a sentence, or null.
+async function loaderFileFault(image, pin) {
+  try {
+    checked(image);
+    parsePin(pin);
+  } catch (err) {
+    if (err instanceof Failure) return err.message;
+    throw err;
+  }
+  return (await sha256Hex(image)) === JSON.parse(pin).sha256 ? null : WRONG_LOADER_FILE;
+}
+
+// Where the newest release lies on the server that the page came from: a browser loads no release file from github.com.
+const RELEASE_FOLDER = "/firmware/";
+const RELEASE_FILE = "REOWON.UPP";
+const ANSWER_WITHIN_MS = 60000;                     // the page is busy meanwhile
+const NOT_THE_RELEASE = "The release file from the web is damaged or not complete, so the page does not use it.";
+
+// `get` is the fetch of the browser. Nothing is taken from its cache: an old copy of one file does not fit a new one of the other.
+async function loadedBytes(name, get) {
+  try {
+    const answer = await get(RELEASE_FOLDER + name, {cache: "no-store", signal: AbortSignal.timeout(ANSWER_WITHIN_MS)});
+    if (!answer.ok) throw new Error(`${name}: error ${answer.status}`);
+    return new Uint8Array(await answer.arrayBuffer());
+  } catch (err) { throw new Failure(`The release file could not be loaded from the web (${reasonOf(err)}).`); }
+}
+
+// The newest release: {version, file}, `file` like one that the user chose. A Failure when it does not come or is not the one of its manifest.
+async function fetchRelease(get) {
+  const text = new TextDecoder().decode(await loadedBytes("manifest.json", get)), bytes = await loadedBytes(RELEASE_FILE, get);
+  let manifest;
+  try { manifest = JSON.parse(text); } catch { throw new Failure(NOT_THE_RELEASE); }
+  const {app_build: version, file} = manifest || {};
+  if (!version || !file || bytes.length !== file.length || (await sha256Hex(bytes)) !== file.sha256) throw new Failure(NOT_THE_RELEASE);
+  return {version, file: new File([bytes], RELEASE_FILE)};
+}
+
+const LISTED_WITHIN_S = 3, LIST_POLL_S = 0.1;       // the browser lists an allowed port only once the loader is on the USB
+
+// The browser does not list the loader's port: it gives a new port only after a click of the user.
+class NeedsClick extends Error {}
+
+// The original firmware stopped taking the loader stream part way (a Failure the page shows): its "what to do" differs, so the page tells it apart.
+class StreamStopped extends Failure {}
+
+// The one loader port that the browser lists, asked for again until LISTED_WITHIN_S after the port of the starter is closed.
+async function listedLoader(port) {
+  const end = port.now() + LISTED_WITHIN_S;
+  for (;;) {
+    const ports = await loaderPorts(port.serial);
+    if (ports.length === 1) return ports;
+    if (port.now() >= end) throw new NeedsClick();
+    await port.sleep(LIST_POLL_S);
+  }
+}
+
+/* Sends `image` to the program `name` ("app" or "rescue") on the open `port` (a WebSerialPort) and starts it. True: the loader's port was
+   listed, it is open and has said HELLO. False: it is not listed, the user must choose it. A Failure says why nothing was started.
+   `onLine(done, total)` hears every line that is sent, `onWait()` that the port of the loader is waited for. */
+async function startLoader(port, name, image, {onLine, onWait}) {
+  const total = checked(image).length;
+  const transport = {
+    receive: (ms) => port.transport.receive(ms),
+    send: (bytes) => {
+      const line = /^RAMLOADW ([0-9a-f]+) /.exec(new TextDecoder().decode(bytes));
+      if (line) onLine(parseInt(line[1], 16) / START.LINE_BYTES + 1, total);
+      return port.transport.send(bytes);
+    },
+  };
+  const loader = {
+    release: () => port.close(),
+    find: () => { onWait(); return listedLoader(port); },
+    connect: () => connectLoader(port, port.transport),
+  };
+  try { await start(image, STARTERS[name], {transport, clock: port, say() {}, loader}); } catch (err) {
+    if (err instanceof NeedsClick) return false;
+    throw err;
+  }
+  return true;
+}
+
+/* Sends `image` to a scope on the original firmware on the open `port` (a WebSerialPort opened by openStock, its reader and writer not taken)
+   and starts it through the launch module its *IDN? picks (rl_stock.js): the version is checked first, so only a supported one gets the stream. True/false/Failure as startLoader; the P4
+   sentence for a stream that stops differs from the tool's. `onLine(sent, total)` hears the stream's progress, `onWait()` the port wait. */
+async function startLoaderStock(port, image, {onLine, onWait}) {
+  checked(image);                                               // a bad loader image is refused before anything is sent
+  const transport = StockTransport(port.port, port.clock);
+  const stream = await identifyStock(transport);
+  try {
+    await stream.launch(transport, image, {progress: (sent, total) => onLine(sent, total)});
+  } catch (err) {
+    throw new StreamStopped(`The scope stopped taking the loader stream (${reasonOf(err)}).`);
+  }
+  const loader = {
+    release: () => port.close(),
+    find: () => { onWait(); return listedLoader(port); },
+    connect: () => connectLoader(port, port.transport),
+  };
+  try { await reachLoader({clock: port, say() {}, loader}); } catch (err) {
+    if (err instanceof NeedsClick) return false;
+    throw err;
+  }
+  return true;
+}
+
+return {WRONG_LOADER_FILE, StreamStopped, SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, fetchRelease, startLoader, startLoaderStock};
+})(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_start.js") : RLStart,
+  typeof module === "object" ? require("../common/rl_stock.js") : RLStock,
+  typeof module === "object" ? require("./stock_web_transport.js") : StockWebTransport);
+if (typeof module === "object") module.exports = RLPageStart;

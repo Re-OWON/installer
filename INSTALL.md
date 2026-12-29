@@ -11,7 +11,7 @@
 
 - the charger, a USB cable, and a PC with 11 MB of room for each backup
 - for **the page**, https://re-owon.github.io/installer/ : a desktop browser with Web Serial (Chromium, Chrome, Edge). It loads the release file itself
-- for **the tool**, `reowon.mjs`: the release file `REOWON.UPP` from https://github.com/Re-OWON/firmware/releases , the installer of the same release, and Node.js 20 or newer; run `npm ci` once in the folder of the installer, then work in its folder `flash`
+- for **the tool**, `reowon.mjs`: the release file `REOWON.UPP` from https://github.com/Re-OWON/firmware/releases , the installer of the same release, and Node.js 20 or newer; run `npm ci` once in its folder `cli`, then work in the folder of the installer
 
 The page and the tool do the same. Use one of them. The page always shows the next step at the top.
 
@@ -20,11 +20,11 @@ The page and the tool do the same. Use one of them. The page always shows the ne
 1. Connect the charger and the USB cable, and switch the scope on.
 2. **Start the loader**, a small program that runs in the scope until it restarts.
    Page: press "Connect", then "Start the loader". If the page could not load the release file, or was opened from the disk, choose `REOWON.UPP` first. When the page asks, press "Connect" again and choose "HDS307S loader".
-   Tool: `node reowon.mjs start REOWON.UPP`
+   Tool: `node cli/reowon.mjs start REOWON.UPP`
 3. **Back up the scope** into a new, empty folder (`DIR`).
-   Page: "Back up into a folder…". Tool: `node reowon.mjs backup DIR`
+   Page: "Back up into a folder…". Tool: `node cli/reowon.mjs backup DIR`
 4. **Install.** This takes a few minutes. The PC shows the progress, the scope does not.
-   Page: tick the box about the risk and press "Install". Tool: `node reowon.mjs install REOWON.UPP --backup DIR`
+   Page: tick the box about the risk and press "Install". Tool: `node cli/reowon.mjs install REOWON.UPP --backup DIR`
 5. After the first install the scope switches itself off: press the power key. After an update it restarts by itself.
    If the screen stays dark or shows RESTORE MODE, switch the scope off and on.
 
@@ -39,7 +39,7 @@ You need the first backup, taken before the first install.
 1. Copy your files from the scope's drive to the PC. The original firmware may format the drive.
 2. Start the loader and take a new backup into another folder: steps 1 to 3 above.
 3. Page: in card 4, choose the folder of the first backup, tick the box and press "Write the original firmware".
-   Tool: `node reowon.mjs restore FIRST_BACKUP --backup NEW_BACKUP`
+   Tool: `node cli/reowon.mjs restore FIRST_BACKUP --backup NEW_BACKUP`
 4. When the PC says that it is done, switch the scope off and on.
 
 ## The scope does not start
@@ -52,7 +52,7 @@ step 1; the USB connection still works.
 
 ## When something is cut
 
-**The USB cable came out, or the PC stopped.** Leave the scope on. Plug the cable in again, press "Connect" (tool: `node reowon.mjs status`)
+**The USB cable came out, or the PC stopped.** Leave the scope on. Plug the cable in again, press "Connect" (tool: `node cli/reowon.mjs status`)
 and do what the PC says. If it had begun to write, take a new backup into another folder first.
 
 **The loader does not answer.** Leave the scope on for five minutes, plug the cable in again, also try another USB socket, and connect. Only if

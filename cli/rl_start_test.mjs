@@ -1,0 +1,359 @@
+// The test of rl_start.js and rl_start_node.mjs under node: the take of a loader image over the console of the app or of the bootloader's
+// rescue, on a fake console, a fake serial package and a virtual clock. Then damaged copies of rl_start.js, which the cases must notice.
+// Run by rl_start_test.py, which gives the argument: the path of a JSON file with images, what ramloader_header.py says of them, and release files.
+// It runs in a copy of the tool whose pin names the loader of the good release file; the bad one has a copy of its own.
+// Opens no port. Exit 0 all passed, 1 not.
+import assert from "node:assert/strict";
+import {mkdtempSync, readFileSync, symlinkSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import vm from "node:vm";
+import RLWire from "../common/rl_wire.js";
+import RLSession from "../common/rl_session.js";
+import RLStartFile from "../common/rl_start.js";
+import {startCommand} from "./rl_start_node.mjs";
+import {TAKE_TIMEOUT_S, makeImage, uncheckedImage, FakeConsole} from "../common/rl_start_fake.mjs";
+
+const ORACLE = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const {EMPTY, Failure, LinkLost, concat, pack, toHex} = RLWire;
+const APP_PATH = "/dev/ttyACM0", RESCUE_PATH = "/dev/ttyACM2", LOADER_PATH = "/dev/ttyACM7";
+const row = (path, productId, vendorId = "5345") => ({path, vendorId, productId});
+
+class Clock {
+  t = 0;
+  now() { return this.t; }
+  async sleep(seconds) { this.t += seconds; }
+}
+
+const HELLO = {version: 7, batteryMv: 4000, chipId: 0x12345678};
+
+/* Every case for one copy of rl_start.js. */
+function casesOf(RLStart) {
+  const {START, STARTERS, RESCUE_REFUSALS} = RLStart;
+  const both = Object.values(STARTERS);
+
+  // One start: {console, said, clock, hello, error, finds}. `ports` = what the list of loader ports says from `appears` s on.
+  async function run(image, starter, {appears = 2, ports = [{path: LOADER_PATH}], ...faults} = {}) {
+    const clock = new Clock(), said = [], fake = new FakeConsole(starter, clock, faults), got = {console: fake, said, clock, finds: 0};
+    const loader = {
+      release: async () => { fake.released = true; },
+      find: async () => { got.finds += 1; assert.ok(fake.released, "the console is let go before the loader is looked for"); return clock.t >= appears ? ports : []; },
+      connect: async (port) => { assert.equal(port, ports[0]); return HELLO; },
+    };
+    try { got.hello = await RLStart.start(image, starter, {transport: fake, clock, say: (text) => said.push(text), loader}); } catch (err) {
+      if (!(err instanceof Failure)) throw err;
+      got.error = err.message;
+    }
+    return got;
+  }
+
+  async function stopped(image, starter, options, ...words) {
+    const got = await run(image, starter, options);
+    assert.ok(got.error, "the start went on");
+    for (const word of words) assert.ok(got.error.includes(word), `${JSON.stringify(word)} is not in: ${got.error}`);
+    return got;
+  }
+
+  return {
+    async "a good run sends the lines in order, starts and says hello"() {
+      for (const starter of both) for (const whole of [false, true]) {
+        const image = makeImage(), {console: fake, said, clock, hello} = await run(image, starter, {whole});
+        assert.equal(hello, HELLO);
+        assert.deepEqual(fake.sent.map((c) => c.split(" ").slice(0, 2).join(" ")), ["RAMLOAD 300", "RAMLOADW 0", "RAMLOADW 80", "RAMLOADW 100", "RAMLOADGO"]);
+        assert.deepEqual(fake.sent.slice(1, 4).map((c) => c.split(" ")[2].length / 2), [128, 128, 44]);
+        assert.deepEqual(Uint8Array.from(fake.staged), image);
+        assert.deepEqual(said, ["Taking 300 bytes in 3 lines.", `Image sent, RAMLOADGO given: the ${starter.name} hands over to the loader.`,
+          "The loader runs on /dev/ttyACM7: version 7, battery 4000 mV, chip id 12345678."]);       // the rescue's held answer is never shown
+        assert.ok(clock.t >= 2 && clock.t < START.GO_REPLY_S + START.LOADER_WAIT_S);
+      }
+    },
+
+    async "an image of full size takes 192 lines"() {
+      for (const starter of both) {
+        const image = makeImage(24576), {console: fake, hello} = await run(image, starter);
+        assert.equal(hello, HELLO);
+        assert.equal(fake.sent.length, 192 + 2);
+        assert.equal(toHex(Uint8Array.from(fake.staged)), toHex(image));
+      }
+    },
+
+    async "a bad image is refused before the console is touched"() {
+      const bad = [[makeImage(300, 0x20000000), "links at 0x20000000"], [uncheckedImage(), "CRC is"], [makeImage(24580), "over MAX_LEN"], [EMPTY, "shorter than"]];
+      for (const starter of both) for (const [image, words] of bad) {
+        const {console: fake, said, clock} = await stopped(image, starter, {}, "The image is not a loader image the app takes: ", words);
+        assert.deepEqual([fake.sent, said, clock.t], [[], [], 0]);
+      }
+    },
+
+    async "the image check says what ramloader_header.py says"() {
+      assert.deepEqual({...RLStart.IMAGE_HEADER, ...RLWire.LOADER_LIMITS}, ORACLE.header);
+      assert.ok(ORACLE.images.length >= 10);
+      for (const {hex, fault} of ORACLE.images) {
+        let said = null;
+        try { RLStart.checked(Uint8Array.from(Buffer.from(hex, "hex"))); } catch (err) { said = err.message; }
+        assert.equal(said, fault === null ? null : `The image is not a loader image the app takes: ${fault}.`);
+      }
+    },
+
+    async "a wrong offset ends with one sentence and RAMLOADX"() {
+      for (const starter of both) {
+        const {console: fake, error} = await run(makeImage(600), starter, {fault: {kind: "double", line: 1}});
+        assert.equal(error, `The ${starter.name} refused the line at offset 256 (${fake.why("RAMLOADW", "offset")}): a line was lost or doubled; ` +
+          (starter.name === "app" ? "RAMLOADX dropped the take, the scope restarts if the take had begun"
+            : "RAMLOADX dropped the take and the rescue runs as before") + "; run start again.");
+        assert.equal(fake.sent.at(-1), "RAMLOADX");
+        assert.equal(fake.taking, false);
+      }
+    },
+
+    async "a dropped take ends the run of the app and is taken again on the rescue"() {
+      const app = await stopped(makeImage(600), STARTERS.app, {fault: {kind: "stall", line: 2}},
+        "The app dropped the take at offset 256 (no line for 5 s, ERR RAMLOADW not started); RAMLOADX");
+      assert.equal(app.console.sent.at(-1), "RAMLOADX");
+      const {console: fake, said, hello} = await run(makeImage(600), STARTERS.rescue, {fault: {kind: "stall", line: 2}});
+      assert.equal(hello, HELLO);
+      assert.equal(fake.sent.filter((c) => c === "RAMLOAD 600").length, 2);
+      assert.deepEqual(Uint8Array.from(fake.staged), makeImage(600));
+      assert.ok(said.includes("The rescue dropped the take at offset 256 (ERR not started): taking the image again."), said.join("\n"));
+      assert.ok(!fake.sent.includes("RAMLOADX"));
+    },
+
+    async "a rescue that keeps dropping the take gives up"() {
+      const {console: fake} = await stopped(makeImage(), STARTERS.rescue, {fault: {kind: "dropping"}},
+        "The rescue dropped the take 3 times, the last at offset 0 (ERR not started)", "run start again");
+      assert.equal(fake.sent.filter((c) => c === "RAMLOAD 300").length, 3);
+    },
+
+    async "a line without an answer is a lost line"() {
+      for (const starter of both) for (const whole of [false, true]) {
+        const {console: fake, clock} = await stopped(makeImage(600), starter, {whole, fault: {kind: "silent", line: 1}},
+          "The line at offset 128 got no answer within 3 s: it is lost", "RAMLOADX dropped the take");
+        assert.equal(fake.sent.at(-1), "RAMLOADX");
+        assert.ok(clock.t > START.ANSWER_S - 0.001 && clock.t < TAKE_TIMEOUT_S, `RAMLOADX goes out before the app drops the take itself: ${clock.t}`);
+      }
+    },
+
+    async "the starter refusing the length is shown, with RAMLOADX"() {
+      for (const starter of both) {
+        const begin = starter.name === "app" ? "ERR RAMLOAD length" : "ERR length";
+        const {console: fake} = await stopped(makeImage(), starter, {begin}, `The ${starter.name} did not take the image (${begin}); RAMLOADX`);
+        assert.deepEqual(fake.sent, ["RAMLOAD 300", "RAMLOADX"]);
+      }
+    },
+
+    async "a refused start is shown as the app says it"() {
+      const refusals = [["%LOWBAT 9 RAMLOADGO 1 ce4 d48", "RAMLOADGO ERR low battery 3300 mV < 3400"], ["%LOWBAT 9 RAMLOADGO 0 0 0", "RAMLOADGO ERR battery unreadable"],
+        ["%LOWBAT 0  0 0 0", "ERR battery unreadable"], ["ERR RAMLOADGO crc", "ERR RAMLOADGO crc"], ["ERR RAMLOADGO no header", "ERR RAMLOADGO no header"]];
+      for (const [go, shown] of refusals) {
+        const {console: fake, error, finds} = await run(makeImage(), STARTERS.app, {go});
+        assert.equal(error, shown);
+        assert.deepEqual([fake.sent.at(-1), fake.released, finds], ["RAMLOADGO", false, 0]);
+      }
+    },
+
+    async "every refusal of the rescue is one sentence with the next step"() {
+      const answers = ["ERR incomplete", "ERR header", "ERR link addr", "ERR length", "ERR entry", "ERR crc"];      // mcu/boot/src/load.rs
+      assert.deepEqual(Object.keys(RESCUE_REFUSALS).sort(), [...answers].sort());
+      for (const go of [...answers, "ERR unheard of"]) {
+        const {error, finds} = await run(makeImage(), STARTERS.rescue, {go});
+        assert.ok(error.includes(`(${go})`) && /^The [^.]*run start again\.$/.test(error), error);
+        assert.equal(finds, 0);
+      }
+    },
+
+    async "the console going away in the middle is one sentence"() {
+      for (const starter of both) {
+        const {console: fake} = await stopped(makeImage(600), starter, {fault: {kind: "gone", line: 2}},
+          "The console went away at offset 256 (", starter.holds, "connect again and run start again (RAMLOADX cannot be sent).");
+        assert.ok(fake.sent.at(-1).startsWith("RAMLOADW 100 ") && !fake.sent.includes("RAMLOADX"));
+      }
+    },
+
+    async "a loader port that never appears ends the wait and names the way back"() {
+      for (const starter of both) {
+        const {clock} = await stopped(makeImage(), starter, {appears: Infinity},
+          "The loader's port (USB id 5345:1236) did not appear within 20 s (none found): switch the scope off and on again");
+        assert.ok(clock.t >= START.LOADER_WAIT_S && clock.t <= START.GO_REPLY_S + START.LOADER_WAIT_S + START.LOADER_POLL_S + 1, String(clock.t));
+      }
+    },
+
+    async "two loader ports are not guessed"() {
+      const {hello} = await stopped(makeImage(), STARTERS.app, {ports: [{path: "/dev/a"}, {path: "/dev/b"}]}, "2 ports found, name one with --port");
+      assert.equal(hello, undefined);
+    },
+
+    async "a lost link to the loader is tried again, then given up"() {
+      for (const [failures, kind] of [[2, LinkLost], [3, LinkLost], [1, Failure]]) {
+        const calls = [], host = {
+          t: 0, now() { return this.t; }, async sleep(s) { this.t += s; calls.push(`sleep ${s}`); }, loaderPin: () => ({text: "", pin: null}),
+          async close() { calls.push("close"); },
+          async reopen() { calls.push("open"); if (calls.filter((c) => c === "open").length <= failures) throw new kind("silent."); },
+          async send(frame) { this.reply = RLWire.encode(0x81, frame[5] | frame[6] << 8, helloPayload()); },
+          async receive() { const got = this.reply ?? EMPTY; this.reply = null; return got; },
+        };
+        const again = ["open", "close", "sleep 2"];
+        if (kind === LinkLost && failures === 2) {
+          assert.equal((await RLStart.connectLoader(host)).version, 7);
+          assert.deepEqual(calls, [...again, ...again, "open"]);
+        } else {
+          await assert.rejects(RLStart.connectLoader(host), /silent/);
+          assert.deepEqual(calls, kind === LinkLost ? [...again, ...again, "open", "close"] : ["open", "close"]);
+        }
+      }
+    },
+
+    async "the app that is busy is shown as it says it, though its port goes after the answer"() {
+      const {console: fake, error, finds, clock} = await run(makeImage(), STARTERS.app, {go: "ERR RAMLOADGO busy"});
+      assert.equal(error, "ERR RAMLOADGO busy");
+      assert.ok(fake.leaving, "the app restarts");
+      assert.deepEqual([fake.sent.at(-1), finds], ["RAMLOADGO", 0]);
+      assert.ok(clock.t < 1, "a refusal is told at once");
+    },
+
+    async "the app that holds no take any more is shown as it says it"() {
+      const {console: fake, error, finds} = await run(makeImage(), STARTERS.app, {go: "ERR RAMLOADGO not started"});
+      assert.equal(error, "ERR RAMLOADGO not started");
+      assert.deepEqual([fake.leaving, fake.sent.at(-1), finds], [false, "RAMLOADGO", 0]);
+    },
+
+    async "a port that is gone after a refused line still gives the refusal"() {
+      const fault = {kind: "double", line: 1}, clock = new Clock(), fake = new FakeConsole(STARTERS.app, clock, {fault});
+      const answer = fake.answer.bind(fake);
+      fake.answer = (word, ...args) => { if (word === "RAMLOADX") fake.gone = true; return answer(word, ...args); };
+      await assert.rejects(RLStart.start(makeImage(600), STARTERS.app, {transport: fake, clock, say() {}, loader: {}}),
+        {message: "The app refused the line at offset 256 (ERR RAMLOADW offset): a line was lost or doubled; RAMLOADX got no answer: " +
+          "the app drops the take after 5 s without a line and the scope restarts; run start again."});
+    },
+
+    async "a port that is gone before the refusal is read ends in the bounded wait for the loader"() {
+      const {error, clock} = await run(makeImage(), STARTERS.app, {go: "ERR RAMLOADGO busy", lost: true, appears: Infinity});
+      assert.ok(error.includes("did not appear within 20 s (none found): switch the scope off and on again"), error);
+      assert.ok(clock.t <= START.LOADER_WAIT_S + START.LOADER_POLL_S + 1);
+    },
+  };
+}
+
+function helloPayload() {
+  // ramloader/README.md "Commands", the reply of HELLO: protocol, version, battery, chip id, two JEDEC ids, unfinished areas, number of areas,
+  // then one row per area: code, access, start, length, unit. The one row here is the bootloader, which every loader names.
+  return concat(pack("BHHI", 1, 7, 4000, 0x12345678), new Uint8Array(6), pack("HB", 0, 1),
+    pack("BBIII", RLWire.AREAS.boot, RLWire.ACCESS.WHOLE, 0x08000000, 24576, 2048));
+}
+
+// ---------------------------------------------------------------- the command
+// startCommand over a fake serial package that lists `ports` and must not open one.
+async function command(argv, ports, run = startCommand) {
+  const said = [], complained = [];
+  const binding = {list: async () => ports, open: async () => { throw new Error("a port is opened"); }};
+  const code = await run(argv, {binding, say: (text) => said.push(text), complain: (text) => complained.push(text)});
+  return {code, said: said.join("\n"), complained: complained.join("\n")};
+}
+
+const COMMAND_CASES = {
+  async "the dry run tells port, lines and time and opens nothing"(files) {
+    const dry = (...ports) => command(["start", files.good, "--dry"], ports);
+    const app = await dry(row(APP_PATH, "1235"));
+    assert.deepEqual(app, {code: 0, complained: "", said: "Image checked: 300 bytes, 3 lines of up to 128 bytes.\n" +
+      "Starter: the app, port /dev/ttyACM0. Expected time: transfer about 0 s (a planning figure of 0.03 s per line, not measured), then up to 20 s for the loader's port."});
+    assert.match((await dry(row(RESCUE_PATH, "1237"))).said, /Starter: the rescue, port \/dev\/ttyACM2\./);
+    const refused = async (words, ...ports) => { const got = await dry(...ports); assert.equal(got.code, 1); assert.ok(got.complained.startsWith(words), got.complained); };
+    await refused("No console port of the app was found: connect the scope with the app running, or name it with --console.");
+    await refused("More than one console port of the app was found", row("/dev/a", "1235"), row("/dev/b", "1235"));
+    await refused("More than one serial port of the rescue was found: connect one scope in rescue mode, or name the port with --console.",
+      row("/dev/a", "1237"), row("/dev/b", "1237"));
+    const bad = await command(["start", files.bad, "--dry"], [row(APP_PATH, "1235")], files.startBad);
+    assert.ok(bad.code === 1 && bad.said === "" && bad.complained.includes("not a loader image"));
+  },
+
+  async "the port of the rescue is preferred, a named port tells its starter"(files) {
+    const app = row(APP_PATH, "1235"), rescue = row(files.port, "1237"), other = [row("/dev/ttyS0"), row("/dev/x", "1237", "1209"), row("/dev/y", "1236")];
+    const starterOf = async (ports, ...options) => /Starter: the (\w+), port (\S+)\. /.exec((await command(["start", files.good, "--dry", ...options], ports)).said)?.slice(1);
+    assert.deepEqual(await starterOf([...other, app]), ["app", APP_PATH]);
+    assert.deepEqual(await starterOf([...other, app, rescue]), ["rescue", files.port]);
+    assert.deepEqual(await starterOf([app, rescue], "--console", files.port), ["rescue", files.port]);
+    assert.deepEqual(await starterOf([app, rescue], "--console", files.link), ["rescue", files.link]);       // the same port by another name
+    assert.deepEqual(await starterOf([app, rescue], "--console", APP_PATH), ["app", APP_PATH]);
+  },
+
+  async "the exit codes of the command line"(files) {
+    const ports = [row(APP_PATH, "1235")];
+    assert.equal((await command(["start", files.good, "--dry"], ports)).code, 0);
+    const missing = await command(["start", files.missing, "--dry"], ports);
+    assert.ok(missing.code === 1 && missing.complained.includes("cannot be read"), missing.complained);
+    const bad = await command(["start", files.bad], ports, files.startBad);
+    assert.ok(bad.code === 1 && bad.complained.includes("not a loader image"), bad.complained);
+    for (const argv of [["start"], ["start", "a", "b"], ["--emu", "start", files.good], ["start", files.good, "--port", ""], ["start", files.good, "--console", ""],
+      ["start", files.good, "--dry=1"], ["start", files.good, "--port"]]) {
+      const got = await command(argv, ports);
+      assert.ok(got.code === 2 && got.complained.startsWith("usage: "), `${argv}: ${got.code} ${got.complained}`);
+    }
+    for (const argv of [[], ["status"], ["backup", "start"], ["--port", "/dev/x", "status"]]) assert.equal((await command(argv, ports)).code, null, String(argv));
+    assert.equal((await command(["--port", "/dev/x", "start", files.good, "--dry"], ports)).code, 0);
+  },
+
+  async "a console that cannot be opened is one sentence, two consoles are not guessed"(files) {
+    const closed = {list: async () => [row(APP_PATH, "1235")], open: async () => { throw new Error("Permission denied"); }}, said = [];
+    assert.equal(await startCommand(["start", files.good], {binding: closed, say: (text) => said.push(text), complain: (text) => said.push(text)}), 1);
+    assert.deepEqual(said, ["The console of the app cannot be opened (The serial port cannot be opened (Permission denied).".replace(/\.$/, "") +
+      "): connect the scope with the app running or in rescue mode, or name the port with --console."]);
+    const two = await command(["start", files.good], [row("/dev/a", "1237"), row("/dev/b", "1237")]);
+    assert.ok(two.code === 1 && two.complained.startsWith("More than one serial port of the rescue"), two.complained);
+  },
+};
+
+// ---------------------------------------------------------------- the file as a page loads it, and damaged copies of it
+const SOURCES = ["rl_wire.js", "rl_session.js", "rl_start.js"].map((name) => readFileSync(new URL(`../common/${name}`, import.meta.url), "utf8"));
+
+function theFileLoadsAsAPlainScript() {
+  const page = vm.createContext({});
+  for (const source of SOURCES) vm.runInContext(source, page);
+  assert.deepEqual([...vm.runInContext("Object.keys(RLStart)", page)], Object.keys(RLStartFile));
+}
+
+// rl_start.js with every `from` replaced (each stands in it once), as a script without module.
+function damaged(...changes) {
+  let source = SOURCES[2];
+  for (const [from, to] of changes) {
+    assert.equal(source.split(from).length, 2, `once in rl_start.js: ${from}`);
+    source = source.replace(from, () => to);
+  }
+  return new Function("RLWire", "RLSession", "module", `${source}\nreturn RLStart;`)(RLWire, RLSession, undefined);
+}
+
+// name -> [the case that must fail, the changes]
+const MUTANTS = {
+  "RAMLOADX is left out after a lost line": ["a line without an answer is a lost line",
+    [["if (answer === null) await this.stop(`The line at offset ${off} got no answer within ${START.ANSWER_S} s: it is lost`);",
+      "if (answer === null) throw new Failure(`The line at offset ${off} got no answer within ${START.ANSWER_S} s: it is lost; run start again.`);"]]],
+  "the take is begun once too often": ["a rescue that keeps dropping the take gives up", [["if (attempt === START.RESTARTS)", "if (attempt === START.RESTARTS + 1)"]]],
+  "the image is checked after the first line": ["a bad image is refused before the console is touched",
+    [["if (fault !== null) throw", "if (fault !== null && late) throw"], ["function checked(image) {", "function checked(image, late = false) {"],
+      ["for (const line of lines) await this.write(line);", "for (const line of lines) { await this.write(line); checked(concat(...lines.map((l) => l.chunk)), true); }"]]],
+};
+
+async function failuresOf(cases, ...args) {
+  const failed = new Map();
+  for (const [name, fn] of Object.entries(cases)) try { await fn(...args); } catch (err) { failed.set(name, err); }
+  return failed;
+}
+
+async function main() {
+  const dir = mkdtempSync(join(tmpdir(), "rl_start_test.")), file = (name) => join(dir, name);
+  const {good, bad, toolOfBad} = ORACLE.files, {startCommand: startBad} = await import(toolOfBad);
+  const files = {good, bad, startBad, missing: file("nothing"), port: file("port"), link: file("link")};
+  writeFileSync(files.port, ""); symlinkSync(files.port, files.link);
+  const core = casesOf(RLStartFile), all = {...core, ...COMMAND_CASES, "rl_start.js loads as a plain script of a page": theFileLoadsAsAPlainScript};
+  const failed = await failuresOf(all, files);
+  for (const name of Object.keys(all)) console.log(failed.has(name) ? `FAIL ${name}\n${failed.get(name).stack}` : `ok   ${name}`);
+  let missed = 0;
+  assert.equal((await failuresOf(casesOf(damaged()))).size, 0, "the undamaged copy passes");
+  for (const [name, [caught, changes]] of Object.entries(MUTANTS)) {
+    const by = [...(await failuresOf(casesOf(damaged(...changes)))).keys()];
+    if (!by.includes(caught)) missed += 1;
+    console.log(`${by.includes(caught) ? "ok  " : "FAIL"} damaged copy: ${name}: noticed by ${by.join("; ") || "no case"}`);
+  }
+  console.log(`rl_start_test.mjs: ${Object.keys(all).length - failed.size} of ${Object.keys(all).length} cases passed, ${missed} damaged copies not noticed`);
+  return failed.size || missed ? 1 : 0;
+}
+
+process.exitCode = await main();

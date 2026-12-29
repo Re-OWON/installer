@@ -3,8 +3,8 @@
 
     python3 -I check.py        takes no argument
 
-The web page put together and judged (site/), the loader built for the chip, the Rust tests of ramloader/ and agreement/, every
-*_test.py of flash/ and ramlaunch/. Needs firmware/, `npm ci` here and in ramlaunch/, rustup, node and the binutils of arm-none-eabi.
+The web page put together and judged, the loader built for the chip, the Rust tests of ramloader/ and agreement/, every
+*_test.py of webinstall/, common/ and cli/. Needs firmware/, `npm ci` in cli/, rustup, node and the binutils of arm-none-eabi.
 Writes the target/ directories of cargo and temporary directories. One line per check, the output of a failed one below its line.
 The last line is VERDICT check PASS|FAIL. Exit 0 = PASS, 1 = FAIL, 2 = wrong usage.
 """
@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CARGO = os.path.expanduser("~/.cargo/bin/cargo")
 PC = ("--target", "x86_64-unknown-linux-gnu")
 # These import emulator modules that the firmware repository does not hold (.github/workflows/page.yml names them too).
-NEED_EMULATOR = {"flash/ramloader_e2e_end_test.py", "flash/ramloader_e2e_stall_test.py", "flash/ramloader_emu_usb_test.py"}
+NEED_EMULATOR = {"cli/ramloader_e2e_end_test.py", "cli/ramloader_e2e_stall_test.py", "common/ramloader_emu_usb_test.py"}
 AT_ONCE = min(4, os.cpu_count() or 1)       # the Python tests mostly wait for a pseudo terminal
 
 
@@ -37,11 +37,11 @@ def passed(name, *command, cwd="."):
 def site():
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "site")
-        return passed("site_make", sys.executable, "site/site_make.py", out) and passed("site_check", sys.executable, "site/site_check.py", out)
+        return passed("site_make", sys.executable, "webinstall/site_make.py", out) and passed("site_check", sys.executable, "webinstall/site_check.py", out)
 
 
 def python_tests():
-    tests = sorted(f for d in ("flash", "ramlaunch") for f in glob.glob(d + "/*_test.py", root_dir=HERE))
+    tests = sorted(f for d in ("webinstall", "common", "cli") for f in glob.glob(d + "/*_test.py", root_dir=HERE))
     for name in tests:
         if name in NEED_EMULATOR:
             print("NOT RUN %s: needs emulator modules that are not in firmware/" % name)

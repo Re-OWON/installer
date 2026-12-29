@@ -1,0 +1,121 @@
+// Cases of the page tests: what the script of install.html draws, on a small stand-in for the elements it makes: its choosers, the one filled
+// control and the texts beside it, for states that the Controller made. Run by ramloader_page_test.mjs.
+import assert from "node:assert/strict";
+import RL from "./rl_page_state.js";
+import RLStart from "../common/rl_start.js";
+import {test, same, ok, html, newUnit, controllerOn, releaseFile, releaseBytes, RELEASE, PAGE_PIN, RELEASE_PIN, releaseServer, MemDir} from "./ramloader_page_harness.mjs";
+
+// ---- the page's own script on elements that keep only what it sets and asks
+class Element {
+  constructor(tag) { Object.assign(this, {tag, attrs: {}, dataset: {}, kids: [], parentElement: null, hidden: false, style: {}}); }
+  get classList() { return {toggle() {}}; }
+  get firstElementChild() { return this.kids.find((kid) => kid instanceof Element); }
+  get textContent() { return this.kids.map((kid) => (kid instanceof Element ? kid.textContent : kid)).join(""); }
+  set textContent(value) { this.kids = [value]; }
+  setAttribute(name, value) {
+    this.attrs[name] = value;
+    if (["id", "type"].includes(name)) this[name] = value;
+    if (name === "hidden") this.hidden = true;
+  }
+  removeAttribute(name) { delete this.attrs[name]; }
+  addEventListener() {}
+  append(...kids) { for (const kid of kids) this.put(kid, this.kids.length); }
+  replaceChildren(...kids) { this.kids = []; this.append(...kids); }
+  after(node) { this.parentElement.put(node, this.parentElement.kids.indexOf(this) + 1); }
+  put(kid, at) { if (kid instanceof Element) kid.parentElement = this; this.kids.splice(at, 0, kid); }
+  all() { return this.kids.filter((kid) => kid instanceof Element).flatMap((kid) => [kid, ...kid.all()]); }
+  querySelector(selector) { const id = /^\[data-id="(.*)"\]$/.exec(selector)[1]; return this.all().find((node) => node.attrs["data-id"] === id); }
+  within(id) { for (let node = this; node; node = node.parentElement) if (node.id === id) return true; return false; }
+}
+
+// `web`: {protocol, fetch}, how the page was opened and what its server answers.
+function drawnPage(web = {protocol: "file:"}) {
+  const app = new Element("div"), script = /<script>([\s\S]*)<\/script>/.exec(html)[1].replace(PAGE_PIN, () => RELEASE_PIN);
+  const page = new Function("RL", "document", "window", "navigator", `${script}\nreturn RLPage;`)(RL,
+    {createElement: (tag) => new Element(tag), getElementById: () => app}, {addEventListener() {}, showDirectoryPicker() {}, location: {protocol: web.protocol}, fetch: web.fetch}, {serial: {}});
+  const named = (node) => node.id || node.textContent;
+  return {app, text: (id) => app.querySelector(`[data-id="${id}"]`).textContent,
+    // what is filled after the state is drawn: [the controls, the cards]
+    filled(state) {
+      page.draw(state);
+      const next = app.all().filter((node) => node.dataset.next === "true"), cards = next.filter((node) => node.tag === "section");
+      const controls = next.filter((node) => node.tag !== "section");
+      for (const control of controls) assert.ok(cards.length === 1 && control.within(cards[0].id), `${named(control)} stands on the card that is marked`);
+      return [controls.map(named), cards.map(named)];
+    }};
+}
+
+const CONNECT = [["Connect"], ["card-connect"]], CHOOSER = [["file-release"], ["card-connect"]], START = [["Start the loader"], ["card-connect"]];
+const BACKUP = [["Back up into a folder…"], ["card-backup"]], CONFIRM = [["confirm-boot"], ["card-install"]], INSTALL = [["Install"], ["card-install"]];
+
+test("drawing: outside the backups and the rows drive and FPGA slot B the page has one input of type file", () => {
+  const {app} = drawnPage(), choosers = {};
+  for (const node of app.all()) if (node.type === "file") (choosers[app.all().find((n) => n.tag === "section" && node.within(n.id)).id] ??= []).push(node.id);
+  same(choosers, {"card-connect": ["file-release"], "card-backup": ["backup-files"], "card-install": ["file-drive", "file-fpga_b"], "card-restore": ["original-files"]});
+});
+
+test("drawing: the way back names what a power cut in its two short moments leaves, once and before the box of its risk", () => {
+  const text = drawnPage().app.textContent, tick = "I understand that the scope may not start again if this step is interrupted.";
+  const parts = text.split("In two short moments of that write a power cut leaves a scope that does not start at all; it then needs the opened case and a debug probe.");
+  assert.equal(parts.length, 2);
+  assert.ok(parts[0].includes("Back to the original firmware") && parts[1].startsWith(tick), parts[1].slice(0, 100));
+});
+
+test("drawing: with the original firmware connected, and on every step to Install, the one filled control is the one that NEXT STEP names", async () => {
+  const rig = await newUnit(), c = controllerOn(rig), page = drawnPage();
+  const step = (filled, words) => {
+    same(page.filled(c.state), filled);
+    assert.ok(page.text("next").includes(words), page.text("next"));
+  };
+  rig.startsFromStock();
+  step(CONNECT, "then press Connect.");
+  ok(await rig.run(c.connect()));
+  assert.equal(c.state.link, "original");
+  step(CHOOSER, "Choose the release file REOWON.UPP, then press Start the loader.");
+  ok(await c.chooseRelease(releaseFile()));
+  step(START, "Press Start the loader.");
+  ok(await rig.run(c.startLoader()));
+  assert.equal(c.state.link, "started");
+  step(CONNECT, "Press Connect once more");
+  ok(await rig.run(c.connect()));
+  step(BACKUP, "Take a backup of the scope");
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  step(CONFIRM, "Confirm the risk of writing the bootloader");
+  ok(c.setBootConfirmed(true));
+  step(INSTALL, "Press Install");
+});
+
+test("drawing: the page loaded again behind the start of the loader asks for the release file on the card Connect, the card Install says that it is missing", async () => {
+  const rig = await newUnit(), first = controllerOn(rig), page = drawnPage();
+  rig.startsFrom(RLStart.STARTERS.app); rig.serial.known = true;
+  ok(await rig.run(first.connect()));
+  ok(await first.chooseRelease(releaseFile()));
+  ok(await rig.run(first.startLoader()));
+  assert.equal(first.state.link, "connected");
+  await rig.run(first.closePort());                                          // the browser closes the port with the page
+  const c = controllerOn(rig);
+  ok(await rig.run(c.connect()));
+  assert.deepEqual([c.state.link, c.state.release], ["connected", null]);
+  same(page.filled(c.state), BACKUP);
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  same(page.filled(c.state), CHOOSER);
+  assert.deepEqual([page.text("next"), page.text("release"), RL.blockedBy(c.state, "install")], ["Choose the release file REOWON.UPP in step 1.", RL.NO_RELEASE, RL.NO_RELEASE]);
+  ok(await c.chooseRelease(releaseFile()));
+  same(page.filled(c.state), CONFIRM);
+  assert.equal(page.text("release"), `Release file: ${RELEASE}.`);
+  ok(c.setBootConfirmed(true));
+  ok(await rig.run(c.install()));
+  assert.equal(RL.nextStep(c.state).id, "done");
+});
+
+test("drawing: the page from the web loads the release and shows its version, the page from the disk asks no server and shows the chooser", async () => {
+  const server = releaseServer(releaseBytes()), shown = (page) => {
+    const input = page.app.all().find((node) => node.id === "file-release");
+    return [input.hidden, input.parentElement.textContent.includes(`${RELEASE}, version 1.2.3+0123456789`), page.text("release")];
+  };
+  const fromDisk = drawnPage({protocol: "file:", fetch: server.get}), fromWeb = drawnPage({protocol: "https:", fetch: server.get});
+  for (let turn = 0; turn < 1000 && !shown(fromWeb)[0]; turn++) await new Promise(setImmediate);
+  same(shown(fromWeb), [true, true, `Release file: ${RELEASE}, version 1.2.3+0123456789.`]);
+  same(shown(fromDisk), [false, false, "No release file is chosen: choose REOWON.UPP in step 1."]);
+  same(server.asked, ["/firmware/manifest.json", `/firmware/${RELEASE}`]);
+});

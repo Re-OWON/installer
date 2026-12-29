@@ -1,4 +1,4 @@
-//! The constants of the JavaScript client (`installer/flash/rl_wire.js`, `rl_session.js`) against
+//! The constants of the JavaScript client (`installer/common/rl_wire.js`, `rl_session.js`) against
 //! `ramloader::protocol`, `image_header`, `app_start` and `layout`. Its waits, resends, baud rate
 //! and file names are its own: the loader has no such value.
 

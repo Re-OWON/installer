@@ -1,0 +1,98 @@
+// The fakes of a program that starts the loader: images that the starters take, and the console of our app or of the bootloader's rescue.
+// Shared by rl_start_test.mjs and ramloader_page_rig.mjs. Opens no port.
+import assert from "node:assert/strict";
+import RLWire from "./rl_wire.js";
+
+const {EMPTY, LinkLost, concat, crc32, pack} = RLWire;
+export const TAKE_TIMEOUT_S = 5.0;                 // TIMEOUT_MS of mcu/app/src/ram_loader.rs
+
+// A loader image that both starters take; `link` is its link address.
+export function makeImage(length = 300, link = 0x20002000) {
+  const head = concat(pack("IHHIIIHH", 0xD2444C52, 1, 32, link, 0x21, length, 1, 0), new Uint8Array(8));
+  const image = concat(head, Uint8Array.from({length: length - 32}, (_, i) => ((i + 32) * 7) & 0xFF));
+  image.set(pack("I", crc32(image)), 28);
+  return image;
+}
+export const uncheckedImage = () => { const image = makeImage(); image.fill(0, 28, 32); return image; };
+
+/* The console of a starter as a {send, receive} transport. The app (console_ram_loader and take_pass of
+   mcu/fw/src/console_cmd/ram_loader.rs) names the row in its refusals, drops a take after 5 s and restarts after an ended take: the port goes
+   once the answer is read. The rescue (mcu/boot/src/load.rs) names no row, has no time-out, and first gives a held answer to the line of a
+   modem probe. `fault` {kind, line}: double (line n is taken twice), silent (no answer to line n), stall (before line n: 6 s for the app, a
+   USB suspend for the rescue), gone (the port goes at line n), dropping (the take is gone before every line). `go`: the answer to RAMLOADGO,
+   `lost` true: the port goes before that answer is read. `whole`: receive waits its whole ms, as in a browser. */
+export class FakeConsole {
+  constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false} = {}) {
+    Object.assign(this, {starter, clock, fault, go, lost, begin, whole});
+    this.app = starter.name === "app"; this.held = this.app ? "" : "ERR syntax\r\n";
+    this.sent = []; this.out = ""; this.taking = this.gone = this.leaving = this.released = false;
+    this.length = this.last = this.line = 0; this.staged = [];
+  }
+
+  async send(bytes) {
+    if (this.gone) throw new LinkLost("The serial port refused the data (EIO): check the cable.");
+    const command = String.fromCharCode(...bytes);
+    assert.match(command, /^[^\n]+\n$/);
+    this.sent.push(command.trimEnd());
+    const answer = this.answer(...command.trimEnd().split(" "));
+    if (this.gone) throw new LinkLost("The serial port refused the data (EIO): check the cable.");
+    if (answer !== null) this.out += `${this.held}${answer}\r\n`;
+    this.held = "";
+  }
+
+  async receive(ms) {
+    if (this.gone || (this.leaving && !this.out)) { this.gone = true; throw new LinkLost("The serial port was closed by the scope (EIO): check the cable."); }
+    if (this.whole || !this.out) this.clock.t += ms / 1000;
+    const got = this.out;
+    this.out = "";
+    return got ? Uint8Array.from(got, (c) => c.charCodeAt(0)) : EMPTY;
+  }
+
+  why(rowName, text) { return this.app ? `ERR ${rowName} ${text}` : `ERR ${text}`; }
+  end() { this.leaving = this.app && this.taking; this.taking = false; }      // RamLoader::end: without a take nothing ends
+
+  answer(word, ...args) {
+    if (word === "RAMLOADW") this.lineFault();
+    if (this.app && this.taking && this.clock.t - this.last >= TAKE_TIMEOUT_S) this.taking = false;
+    switch (word) {
+      case "RAMLOAD": return this.beginTake(Number(args[0]));
+      case "RAMLOADW": return this.write(parseInt(args[0], 16), Buffer.from(args[1], "hex"));
+      case "RAMLOADX": this.end(); return "RAMLOADX ok";
+      case "RAMLOADGO": return this.start();
+      default: return "ERR syntax";
+    }
+  }
+
+  lineFault() {
+    const kind = this.fault && (this.fault.kind === "dropping" || this.fault.line === this.line) ? this.fault.kind : null;
+    if (kind === "gone") this.gone = true;
+    if (kind === "stall" && this.app) this.clock.t += 6;
+    if (kind === "dropping" || (kind === "stall" && !this.app)) this.taking = false;
+    this.line += 1;
+  }
+
+  beginTake(length) {
+    if (this.begin) return this.begin;
+    if (!(length > 0 && length <= 24576)) return this.why("RAMLOAD", "length");
+    this.taking = true; this.length = length; this.staged = []; this.last = this.clock.t;
+    return "RAMLOAD ok";
+  }
+
+  write(off, data) {
+    if (!this.taking) return this.why("RAMLOADW", "not started");
+    if (off !== this.staged.length) return this.why("RAMLOADW", "offset");
+    if (off + data.length > this.length) return this.why("RAMLOADW", "past end");
+    const kind = this.fault && this.fault.line === this.line - 1 ? this.fault.kind : null;
+    this.staged.push(...data); this.last = this.clock.t;
+    if (kind === "double") this.staged.push(...data);
+    return kind === "silent" ? null : "RAMLOADW ok";
+  }
+
+  start() {
+    const refused = this.go ?? (this.taking && this.staged.length === this.length ? null : this.why("RAMLOADGO", "incomplete"));
+    if (this.lost) { this.leaving = true; return null; }
+    if (refused === null) this.leaving = true;                 // the starter leaves the USB and jumps into the loader
+    else if (refused !== "ERR RAMLOADGO not started") this.end();
+    return refused;
+  }
+}

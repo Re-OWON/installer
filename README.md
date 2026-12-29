@@ -3,18 +3,18 @@
 Puts the Re:OWON firmware on an OWON HDS307S oscilloscope over USB, updates it, and goes back to the original firmware.
 To use it, read [INSTALL.md](INSTALL.md).
 
-- `flash/ramloader.html`: the page, for a browser with Web Serial. On the web it loads the newest release itself; opened from the disk you choose the file. It needs `ramlaunch/` beside `flash/`.
-- `flash/reowon.mjs`: the command line tool. Run `npm ci` here once, then `node flash/reowon.mjs --help`.
+- `webinstall/`: the web pages. `install.html` is the installer, for a browser with Web Serial: on the web it loads the newest release itself, opened from the disk you choose the file. `webinstall/common` is a link; where links do not work, run `python3 webinstall/site_make.py OUTDIR` and open `OUTDIR/install.html`.
+- `cli/`: the command line tool. Run `npm ci` in `cli/` once, then `node cli/reowon.mjs --help`.
+- `common/`: what the page and the tool share, also the start from the original firmware V8.8.2.
 - `ramloader/`: the program that both start in the memory of the scope (Rust); its protocol is in `ramloader/README.md`.
-- `ramlaunch/`: starts it from the original firmware V8.8.2.
 - `agreement/`: tests that the loader and the firmware agree.
-- `site/`: puts the page together for https://re-owon.github.io/installer/; `.github/workflows/page.yml` checks every change and publishes the page from `main`.
+- `webinstall/site_make.py` puts the page together for https://re-owon.github.io/installer/; `.github/workflows/page.yml` checks every change and publishes the page from `main`.
 - `firmware/`: the firmware sources. How an install works inside: `docs/17-dualboot-mcu.md` there.
 
 ## Build and test
 
 The build of the loader and the tests need the firmware sources. In a git clone, fetch them first: `git submodule update --init`.
-You also need rustup, Python 3, Node.js 20 or newer, the binutils for arm-none-eabi, and `npm ci` once here and once in `ramlaunch/`.
+You also need rustup, Python 3, Node.js 20 or newer, the binutils for arm-none-eabi, and `npm ci` once in `cli/`.
 
     (cd ramloader && cargo build --release)     # the loader
     python3 -I check.py                         # the checks that GitHub runs
