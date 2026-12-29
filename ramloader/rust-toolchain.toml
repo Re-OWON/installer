@@ -1,0 +1,7 @@
+[toolchain]
+# Project rule: the latest Rust and the latest dependency versions. A dated nightly, needed for the unstable
+# core::arch::arm DSP intrinsics (#![feature(stdarch_arm_dsp, stdarch_arm_neon_intrinsics)] in fpgamap: SMUAD / SMUSDX in
+# the 16K pre rotation, fft_mcu::rotate). The `#[optimize(speed)]` on the FFT functions needs rustc >= 1.101 (stable
+# from there). Both attributes are device-build only (target_arch arm / target_os none): the host tests build on stable.
+channel = "nightly-2026-12-27"
+targets = ["thumbv7em-none-eabi"]

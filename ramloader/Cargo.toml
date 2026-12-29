@@ -1,0 +1,106 @@
+# The RAM loader of the HDS307S: its own workspace (own Cargo.lock, own target), so its build shares no dependency
+# resolution and no profile with the app or the bootloader. Direct dependencies: gd32f3 and
+# cortex-m only; the memory functions are a module (src/main.rs), because cargo puts the path of a crate outside the
+# workspace into its hash and the bytes of the image would follow the checkout path.
+[workspace]
+resolver = "2"
+members = [".", "host"]   # host: the engine as a program of the PC, never in the image
+
+[package]
+name = "ramloader"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "RAM loader of the HDS307S: the serial protocol (frame codec, commands, sequence rules), its own flash map, formats, CRC and write rules; no_std, no hardware"
+
+[[bin]]
+name = "hds307s-ramloader"
+test = false
+path = "src/main.rs"
+
+[target.'cfg(target_os = "none")'.dependencies]
+cortex-m = "0.7"
+# no "rt" feature: own vector table, link script and start-up (build.rs, src/start.rs)
+gd32f3 = { version = "=0.1.0-alpha.1", default-features = false, features = ["gd32f303"] }
+
+[lints]
+workspace = true
+
+# Lints, each named, no group. Level warn: the full gate counts the warnings, so a newer compiler does not break a build.
+# A default lint that has no hit today is not named. mcu/host and ramloader (own workspaces) repeat this list.
+# too_many_arguments is allowed: the argument counts are held per function by toolchain/check/sizes.tsv.
+# The three default-deny lints keep their level.
+[workspace.lints.clippy]
+absurd_extreme_comparisons = "deny"
+approx_constant = "deny"
+assertions_on_constants = "warn"
+doc_lazy_continuation = "warn"
+bool_assert_comparison = "warn"
+borrow_as_ptr = "warn"
+byte_char_slices = "warn"
+cast_abs_to_unsigned = "warn"
+cast_lossless = "warn"
+chunks_exact_to_as_chunks = "warn"
+clone_on_copy = "warn"
+cloned_ref_to_slice_refs = "warn"
+collapsible_match = "warn"
+derived_hash_with_manual_eq = "deny"
+double_ended_iterator_last = "warn"
+duplicate_mod = "warn"
+empty_line_after_doc_comments = "warn"
+empty_loop = "warn"
+explicit_counter_loop = "warn"
+field_reassign_with_default = "warn"
+identity_op = "warn"
+ignored_unit_patterns = "warn"
+int_plus_one = "warn"
+items_after_test_module = "warn"
+large_enum_variant = "warn"
+len_without_is_empty = "warn"
+len_zero = "warn"
+let_and_return = "warn"
+manual_checked_ops = "warn"
+manual_contains = "warn"
+manual_div_ceil = "warn"
+manual_is_multiple_of = "warn"
+manual_range_contains = "warn"
+manual_repeat_n = "warn"
+manual_slice_size_calculation = "warn"
+match_same_arms = "warn"
+needless_borrow = "warn"
+needless_range_loop = "warn"
+new_without_default = "warn"
+precedence = "warn"
+question_mark = "warn"
+redundant_closure = "warn"
+redundant_locals = "warn"
+redundant_slicing = "warn"
+result_large_err = "warn"
+result_unit_err = "warn"
+semicolon_if_nothing_returned = "warn"
+single_match = "warn"
+type_complexity = "warn"
+uninlined_format_args = "warn"
+unnecessary_cast = "warn"
+unnecessary_lazy_evaluations = "warn"
+unnecessary_literal_unwrap = "warn"
+unnecessary_map_or = "warn"
+unnecessary_operation = "warn"
+unusual_byte_groupings = "warn"
+useless_conversion = "warn"
+vec_init_then_push = "warn"
+write_literal = "warn"
+wrong_self_convention = "warn"
+undocumented_unsafe_blocks = "warn"
+too_many_arguments = "allow"
+
+[profile.release]
+opt-level = "z"         # size; every crate of this workspace, the external ones too
+lto = true
+codegen-units = 1
+debug = true        # symbols stay in the ELF only; the loaded image carries none
+panic = "abort"
+
+[profile.dev]
+opt-level = 1
+panic = "abort"

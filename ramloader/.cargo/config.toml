@@ -1,0 +1,7 @@
+[build]
+# GD32F303 = Cortex-M4F; the loader uses no float, and the soft-float target cannot emit an FPU
+# instruction, whatever state the starting program left the FPU in.
+target = "thumbv7em-none-eabi"
+
+[target.thumbv7em-none-eabi]
+rustflags = ["-C", "link-arg=-Tramloader.x"]

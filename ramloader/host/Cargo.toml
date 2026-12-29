@@ -1,0 +1,12 @@
+[package]
+name = "ramloader-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The RAM loader's engine as a program of the PC: frames on stdin and stdout, the flash chips as files"
+
+[dependencies]
+ramloader = { path = ".." }
+
+[lints]
+workspace = true
