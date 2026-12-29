@@ -22,7 +22,7 @@ usb-device = "0.3.3"
 usbd-serial = "0.2.2"
 critical-section = { version = "1", features = ["std"] }
 
-# The copy the firmware is built with (firmware/mcu/Cargo.toml says why): a patch holds only in its own workspace.
+# The copy the firmware is built with (the reason: the Cargo.toml of mcu/): a patch holds only in its own workspace.
 [patch.crates-io]
 usb-device = { path = "../firmware/mcu/vendor/usb-device" }
 
