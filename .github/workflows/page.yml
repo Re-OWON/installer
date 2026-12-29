@@ -1,26 +1,48 @@
-# Publishes the page at https://re-owon.github.io/installer/. Pages must be set to "GitHub Actions" in the settings of the repository.
+# Checks every pull request and every push to main. From main the page then goes out to https://re-owon.github.io/installer/;
+# a commit that fails the check is not published. Pages must be set to "GitHub Actions" in the settings of the repository.
+# The same checks on a PC: python3 -I check.py. Not run by it:
+#   flash/ramloader_e2e_end_test.py: imports the emulator of the scope, which is not in the firmware repository
+#   flash/ramloader_e2e_stall_test.py: the same
+#   flash/ramloader_emu_usb_test.py: the same
 name: Page
 on:
+  pull_request:
   push:
     branches:
       - main
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
-  group: pages
+  group: page-${{ github.ref }} # one run after the other, so an older commit is never published over a newer one
 jobs:
-  page:
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi
+      - run: npm ci && npm ci --prefix ramlaunch
+      - run: rustup toolchain install # the one that rust-toolchain.toml names
+        working-directory: ramloader
+      - run: python3 -I check.py
+  publish:
+    needs: check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 site/site_make.py _site
-      - run: python3 site/site_check.py _site
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
