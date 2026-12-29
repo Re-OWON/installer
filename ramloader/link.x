@@ -21,7 +21,7 @@ SECTIONS
 {
   /* The header first; its fields are in the order of the `at` offsets of
      ramloader/src/image_header.rs. entry_offset carries the Thumb bit (odd). The CRC word
-     (offset 28) is LONG(0) here and toolchain/flash/ramloader_header.py fills it once the image
+     (offset 28) is LONG(0) here and installer/flash/ramloader_header.py fills it once the image
      bytes exist. */
   .header ORIGIN(RAM) : {
     LONG(@MAGIC@);                           /* 0:  MAGIC */

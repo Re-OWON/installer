@@ -13,8 +13,8 @@ It always goes in the same three steps:
 You can do this with one of two programs. Both do the same:
 
 - **the page**, "Re:OWON installer": a web page. On the website it is under "Installer"; in the
-  sources it is `toolchain/flash/ramloader.html`, which you open from your disk;
-- **the tool**: `toolchain/flash/reowon.mjs`, a program for the command line.
+  sources it is `installer/flash/ramloader.html`, which you open from your disk;
+- **the tool**: `installer/flash/reowon.mjs`, a program for the command line.
 
 For a developer: `docs/17-dualboot-mcu.md` of the sources, section "RAM loader".
 
@@ -46,21 +46,21 @@ which goes into slot B.
 - a PC with a USB cable, and about 11 MB of room for each backup
 - for the page: a current desktop browser that offers Web Serial, such as Chromium. For the tool: Node.js 20 or newer
 - the release file, `REOWON.UPP`. It is not in this source tree. Use it with the page and the tool of the same release: they accept
-  only the one loader that belongs to them (its checksum is in `toolchain/flash/ramloader.pin`)
+  only the one loader that belongs to them (its checksum is in `installer/flash/ramloader.pin`)
 
 ## Open the page, or prepare the tool
 
 **The page.** On the website, open "Installer" and press "Open the installer". From the sources,
-open `toolchain/flash/ramloader.html` in the browser, and keep the folders `toolchain/flash/` and `toolchain/ramlaunch/`
+open `installer/flash/ramloader.html` in the browser, and keep the folders `installer/flash/` and `installer/ramlaunch/`
 together as they are: the page loads its scripts from both. It loads nothing from another server and sends nothing anywhere. It has four
 cards: 1 "Connect the scope", 2 "Back up the scope", 3 "Install", 4 "Back to the original firmware". The panel "Next step" at the top
 always tells what to do next. When a button is off, the reason stands beside it.
 
-**The tool.** Once, in the directory `toolchain/`, fetch the one package it needs (the serial port):
+**The tool.** Once, in the directory `installer/`, fetch the one package it needs (the serial port):
 
     npm ci
 
-Then work in `toolchain/flash/`:
+Then work in `installer/flash/`:
 
     node reowon.mjs --help
 

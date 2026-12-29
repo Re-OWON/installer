@@ -5,7 +5,7 @@
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(target_os = "none")]
-#[path = "../../mcu/memloops/src/loops.rs"]
+#[path = "../../firmware/mcu/memloops/src/loops.rs"]
 mod memloops; // the strong memory functions and their ARM names
 
 #[cfg(target_os = "none")]
