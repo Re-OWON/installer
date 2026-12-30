@@ -1,22 +1,23 @@
 "use strict";
 /* What only the web page needs beside the drawing and its port: one pure function from the state of the page to the allowed actions
-   (allowedActions) and the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js, rl_page_start.js, rl_page_port.js, rl_page_unit.js and rl_page_words.js;
+   (allowedActions) and the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js, rl_page_start.js, rl_page_port.js, rl_page_unit.js, rl_page_words.js and rl_page_release.js;
    RL is this file, rl_wire.js, rl_session.js, rl_page_start.js and rl_page_port.js in one object, for the drawing code and the tests. */
-const RL = ((wire, session, pageStart, pagePort, pageUnit, wayBack, words, report) => {
+const RL = ((wire, session, pageStart, pagePort, pageUnit, wayBack, words, report, release) => {
 const {crc32, reasonOf, Failure, Refused} = wire;
-const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
+const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, sourceBytes,
   singleFileBytes, ENDS, restoreModeHint, NotRestarted, releaseFileOf, boardOf, tagOf} = session;
-const {programOn, loaderFileFault, WebRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, startNote, updateFileText, updateVersion} = pageStart;
+const {programOn, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, startNote, updateFileText, updateVersion} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {isLost, isNoAnswer, isBatteryLow, unitReading, describeUnit} = pageUnit;
 const {noImageText, unreadText, OriginalUnfit, needsOwonFile, owonFileText, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 const {
-  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, WEB_RELEASE, NO_FILE, CHOOSE_YOURSELF, ANY_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
+  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_FILE, ANY_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, confirmFirst, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
   RESTORE_NEXT, NO_OWON_FILE, installedText, END_TEXT, BOOT_THERE, NOT_RESTARTED,
 } = words;
+const {noFile, noRelease} = release;
 
 // ---------------------------------------------------------------- what the page allows
 /* The state of the page (the object of Controller, below) -> what may be done now. `gates` is the one table: per action the
@@ -54,14 +55,6 @@ function pressStep(s, press) {
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
 const noImage = (s) => !!s.flash && !!s.flash.noImage;                 // the original firmware, on a board that has no image yet
 const unknownText = (s) => (!noImage(s) ? UNKNOWN_FLASH : s.backup === "proven" ? NO_IMAGE_CLOSED : noImageText(s.flash.noImage));
-
-// The name of a chosen file, with the version when the page loaded it itself.
-const nameOf = (file) => (file.version ? `${file.name}, version ${file.version}` : file.name);
-// The release on the server of the page has no file for the board of the scope.
-const noFile = (s) => !!s.web && s.board !== null && !s.web.boards.includes(s.board);
-const noRelease = (s) => (noFile(s) ? NO_FILE : NO_RELEASE(s.board));
-// What the page says of the release file, chosen or not.
-const releaseLine = (s) => (s.release ? `Release file: ${nameOf(s.release)}.` : s.web && s.backup !== "proven" ? WEB_RELEASE(s.web.version) : noRelease(s));
 
 function gates(s) {
   const idle = [!s.busy, BUSY];
@@ -621,9 +614,7 @@ class Controller {
   }
 
   // ---- the files to write
-  async readFile(file) {
-    try { return new Uint8Array(await file.arrayBuffer()); } catch (err) { throw new Failure(`The file ${file.name} cannot be read (${reasonOf(err)}).`); }
-  }
+  readFile(file) { return release.readFile(file); }
 
   chooseFile(area, file) {
     return this.act("chooseFile", async () => {
@@ -636,45 +627,12 @@ class Controller {
   // The one file of a release: its loader is started, its other four parts are what Install writes. Only the pinned loader is taken.
   chooseRelease(file) { return this.act("chooseRelease", () => this.takeRelease(file)); }
 
-  /* The newest release on the server of the page (`get`: its fetch): any file of it for its loader; the file of the scope is taken behind the backup.
-     Without it the user chooses the file: a message, no error of a step. */
-  loadRelease(get) {
-    return this.act("loadRelease", async () => {
-      this.set({message: await this.unlessFailed(async () => {
-        const web = await WebRelease.open(get), {parts} = await this.readRelease(await web.file(web.boards[0]));
-        this.web = Object.assign(web, {loader: parts.loader});
-        if (!this.state.release) this.loaderImage = web.loader;
-        this.set({web: {version: web.version, boards: web.boards}});
-      }) ?? null});
-    });
-  }
-
-  // Runs `step` that loads from the web; a Failure is answered as the sentence for the user, who then chooses the file.
-  async unlessFailed(step) {
-    try { await step(); } catch (err) { if (err instanceof Failure) return `${err.message} ${CHOOSE_YOURSELF(this.state.board)}`; throw err; }
-  }
-
-  /* The file of the web release for the board that the proven backup names, unless the user chose a file or nothing is installed on this scope. The answer: the
-     sentences that the user is told, none when all is well. */
-  async takeBoardFile() {
-    const {release, board} = this.state;
-    if (!this.web || (release && (!release.version || this.releaseBoard === board))) return [];
-    if (release) this.dropRelease();                  // the page took it for another scope
-    if (board === null || noFile(this.state) || neverInstalls(this.state)) return [];
-    const failed = await this.unlessFailed(async () => this.takeRelease(await this.web.file(board), {version: this.web.version}));
-    return failed ? [failed] : [];
-  }
-
-  // A release file with the pinned loader: {blob, parts}.
-  async readRelease(file) {
-    const blob = await this.readFile(file), parts = releaseParts(file.name, blob), fault = await loaderFileFault(parts.loader, this.pin);
-    if (fault) throw new Failure(fault);
-    return {blob, parts};
-  }
+  loadRelease(get) { return this.act("loadRelease", () => release.loadRelease(this, get)); }
+  takeBoardFile() { return release.takeBoardFile(this, neverInstalls); }
 
   // `shown`: what the state shows of the file beside its name and length.
   async takeRelease(file, shown = {}) {
-    const {name} = file, {blob, parts} = await this.readRelease(file);
+    const {name} = file, {blob, parts} = await release.readRelease(file, this.pin);
     this.loaderImage = parts.loader;
     this.releaseBoard = parts.board;
     this.set({release: {name, length: blob.length, ...shown}});
@@ -819,12 +777,12 @@ class Controller {
 
 return {
   ...wire, ...session, ...pageStart, ...pagePort,
-  FILE_AREAS, RELEASE_AREAS, BACKUP_SENTENCE, nameOf, releaseLine, gates,
+  FILE_AREAS, RELEASE_AREAS, BACKUP_SENTENCE, nameOf: release.nameOf, releaseLine: release.releaseLine, gates,
   askedText: report.askedText, allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextHeading, nextControl, neverInstalls, singleFilesLine, isSingle, unfinishedText, questionAsked, Controller,
 };
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,
   typeof module === "object" ? require("./rl_page_unit.js") : RLPageUnit,
   typeof module === "object" ? require("../common/rl_restore.js") : RLRestore, typeof module === "object" ? require("./rl_page_words.js") : RLPageWords,
-  typeof module === "object" ? require("../common/rl_report.js") : RLReport);
+  typeof module === "object" ? require("../common/rl_report.js") : RLReport, typeof module === "object" ? require("./rl_page_release.js") : RLPageRelease);
 if (typeof module === "object") module.exports = RL;
