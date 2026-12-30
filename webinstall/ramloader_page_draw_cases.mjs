@@ -29,7 +29,7 @@ class Element {
 }
 
 // `web`: {protocol, fetch}, how the page was opened and what its server answers.
-function drawnPage(web = {protocol: "file:"}) {
+export function drawnPage(web = {protocol: "file:"}) {
   const app = new Element("div"), script = /<script>([\s\S]*)<\/script>/.exec(html)[1].replace(PAGE_PIN, () => RELEASE_PIN);
   const page = new Function("RL", "document", "window", "navigator", `${script}\nreturn RLPage;`)(RL,
     {createElement: (tag) => new Element(tag), getElementById: () => app}, {addEventListener() {}, showDirectoryPicker() {}, location: {protocol: web.protocol}, fetch: web.fetch}, {serial: {}});

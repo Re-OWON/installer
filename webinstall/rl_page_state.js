@@ -1,8 +1,8 @@
 "use strict";
 /* What only the web page needs beside the drawing and its port: one pure function from the state of the page to the allowed actions
-   (allowedActions) and the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js, rl_page_start.js, rl_page_port.js, rl_page_unit.js, rl_page_words.js, rl_page_rescue.js and rl_page_release.js;
+   (allowedActions) and the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js, rl_page_start.js, rl_page_port.js, rl_page_unit.js, rl_page_words.js, rl_page_rescue.js, rl_page_update.js and rl_page_release.js;
    RL is this file, rl_wire.js, rl_session.js, rl_page_start.js and rl_page_port.js in one object, for the drawing code and the tests. */
-const RL = ((wire, session, pageStart, pagePort, pageUnit, wayBack, words, report, release, rescuePage) => {
+const RL = ((wire, session, pageStart, pagePort, pageUnit, wayBack, words, report, release, rescuePage, ownUpdate) => {
 const {crc32, reasonOf, Failure, Refused} = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, sourceBytes,
   singleFileBytes, ENDS, restoreModeHint, NotRestarted, releaseFileOf, boardOf, tagOf} = session;
@@ -61,7 +61,7 @@ function gates(s) {
   const notRescue = rescuePage.notHere(s), saves = rescuePage.noBackup(s);
   const starter = [s.link in STARTER_RUNS, s.link === "connected" ? "The loader runs already." : OFFLINE[s.link]];
   return {
-    ...rescuePage.gates(s, idle, online),
+    ...rescuePage.gates(s, idle, online), ...ownUpdate.gates(s, idle),
     connect: [idle, [s.serialSupported, NO_SERIAL], [s.link !== "connected", "The scope is connected already."]],
     startLoader: [idle, starter, [!stockStop(s), NOT_FROM_HERE], [!!s.release || !!s.web, "Choose the release file first."]],
     readState: [idle, notRescue, online],
@@ -127,11 +127,11 @@ const BUSY_TEXT = {
   connect: "connecting", startLoader: "starting the loader", readState: "reading the state", backupFolder: "taking the backup", backupDownload: "taking the backup",
   loadFolder: "comparing the backup with the scope", loadFiles: "comparing the backup with the scope", chooseFile: "reading the file", checkUpdate: "reading the file",
   chooseRelease: "reading the file", loadRelease: "loading the release file", install: "installing", chooseOriginal: "reading the original backup",
-  chooseOwonFile: "reading the file", restore: "writing the original firmware", chooseRescueFile: "reading the file", rescue: "putting the original app back",
+  chooseOwonFile: "reading the file", restore: "writing the original firmware", chooseRescueFile: "reading the file", rescue: "putting the original app back", saveUpdate: "loading the update file",
 };
 
 // The actions that only read files of the PC: one that is refused asks the scope nothing.
-const READS_FILES = ["checkUpdate", "chooseFile", "chooseRelease", "loadRelease", "chooseOriginal", "chooseOwonFile", "chooseRescueFile"];
+const READS_FILES = ["checkUpdate", "chooseFile", "chooseRelease", "loadRelease", "chooseOriginal", "chooseOwonFile", "chooseRescueFile", "saveUpdate"];
 
 // A scope that runs another program than the loader: [step, text]. stockStop: why the original firmware on it cannot start the loader, or null.
 const stockStop = (s) => (s.link === "original" && s.stock ? stopSentence(s.stock) : null);
@@ -263,7 +263,7 @@ const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null, 
    was sent and the state is unchanged; otherwise the text is also in state.error. `onChange(state)` runs after every change.
    state: serialSupported, folderSupported, link (none|connected|lost; app|rescue: the open port is that program and not
    the loader; started: the loader runs, its port is not chosen yet), release (the release file: {name, length} or null, with `version` when the
-   page loaded it itself; its loader is the pinned one), web ({version, boards} of the release on the server of the page, whose loader is started when no file is chosen, or null),
+   page loaded it itself; its loader is the pinned one), web ({version, boards, models (rl_page_update.js)} of the release on the server of the page, whose loader is started when no file is chosen, or null),
    board (the board of the scope of the last proven backup, or null), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that, or after a way back that was cut in its bootloader, got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed,
@@ -274,7 +274,7 @@ const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null, 
    restore (the way back: original = {name} of the chosen original backup or null, with `unfit` once it was refused as damaged or as none of the original firmware,
       `needsOwonFile` when it holds no original app, with `owonVersion` = the version of OWON's file for its model or null, and `owonFile` = the name of the chosen file of OWON with that app; confirmed = its risk is confirmed, begun = one
    stopped behind its first request and the scope is not known to be whole since,
-      bootBegun = the bootloader may not be ours: a way back began to write it since the flash was read, or the flash read so), rescue (rl_page_rescue.js), flash (what readUnitState read last, or null: not read). */
+      bootBegun = the bootloader may not be ours: a way back began to write it since the flash was read, or the flash read so), rescue (rl_page_rescue.js), started (rl_page_update.js), flash (what readUnitState read last, or null: not read). */
 class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate, pin = null}) {
     this.serial = serial; this.clock = clock; this.pin = pin; this.download = download; this.onChange = onChange; this.date = date;
@@ -294,7 +294,7 @@ class Controller {
     this.original = this.present = null;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, web: null, board: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
       unfreeze: false, bootConfirmed: false, gate: null, questionConfirmed: false, files: {}, unit: null, status: null, progress: null, message: null, error: null,
-      written: [], ended: null, fileProblem: null, stock: null, update: null, restore: {original: null, confirmed: false, begun: false, bootBegun: false}, rescue: null, flash: null};
+      written: [], ended: null, fileProblem: null, stock: null, update: null, restore: {original: null, confirmed: false, begun: false, bootBegun: false}, rescue: null, started: null, flash: null};
     this.rescueApp = null;                            // the original app out of the chosen file of OWON
   }
 
@@ -323,6 +323,7 @@ class Controller {
       if (READS_FILES.includes(action)) return this.failed(err);
       const opening = ["connect", "startLoader"].includes(action) && this.state.link !== "connected";
       const lost = isLost(err) || (!opening && !(await this.readUnitAgain()));
+      if (opening) ownUpdate.startFailed(this);
       if (lost || opening) await this.closePort();
       if (action === "connect" && (this.state.afterCommit || wayBackInBoot(this.state)) && isNoAnswer(err)) after.connectFailed = true;
       if (lost) Object.assign(after, AFTER_LINK_LOST);
@@ -447,7 +448,7 @@ class Controller {
       if (program !== "loader") { this.asked = null; this.set({rescue: null}); }
       if (program === "original") { await port.openStock(); this.set({stock: await stockCase(port), link: "original"}); return; }   // only *IDN? is sent
       await port.open();
-      if (program === "loader") await this.greetLoader(); else this.set({link: program});
+      if (program === "loader") await this.greetLoader(); else this.set({link: program, started: null});
     });
   }
 
@@ -458,7 +459,7 @@ class Controller {
       if (!isNoAnswer(err)) this.set({connectFailed: false});
       throw err;
     }
-    this.set({board: null});
+    this.set({board: null, started: null});
     const {chipId} = this.session.hello;                       // an install may have begun in a session that was lost
     this.session.slotAWritten = this.slotAWrittenOn === chipId;
     if (this.session.beganOnOriginal) this.originalOn = chipId; else this.session.beganOnOriginal = this.originalOn === chipId;
@@ -491,6 +492,7 @@ class Controller {
   // the user has chosen it before.
   startLoader() {
     return this.act("startLoader", async () => {
+      if (this.state.link === "original") ownUpdate.startBegins(this);
       const onLine = (done, total) => this.set({progress: {what: "loader", area: null, done, total}});
       const onWait = () => this.set({progress: {what: "loader-wait", area: null, done: 0, total: 0}});
       const onLink = (seconds) => this.set({progress: {what: "link", area: null, done: 0, total: 0, seconds}}), onAsked = (asked) => { this.asked = asked; };
@@ -766,6 +768,8 @@ class Controller {
 
   chooseRescueFile(file) { return rescuePage.chooseFile(this, file); }
   rescue() { return rescuePage.write(this); }
+  pickModel(model) { return ownUpdate.pickModel(this, model); }
+  saveUpdate() { return ownUpdate.save(this); }
 
   // The bootloader is recorded at its confirmation (bootConfirmedOnUnit).
   areaWritten(item) {
@@ -782,12 +786,12 @@ class Controller {
 return {
   ...wire, ...session, ...pageStart, ...pagePort,
   FILE_AREAS, RELEASE_AREAS, BACKUP_SENTENCE, nameOf: release.nameOf, releaseLine: release.releaseLine, gates,
-  askedText: report.askedText, allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextHeading, nextControl, neverInstalls, singleFilesLine, isSingle, unfinishedText, rescueProgress: rescuePage.progress, questionAsked, Controller,
+  askedText: report.askedText, allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextHeading, nextControl, neverInstalls, singleFilesLine, isSingle, unfinishedText, rescueProgress: rescuePage.progress, questionAsked, ownUpdate, Controller,
 };
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,
   typeof module === "object" ? require("./rl_page_unit.js") : RLPageUnit,
   typeof module === "object" ? require("../common/rl_restore.js") : RLRestore, typeof module === "object" ? require("./rl_page_words.js") : RLPageWords,
   typeof module === "object" ? require("../common/rl_report.js") : RLReport, typeof module === "object" ? require("./rl_page_release.js") : RLPageRelease,
-  typeof module === "object" ? require("./rl_page_rescue.js") : RLPageRescue);
+  typeof module === "object" ? require("./rl_page_rescue.js") : RLPageRescue, typeof module === "object" ? require("./rl_page_update.js") : RLPageUpdate);
 if (typeof module === "object") module.exports = RL;

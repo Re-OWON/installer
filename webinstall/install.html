@@ -110,6 +110,7 @@ footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 <script src="rl_page_unit.js"></script>
 <script src="rl_page_words.js"></script>
 <script src="rl_page_rescue.js"></script>
+<script src="rl_page_update.js"></script>
 <script src="rl_page_release.js"></script>
 <script src="rl_page_state.js"></script>
 <script>
@@ -209,6 +210,20 @@ const RLPage = (() => {
       el("ol", {}, ...steps.map((step) => el("li", {}, step))));
   }
 
+  // The loader as an update file of ours, the last way (rl_page_update.js). The steps are those of buildUpdate.
+  function buildOwnUpdate() {
+    const {url, steps} = RL.UPDATE_GUIDE;
+    ui.ownModel = el("select", {id: "own-model", onchange: (e) => controller.pickModel(e.target.value || null)});
+    return el("div", {"data-id": "ownUpdate", hidden: ""},
+      el("h3", {}, "Last way: our loader as an update file"),
+      el("p", {}, "The scope's own update puts our loader in the place of the original app. Simulated, not run on a scope."),
+      el("p", {}, "There is no backup of the original app on this way. The way back needs ", el("a", {href: url, target: "_blank", rel: "noopener"}, "OWON's update file"), ": keep it."),
+      el("div", {class: "row", "data-id": "ownModel"}, el("label", {for: "own-model"}, "Model of the scope:"), gated("pickModel", ui.ownModel, why())),
+      el("div", {class: "row"}, button("Save Scope.upp", "saveUpdate", () => controller.saveUpdate())),
+      el("p", {"data-id": "ownAbove"}, "Then do the steps above with this file."),
+      el("ol", {"data-id": "ownSteps"}, ...["Switch the scope off and on.", ...steps].map((step) => el("li", {}, step))));
+  }
+
   function buildConnect() {
     const body = el("div", {},
       el("p", {}, "Press Connect and choose the scope in the list of the browser."),
@@ -216,6 +231,7 @@ const RLPage = (() => {
       buildUpdate(),
       el("ul", {class: "files", "data-id": "releaseList"}, fileRow("release", "Release file", (file) => controller.chooseRelease(file), () => controller.removeRelease())),
       el("div", {class: "row"}, button("Start the loader", "startLoader", () => controller.startLoader())),
+      buildOwnUpdate(),
       el("div", {class: "row"}, button("Read state", "readState", () => controller.readState())),
       el("dl", {class: "facts", "data-id": "unit", hidden: ""},
         el("dt", {}, "Loader"), el("dd", {"data-id": "version"}), el("dt", {}, "Battery"), el("dd", {"data-id": "battery"}),
@@ -388,6 +404,18 @@ const RLPage = (() => {
     set(text("message", ui.top), note);
   }
 
+  function drawOwnUpdate(s) {
+    const c = ui.cards.connect, above = RL.ownUpdate.afterUpdate(s), models = ["", ...(s.web ? s.web.models : [])];
+    show(text("ownUpdate", c), RL.ownUpdate.offered(s));
+    show(text("ownAbove", c), above); show(text("ownSteps", c), !above);
+    show(text("ownModel", c), !(s.stock && s.stock.model));      // the scope has not named it
+    if (ui.ownModel.dataset.models !== models.join()) {
+      ui.ownModel.replaceChildren(...models.map((model) => el("option", {value: model}, model || "Choose…")));
+      ui.ownModel.dataset.models = models.join();
+    }
+    ui.ownModel.value = RL.ownUpdate.modelOf(s) || "";
+  }
+
   function drawConnect(s) {
     const c = ui.cards.connect;
     const link = text("link", c);
@@ -395,6 +423,7 @@ const RLPage = (() => {
     show(text("update", c), RL.nextStep(s).id === "update" || (s.busy === "checkUpdate"));
     set(text("updateName", c), s.stock && s.stock.kind === "older" ? RL.updateFileName(s.stock.model) : "");
     set(text("updateFile", c), s.update ? `${s.update.name}: ${s.update.text}` : "");
+    drawOwnUpdate(s);
     show(text("unit", c), !!s.unit); show(text("areas", c), !!s.unit);
     if (!s.unit) return;
     set(text("version", c), `version ${s.unit.version}`);

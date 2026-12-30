@@ -1,7 +1,7 @@
 "use strict";
 /* The release file as the page gets it: read and checked with the pinned loader, or loaded from the server of the page, and what the page says of it.
-   Loaded after rl_session.js, rl_page_start.js and rl_page_words.js, before rl_page_state.js, whose Controller (`page` here) has a short method for each step. */
-const RLPageRelease = ((wire, session, pageStart, words) => {
+   Loaded after rl_session.js, rl_page_start.js, rl_page_words.js and rl_page_update.js, before rl_page_state.js, whose Controller (`page` here) has a short method for each step. */
+const RLPageRelease = ((wire, session, pageStart, words, update) => {
 const {reasonOf, Failure} = wire, {releaseParts} = session, {loaderFileFault, WebRelease} = pageStart;
 const {NO_RELEASE, WEB_RELEASE, NO_FILE, CHOOSE_YOURSELF} = words;
 
@@ -36,7 +36,7 @@ async function loadRelease(page, get) {
     const web = await WebRelease.open(get), {parts} = await readRelease(await web.file(web.boards[0]), page.pin);
     page.web = Object.assign(web, {loader: parts.loader});
     if (!page.state.release) page.loaderImage = web.loader;
-    page.set({web: {version: web.version, boards: web.boards}});
+    page.set({web: {version: web.version, boards: web.boards, models: update.modelsOf(web)}});
   }) ?? null});
 }
 
@@ -53,5 +53,6 @@ async function takeBoardFile(page, neverInstalls) {
 
 return {nameOf, noFile, noRelease, releaseLine, readFile, readRelease, loadRelease, takeBoardFile};
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
-  typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_words.js") : RLPageWords);
+  typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_words.js") : RLPageWords,
+  typeof module === "object" ? require("./rl_page_update.js") : RLPageUpdate);
 if (typeof module === "object") module.exports = RLPageRelease;

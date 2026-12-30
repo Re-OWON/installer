@@ -53,7 +53,7 @@ async function loadedBytes(name, get) {
 }
 
 /* The newest release as its manifest names it. `rows`: board -> the row of its file, {name, length, sha256}, for each board that RELEASE_FILES and
-   the release both have. A Failure when a manifest or a file does not come, or a file is not the one of the manifest. */
+   the release both have; `packages`: its list loader_packages, or none. A Failure when a manifest or a file does not come, or a file is not the one of the manifest. */
 class WebRelease {
   static async open(get) {
     const text = new TextDecoder().decode(await loadedBytes("manifest.json", get));
@@ -63,20 +63,22 @@ class WebRelease {
     const rows = Object.fromEntries(Object.entries(session.RELEASE_FILES).flatMap(([board, name]) =>
       listed.filter((row) => row && row.board === board && row.name === name).map((row) => [board, row])));
     if (!version || !Object.keys(rows).length) throw new Failure(NOT_THE_RELEASE);
-    return new WebRelease(get, version, rows);
+    return new WebRelease(get, version, rows, Array.isArray(manifest.loader_packages) ? manifest.loader_packages : []);
   }
 
-  constructor(get, version, rows) { Object.assign(this, {get, version, rows, boards: Object.keys(rows), files: {}}); }
+  constructor(get, version, rows, packages) { Object.assign(this, {get, version, rows, packages, boards: Object.keys(rows), files: {}}); }
+
+  // The file of a row of the manifest, once its length and its SHA-256 are those of the row.
+  async bytes({name, length, sha256}) {
+    const bytes = await loadedBytes(name, this.get);
+    if (bytes.length !== length || (await sha256Hex(bytes)) !== sha256) throw new Failure(NOT_THE_RELEASE);
+    return bytes;
+  }
 
   // The file for `board`, like one that the user chose; it is loaded once.
   async file(board) {
-    const {name, length, sha256} = this.rows[board];
-    if (!this.files[board]) {
-      const bytes = await loadedBytes(name, this.get);
-      if (bytes.length !== length || (await sha256Hex(bytes)) !== sha256) throw new Failure(NOT_THE_RELEASE);
-      this.files[board] = new File([bytes], name);
-    }
-    return this.files[board];
+    const row = this.rows[board];
+    return (this.files[board] ??= new File([await this.bytes(row)], row.name));
   }
 }
 
