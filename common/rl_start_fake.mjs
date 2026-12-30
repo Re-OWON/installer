@@ -31,6 +31,30 @@ const LINK_ROWS = {
   "REG?": (regs, n) => `%REG ${n.toString(16)} ${(regs[n] ?? 0).toString(16)}`,
   REG: (regs, n, value) => { regs[n] = value; return `%REG ${n.toString(16)} ${value.toString(16)}`; },
 };
+const LINK_REFUSALS = {"REG?": "ERR register 0..255", REG: "ERR REG <0..255> <0..65535>"};      // mcu/console/src/parse/table.rs; `num` of args.rs takes decimal only
+
+/* The ADC of the board with the link, behind the rows of docs/developer/50-lvds-board.md (branch lvds-mcu), section 5: a word to register 0x70 is the two
+   bytes of the test pattern, each sent for 5 samples; bit 9 of row 229 is the half of CH1, bit 8 that of CH2. Group A is sent by the half of CH2 (a GUESS
+   of that page). `lanes` {number: fault}: {bit} another bit arrives, {inverted}, {stuck: level}, {changes: true}: 0 and 1 in turn. */
+class FakeAdc {
+  constructor(lanes) { this.lanes = lanes; this.bytes = {CH1: 0x827D, CH2: 0x827D}; this.taken = null; }
+
+  write(regs, n, value) {
+    if (n === 229 && (value & 0xFF) === 0x70) for (const [half, bit] of [["CH1", 0x200], ["CH2", 0x100]]) if (value & bit) this.bytes[half] = regs[228];
+    if (n === 232) this.taken = Array.from({length: 16}, (_, lane) => Array.from({length: 32}, (_sample, at) => this.level(lane, at)));
+  }
+
+  level(lane, at) {
+    const {bit = lane % 8, inverted = false, stuck = null, changes = false} = this.lanes[lane] ?? {}, word = this.bytes[lane < 8 ? "CH2" : "CH1"];
+    return stuck ?? (changes ? at % 2 : (word >> bit + (Math.floor(at / 5) % 2 ? 0 : 8) & 1) ^ inverted);
+  }
+
+  // One of the rows 233 to 236 with the word that row 226 picks.
+  row(regs, n) {
+    const first = 4 * ((regs[226] ?? 0) >> 4);
+    return this.taken === null ? 0 : [0, 1, 2, 3].flatMap((lane) => this.taken[4 * (n - 233) + lane].slice(first, first + 4)).reduce((sum, level, at) => sum + level * 2 ** at, 0);
+  }
+}
 
 /* The console of a starter as a {send, receive} transport. The app (console_ram_loader and take_pass of
    mcu/fw/src/console_cmd/ram_loader.rs) names the row in its refusals, drops a take after 5 s and restarts after an ended take: the port goes
@@ -39,11 +63,13 @@ const LINK_ROWS = {
    USB suspend for the rescue), gone (the port goes at line n), dropping (the take is gone before every line). `go`: the answer to RAMLOADGO,
    `lost` true: the port goes before that answer is read. `whole`: receive waits its whole ms, as in a browser.
    The app also has the lines of askLink: `regs` {number: value} the FPGA registers (REG writes them too; one that is not named reads 0), `mute` the
-   lines that get no answer, `cut` a line whose first send throws LinkLost while the port stays, `part` the state of the scope part (PARTS). */
+   lines that get no answer, `cut` a line whose first send throws LinkLost while the port stays, `part` the state of the scope part (PARTS), `lanes` the
+   faults of the lanes from the ADC (FakeAdc). */
 export class FakeConsole {
-  constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false, regs = {}, mute = [], cut = null, part = "up"} = {}) {
+  constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false, regs = {}, mute = [], cut = null, part = "up", lanes = {}} = {}) {
     Object.assign(this, {starter, clock, fault, go, lost, begin, whole, regs: {...regs}, mute, cut, part});
     this.app = starter.name === "app"; this.held = this.app ? "" : "ERR syntax\r\n";
+    this.adc = new FakeAdc(lanes);
     this.sent = []; this.out = ""; this.taking = this.gone = this.leaving = this.released = false;
     this.length = this.last = this.line = 0; this.staged = [];
   }
@@ -79,7 +105,7 @@ export class FakeConsole {
       this.out += this.part === "up" ? String.fromCharCode(...pack("I", 600), ...screenPoints(Number(SCREEN_QUERY.exec(word)[1]))) : "\n";
       return null;
     }
-    if (this.app && Object.hasOwn(LINK_ROWS, word)) return LINK_ROWS[word](this.regs, ...args.map(Number));
+    if (this.app && Object.hasOwn(LINK_ROWS, word)) return args.every((arg) => /^\d+$/.test(arg)) ? this.linkRow(word, ...args.map(Number)) : LINK_REFUSALS[word];
     switch (word) {
       case "RAMLOAD": return this.beginTake(Number(args[0]));
       case "RAMLOADW": return this.write(parseInt(args[0], 16), Buffer.from(args[1], "hex"));
@@ -87,6 +113,12 @@ export class FakeConsole {
       case "RAMLOADGO": return this.start();
       default: return "ERR syntax";
     }
+  }
+
+  linkRow(word, n, value) {
+    if (word === "REG?" && n >= 233 && n <= 236) this.regs[n] = this.adc.row(this.regs, n);
+    if (word === "REG") this.adc.write(this.regs, n, value);
+    return LINK_ROWS[word](this.regs, n, value);
   }
 
   lineFault() {

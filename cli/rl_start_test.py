@@ -91,7 +91,7 @@ class PtyStarter:
     """The console rows of a starter on a pseudo terminal. `rescue`: its answers name no row (mcu/boot/src/load.rs), else the app's
     (console_ram_loader of mcu/fw/src/console_cmd/ram_loader.rs). RAMLOADGO: `refusal` is answered, else `started()` is called; both
     times the terminal goes, as the port of a scope that restarts or runs the loader. `registers` {number: value}: those of `REG? <n>`, others
-    read 0 (`reg` of mcu/console/src/reply/bus.rs)."""
+    read 0 and `REG <n> <value>` writes them (`reg` of mcu/console/src/reply/bus.rs)."""
 
     def __init__(self, started, rescue=False, refusal=None, registers=None):
         self.started, self.rescue, self.refusal, self.registers = started, rescue, refusal, registers
@@ -156,6 +156,10 @@ class PtyStarter:
             self.started()
         elif word == "REG?" and self.registers is not None:
             self.say("%%REG %x %x" % (int(rest), self.registers.get(int(rest), 0)))
+        elif word == "REG" and self.registers is not None:
+            number, value = map(int, rest.split(" "))
+            self.registers[number] = value
+            self.say("%%REG %x %x" % (number, value))
         elif word in PART_OFF and self.registers is not None:
             self.say(PART_OFF[word])
         else:
@@ -408,7 +412,8 @@ def test_a_start_with_a_backup_on_the_board_with_the_adc_link_reports_the_link()
         assert "Reading the link to the ADC for report.txt. This takes about 20 seconds." in run.stdout, run.stdout
         with open(os.path.join(folder, "report.txt")) as f:
             section = f.read().split("\nADC link: ")[1]
-        assert "\nREG? 5 -> %REG 5 100\n" in section and section.count("\nREG? 225 -> %REG e1 5") == 41, section
+        assert "\nREG? 5 -> %REG 5 100\n" in section and section.count("\nREG? 225 -> %REG e1 5") == 50, section
+        assert "\nlane 7 of group B: stuck at 0\n" in section and starter.registers[228] == 0x827D, section
         assert "\nState of the scope part: off.\n" in section and "SCReen" not in section, section
 
 

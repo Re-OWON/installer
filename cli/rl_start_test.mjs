@@ -229,7 +229,7 @@ function casesOf(RLStart) {
       const app = async (faults, signal = true) => {
         const clock = new Clock(), fake = new FakeConsole(STARTERS.app, clock, faults), reads = [];
         const told = await RLStart.askLink({transport: fake, clock, onRead: (seconds) => reads.push(seconds), onSignal: async () => { reads.push(fake.sent.at(-1)); return signal; }});
-        return {state: told && told[0], told: told && told.filter((line) => line.includes(" -> ")), signal: told && told.find((line) => line.startsWith("Signal")), fake, clock, reads};
+        return {state: told && told[0], told: told && told.filter((line) => line.includes(" -> ")), signal: told && told.find((line) => line.startsWith("Signal")), all: told, fake, clock, reads};
       };
       const regs = {5: 0x0100, 225: 5, 239: 0x1ff}, asks = (...numbers) => numbers.map((n) => `REG? ${n}`);
       const lines = ["FPGA?", "REG? 5", "NOTE?", ...asks(6, 73, 74, 225, 237, 238, 239), ...Array(40).fill(asks(225, 239)).flat(), "REG 232 0",
@@ -245,7 +245,11 @@ function casesOf(RLStart) {
       const unlocked = {...regs, 225: 0};
       for (const [part, registers, state] of [["starting", unlocked, "starting"], ["off", unlocked, "off"], ["starting", regs, "off"]]) {     // the last: a key closed the note
         const down = await app({regs: registers, part});
-        assert.deepEqual([down.state, down.signal, down.fake.sent, down.reads], [`State of the scope part: ${state}.`, undefined, [...lines, "NOTE?"], [20]]);
+        const sent = [...lines, "NOTE?", ...(state === "off" ? ["REG? 225"] : [])];
+        assert.deepEqual([down.state, down.signal, down.fake.sent.slice(0, sent.length), down.reads], [`State of the scope part: ${state}.`, undefined, sent, [20]]);
+        // Words go to the ADC only when the scope part is off and the link is locked.
+        assert.equal(down.fake.sent.length > sent.length, registers === regs);
+        assert.equal(down.all.includes("The lanes were not tested: the link is not locked."), part === "off");
       }
       assert.deepEqual(good.told.slice(0, 4), ["FPGA? -> %FPGA 49 1 30e1 4 1 beef 30e1 4 match 1111 2222 1 fff", "REG? 5 -> %REG 5 100", "NOTE? -> NOTE - -", "REG? 6 -> %REG 6 0"]);
       assert.deepEqual([good.told[9], good.told.at(-4), good.reads], ["REG? 239 -> %REG ef 1ff", "REG 226 0 -> %REG e2 0", [20, "ACQ"]]);
@@ -260,6 +264,41 @@ function casesOf(RLStart) {
         assert.deepEqual([...new Set(told.filter((line) => line.endsWith("no answer")))], missing.map((line) => `${line} -> no answer`));
         assert.equal(fake.regs[226], 0);
       }
+    },
+
+    async "report.txt names the bit that arrives on each lane, and the ADC has its test pattern back"() {
+      const test = async (lanes, faults = {}) => {
+        const clock = new Clock(), fake = new FakeConsole(STARTERS.app, clock, {regs: {5: 0x0100, 225: 1}, part: "off", lanes, ...faults});
+        const told = await RLStart.askLink({transport: fake, clock, onRead() {}, onSignal: assert.fail});
+        const begin = told.findIndex((line) => line.startsWith("Test of the lanes: ")), sent = told.slice(begin).filter((line) => line.includes(" -> ")).map((line) => line.split(" -> ")[0]);
+        assert.deepEqual([fake.adc.bytes, fake.regs[226], fake.sent.some((line) => line.startsWith("REG 224"))], [{CH1: 0x827D, CH2: 0x827D}, 0, false]);
+        return {fake, sent, lines: told.slice(begin).filter((line) => /^(lane|group|The) /.test(line))};
+      };
+      const good = await test({}), names = Array.from({length: 16}, (_, n) => `lane ${n % 8} of group ${n < 8 ? "A" : "B"}: `);
+      const groups = ["group A: sent by the half of the ADC for CH2 (0x170)", "group B: sent by the half of the ADC for CH1 (0x270)"];
+      assert.deepEqual(good.lines, [...names.map((name, n) => `${name}bit ${n % 8}`), ...groups]);
+      const word = (value, send) => [`REG 228 ${value}`, `REG 229 ${send}`, "REG? 225"];
+      const shot = ["REG 232 0", ...[0, 16, 32, 48, 64, 80, 96, 112].flatMap((value) => [`REG 226 ${value}`, ...[233, 234, 235, 236].map((n) => `REG? ${n}`)])];
+      assert.deepEqual(good.sent, [...[0xAAAA, 0xCCCC, 0xF0F0, 0x0000, 0xFFFF].flatMap((value) => [...word(value, 0x370), ...shot]),
+        ...word(0x0000, 0x270), ...word(0xFFFF, 0x170), ...shot, ...word(0x827D, 0x370), "REG 226 0"]);
+
+      const bad = await test({3: {bit: 5}, 5: {bit: 3}, 6: {inverted: true}, 9: {stuck: 0}, 10: {stuck: 1}, 12: {changes: true}, 15: {bit: 0, inverted: true}});
+      const faults = {3: "bit 5, not 3", 5: "bit 3, not 5", 6: "bit 6, inverted", 9: "stuck at 0", 10: "stuck at 1", 15: "bit 0, not 7, inverted",
+        12: "changes, its 32 samples are not all equal with 0xAAAA, 0xCCCC, 0xF0F0, 0x0000, 0xFFFF"};
+      assert.deepEqual(bad.lines, [...names.map((name, n) => name + (faults[n] ?? `bit ${n % 8}`)), ...groups]);
+
+      // An answer that is missing is no level, and a word that did not go out tells nothing.
+      const cut = await test({}, {cut: "REG 228 61680"});
+      assert.deepEqual(cut.lines, [...names.map((name) => `${name}not read`), ...groups]);
+      const mute = await test({}, {mute: ["REG? 234"]});
+      assert.deepEqual([mute.lines[3], mute.lines[4], mute.lines[8]], [`${names[3]}bit 3`, `${names[4]}not read`, `${names[8]}bit 0`]);
+
+      // The link goes while the words are out: the rows of the lanes then read 0, which is no stuck lane.
+      const clock = new Clock(), fake = new FakeConsole(STARTERS.app, clock, {regs: {5: 0x0100, 225: 1}, part: "off"}), send = fake.send.bind(fake);
+      fake.send = (bytes) => { if (String.fromCharCode(...bytes) === "REG 228 61680\n") fake.regs[225] = 2; return send(bytes); };
+      const told = await RLStart.askLink({transport: fake, clock, onRead() {}, onSignal: assert.fail});
+      assert.equal(told.at(-1), "The link was lost during the test of the lanes: its readings tell nothing about them.");
+      assert.ok(!told.some((line) => line.startsWith("lane ")) && fake.adc.bytes.CH1 === 0x827D);
     },
 
     async "a port that is gone before the refusal is read ends in the bounded wait for the loader"() {
