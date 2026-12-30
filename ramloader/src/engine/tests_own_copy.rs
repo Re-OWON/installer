@@ -6,8 +6,9 @@ extern crate std;
 
 use super::double::{Fake, OpKind, zlib};
 use super::own_copy::HEAD;
-use super::{Engine, LoaderImage};
-use crate::app_start::ORIGINAL_APP_BASE;
+use super::sign::SIGN_PAGE;
+use super::{BootParts, Engine, LoaderImage};
+use crate::app_start::{self, ORIGINAL_APP_BASE};
 use crate::formats::{
     ORIGINAL_APP_BYTES, ORIGINAL_APP_CRC, ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS,
 };
@@ -286,14 +287,13 @@ fn a_fault_in_the_last_step_is_repeated_from_the_running_loader() {
     }
 }
 
-/// The scope with a stopped last step: nothing in it starts any more.
-fn stopped_in_the_last_step(app: &[u8]) -> Unit {
-    let (copy, image) = own_copy();
-    let mut unit = start(scope(&copy), image);
+/// The scope with a last step stopped by a bad word in the third word of page `page` of the app.
+fn stopped_in_the_last_step(fake: Fake, image: LoaderImage, app: &[u8], page: u32) -> Unit {
+    let mut unit = start(fake, image);
     state(&mut unit);
     prove(&mut unit);
-    unit.device_mut().corrupt_addr = Some(ORIGINAL_APP_BASE + 4 * PAGE + 8);
-    let page = ORIGINAL_APP_BASE + 4 * PAGE;
+    let page = ORIGINAL_APP_BASE + page * PAGE;
+    unit.device_mut().corrupt_addr = Some(page + 8);
     assert_eq!(check_and_write(&mut unit, app), Err((Reason::FlashFault, page)));
     unit.device_mut().corrupt_addr = None;
     unit
@@ -303,9 +303,9 @@ fn stopped_in_the_last_step(app: &[u8]) -> Unit {
 /// and with it the proof.
 #[test]
 fn the_repeat_of_the_last_step_needs_no_battery_and_no_proof() {
-    let app = original_app();
+    let ((copy, image), app) = (own_copy(), original_app());
     for reading in [Some(3000), None] {
-        let mut unit = stopped_in_the_last_step(&app);
+        let mut unit = stopped_in_the_last_step(scope(&copy), image, &app, 4);
         unit.device_mut().battery_mv = reading;
         assert_eq!(state(&mut unit), Some(OwnCopy::Begun));
         check_and_write(&mut unit, &app).unwrap();
@@ -313,11 +313,30 @@ fn the_repeat_of_the_last_step_needs_no_battery_and_no_proof() {
     }
 }
 
+/// The first page of the app holds its vectors and a bad word, and the page below still has the
+/// sign of a bootloader write for that app. Taken for the way back, the repeat would be refused,
+/// and the scope is lost with its power.
+#[test]
+fn the_repeat_is_not_taken_for_the_way_back_of_a_bootloader_write() {
+    let ((copy, image), app) = (own_copy(), original_app());
+    let sign = app_start::page_0(scope(&app).boot_parts().0).unwrap();
+    let mut fake = scope(&copy);
+    fake.set_up_erased(SIGN_PAGE);
+    let sign = sign.map(u32::to_le_bytes).concat();
+    fake.set_up_bytes(Space::Internal, SIGN_PAGE, &sign).unwrap();
+    let mut unit = stopped_in_the_last_step(fake.persisted(), image, &app, 0);
+    assert!(app_area(&mut unit)[..8] == app[..8], "the vectors stand");
+    unit.device_mut().battery_mv = Some(3000);
+    assert_eq!(state(&mut unit), Some(OwnCopy::Begun));
+    check_and_write(&mut unit, &app).unwrap();
+    assert!(app_area(&mut unit) == app && state(&mut unit).is_none());
+}
+
 /// Another content would leave a scope that starts nothing, or a program nobody has judged.
 #[test]
 fn every_other_write_keeps_its_gates_after_a_stopped_last_step() {
-    let app = original_app();
-    let mut unit = stopped_in_the_last_step(&app);
+    let ((copy, image), app) = (own_copy(), original_app());
+    let mut unit = stopped_in_the_last_step(scope(&copy), image, &app, 4);
     let mut other = app.clone();
     other[0x100] ^= 1;
     let others = [&other[..], &app[..app.len() - 4]];

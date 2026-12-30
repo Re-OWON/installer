@@ -328,9 +328,13 @@ such a scope would keep the loader for ever. One write is open there, and `own_c
 - A power cut before the last step starts the loader again, and the rule still holds. From the first erase of the last step to its last word
   nothing starts, whatever the order: the copy is broken and the app is not whole. The page of the vectors goes last, so the start
   code switches the scope off and no half of an app runs.
-- The last step is 12 pages with up to 5 tries each; one try is one erase of at most 800 ms and at most 512 words. A page that takes
-  its content needs one try. The loader answers nothing on USB until the step ends, so the host waits that long for the reply to the
-  last piece.
+- **The host waits 3 minutes for the reply to the last piece.** The loader answers nothing on USB until the last step ends. The step is 12
+  pages with up to 5 tries each, so at most 60 tries. The driver waits up to 1000 ms for an erase and as long for each word
+  (`BUSY_TIMEOUT_MS` in `src/fmc.rs`), and the first operation that fails ends the try: at most one slow erase and one word that times
+  out, 2 s a try, 120 s in all. The up to 512 words of each try add 31 s at 1 ms a word; measured is less than 0.15 ms (an app write
+  of 225 pages with 114,625 words took 15 s). That is 151 s; the page written before the step and the read-back fit in the rest. A
+  page that takes its content needs one try, so a good chip is done in seconds. A host that gives up earlier reports a failure while
+  the loader still writes, and a scope that is switched off then does not start again.
 - After a fault in the last step own_copy is 2 as long as the loader runs, it does not switch the scope off when idle, and the same CHECK and
   WRITE go again. This one stream (area, start, length, CRC-32) then passes without the battery floor and without PROOF, also after a
   HELLO: nothing in the flash starts until it is done, so a refusal would cost the scope. Every other WRITE keeps both. Pages that are
