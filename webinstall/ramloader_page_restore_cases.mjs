@@ -484,9 +484,9 @@ CASES[OTHER_BOARD] = async (core) => {
   const other = (tag) => `This scope has the model tag ${tag}, and Re:OWON is not made for its board: nothing was written.`;
   const none = "This scope does not name its model tag, so its board is not known: nothing was written.";
   for (const [tag, stop] of [["HDS272SE_1", null], ["HDS2102_LS", other("HDS2102_LS")], ["HDS2102S_LS", other("HDS2102S_LS")], ["", none]]) {
-    const rig = await originalUnit((internal) => internal.set(tagField(tag), RLSession.TAG_AT)), start = chips(), c = pageOn(rig, core);
+    const rig = await originalUnit((internal) => internal.set(tagField(tag), RLSession.TAG_AT)), start = chips(), c = pageOn(rig, core), now = folder("now");
     ok(await rig.run(c.connect()));
-    ok(await rig.run(c.backupFolder(folder("now"))));
+    ok(await rig.run(c.backupFolder(now)));
     await chooseToInstall(c);
     if (!stop) { same([c.state.otherBoard, core.nextStep(c.state).id === "otherBoard"], [null, false]); continue; }
     const refused = async () => {
@@ -500,6 +500,10 @@ CASES[OTHER_BOARD] = async (core) => {
     ok(await c.chooseFile("fpga_b", fileOf("restore.bin", fpgaBlob(20000, 31))));
     ok(c.setUnfreeze(true));
     await refused();
+    ok(c.removeFile("fpga_b"));
+    ok(await rig.run(c.chooseOriginalFolder(now)));               // the way back writes the scope's own files: it stays open
+    ok(c.setRestoreConfirmed(true));
+    same([core.blockedBy(c.state, "restore"), core.nextStep(c.state).id, core.blockedBy(c.state, "install")], [null, "restore", stop]);
     same(chips(), start);
   }
 };

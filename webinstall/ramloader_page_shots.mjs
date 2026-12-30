@@ -8,9 +8,10 @@ import {spawnSync} from "node:child_process";
 import {readFileSync, writeFileSync, mkdirSync} from "node:fs";
 import {join} from "node:path";
 import RL from "./rl_page_state.js";
+import RLSession from "../common/rl_session.js";
 import RLStart from "../common/rl_start.js";
 import {makeImage} from "../common/rl_start_fake.mjs";
-import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin, loaderPackageOf} from "./ramloader_page_rig.mjs";
+import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin, loaderPackageOf, tagField} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome, ...only] = process.argv.slice(2);
 const source = readFileSync(htmlPath, "utf8"), PIN = /^const LOADER_PIN = '(.*)';$/m.exec(source)[1];
@@ -105,6 +106,7 @@ const BUILDERS = {
   "1_first_view": async () => (await page()).c.state,
   "2_connected_no_backup": async () => { const p = await page(); await p.ok(p.c.connect()); return p.c.state; },
   "3_backup_proven": async () => (await proven()).c.state,
+  "other_board": async () => (await firstInstallPage(undefined, undefined, (internal) => internal.set(tagField("HDS2102_LS"), RLSession.TAG_AT))).c.state,
   "4_writing": async () => {
     let shown = null;
     const p = await proven((s) => { if (!shown && s.busy === "install" && s.progress && s.progress.what === "write" && s.progress.done >= 0.45 * s.progress.total) shown = snapshot(s); });

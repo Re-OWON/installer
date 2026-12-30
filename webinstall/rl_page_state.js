@@ -186,7 +186,7 @@ function loaderStep(s) {
       "Take a backup of the scope, or load the folder of an earlier one.");
   }
   if (s.otherModel) return step("otherModel", s.otherModel);
-  if (s.otherBoard) return step("otherBoard", s.otherBoard);
+  if (s.otherBoard && !restoreChosen(s)) return step("otherBoard", s.otherBoard);       // the way back is open
   if (s.afterCommit && !s.files.boot) return step("chooseBoot", "Choose the release file REOWON.UPP again in step 1, then write the bootloader again.");
   if (restoreChosen(s)) return pressStep(s, RESTORE_NEXT.start);   // a release file that is chosen started the loader
   return installStep(s);
@@ -218,7 +218,7 @@ function nextStep(s) {
 const STOPS = ["stopped", "otherModel", "otherBoard"];
 const nextHeading = (s) => STOPS.includes(nextStep(s).id) ? "Stopped" : "Next step";
 // A scope that this page installs nothing on, whatever file is chosen.
-const neverInstalls = (s) => unknownFlash(s) || !!s.otherModel || (!!stockStop(s) && s.stock.kind !== "older");
+const neverInstalls = (s) => unknownFlash(s) || !!s.otherModel || !!s.otherBoard || (!!stockStop(s) && s.stock.kind !== "older");
 
 // The control that the text of nextStep(s) names: an action of `gates` with a button, "confirm", "displayConfirm" or "restoreConfirm" (the box of a risk), "switch", or null.
 const CONTROL_OF = {connect: "connect", chooseRelease: "chooseRelease", startLoader: "startLoader", loadFiles: "loadFiles", chooseFiles: "chooseRelease", chooseBoot: "chooseRelease",

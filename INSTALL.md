@@ -30,6 +30,9 @@ The page and the tool do the same.
 
 If the installer says that your kind of display has not been tested, nothing has been written yet, and you decide whether to go on.
 
+If it says that Re:OWON is not made for the board of your scope, or that the scope names no model tag, nothing has been written and the
+install stops there: a wrong FPGA image could damage the scope. Take the installer and the release file from the same release: it refuses another one.
+
 A release file that you copy to the scope's drive is not installed.
 
 ## Go back to the original firmware
