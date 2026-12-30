@@ -44,6 +44,7 @@ FPGA_SLOTS = ("fpga_a", "fpga_b")
 JUMP_RECORD = bytes.fromhex("ffffffffffffffffcc55aa33c9000006031000002ecd")            # fpga_image.rs JUMP_RECORD
 SPI1_SIZE = 0x200000                                            # fpga_image.rs SPI1_SIZE, the bytes of the configuration flash
 DRIVE_IDS = 0xC22017, 0xC84017                                  # spi_flash.rs DRIVE_IDS
+DRIVE_BYTES = 0x800000                                          # layout.rs DRIVE_BYTES
 JUMP_RECORD_AT = 0x0D0000                                       # fpga_image.rs JUMP_RECORD_AT, in the configuration flash
 WINDOW = 4096                # ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
@@ -99,6 +100,11 @@ def boot_blob(n, seed=5):
     struct.pack_into("<II", data, 0, RAM_END, flashmap.FLASH_BASE + 0x145)
     data[MARKER_AT:MARKER_AT + len(MARKER)] = MARKER
     return bytes(data)
+
+
+def names_room_for(jedec, size):
+    """spi_flash.rs names_room_for: the third byte of the ID is the size of the chip as a power of two."""
+    return jedec[2] < 32 and 1 << jedec[2] >= size
 
 
 class Unit:
@@ -183,6 +189,12 @@ class Unit:
     def bytes_of(self, area, offset, length):
         memory, base = self.areas[area][:2]
         return bytes(self.memory[memory][base + offset:base + offset + length])
+
+    def reads_chip(self, memory):
+        """spi_flash.rs chip_reads and FpgaFlash::clear_to_use: a drive is read by its size, the FPGA flash on a quiet bus when it answers."""
+        if memory == "drive":
+            return names_room_for(self.jedec_drive, DRIVE_BYTES)
+        return memory != "spi1" or (self.spi1_quiet and self.jedec_fpga not in (b"\x00" * 3, b"\xFF" * 3))
 
     def put(self, area, offset, data):
         memory, base = self.areas[area][:2]
@@ -306,8 +318,10 @@ class LoaderModel:
         unit = self.unit
         rows = b"".join(struct.pack("<BBIII", AREAS[n], self.access_of(n), start, length, ub) for n, (_, _, _, start, length, ub) in unit.areas.items())
         mask = sum(1 << AREAS[n] for n in self.unfinished)
-        return struct.pack("<BHHI3s3sHB", W.PROTOCOL, 7, unit.battery_mv, unit.chip_id, unit.jedec_drive, unit.jedec_fpga, mask,
-                           len(unit.areas)) + rows
+        unreadable = sum(1 << AREAS[n] for n, row in unit.areas.items() if not unit.reads_chip(row[0]))
+        jedec_fpga = unit.jedec_fpga if unit.spi1_quiet else b"\xFF" * 3          # nobody asks the chip on a busy bus
+        return struct.pack("<BHHI3s3sHB", W.PROTOCOL, 7, unit.battery_mv, unit.chip_id, unit.jedec_drive, jedec_fpga, mask,
+                           len(unit.areas)) + rows + struct.pack("<HB", unreadable, unit.spi1_quiet)
 
     @staticmethod
     def area_named(payload):
@@ -335,6 +349,20 @@ class LoaderModel:
             raise Refusal("BadPayload")
         if offset + length > size or (memory in ("internal", "opt") and (offset % 4 or length % 4)):
             raise Refusal("OutOfRange")
+        self.chip_reads(name, offset)
+
+    def chip_reads(self, name, offset, names_drive=True):
+        """engine/mod.rs read_refusal: a drive the loader does not read is named by its ID, any other fault by its address. The compare of a
+        CHECK names the address alone. Not modelled: a read of the FPGA flash looks at the bus once per READ_CLEARED_BYTES only."""
+        unit = self.unit
+        memory, start = unit.areas[name][0], unit.areas[name][3]
+        if not unit.reads_chip(memory):
+            raise Refusal("FlashFault", self.chip_detail("spi0") if memory == "drive" and names_drive else start + offset)
+
+    def chip_detail(self, space):
+        """engine/mod.rs chip_refusal: the mark of the chip and its ID."""
+        mark, jedec = (0xF0, self.unit.jedec_fpga) if space == "spi1" else (0xD0, self.unit.jedec_drive)
+        return int.from_bytes(bytes([mark]) + jedec, "big")
 
     def flash_stream_open(self):
         """An open CHECK or WRITE owns the one CRC unit of the loader; a BOOT stream does not."""
@@ -434,11 +462,10 @@ class LoaderModel:
             raise Refusal("FlashFault")
         if not unit.spi1_quiet:
             raise Refusal("BusBusy")
-        fpga_fits = unit.jedec_fpga[2] < 32 and 1 << unit.jedec_fpga[2] >= SPI1_SIZE
         drive_fits = int.from_bytes(unit.jedec_drive, "big") in DRIVE_IDS
-        for space, mark, jedec, fits in (("spi1", 0xF0, unit.jedec_fpga, fpga_fits), ("spi0", 0xD0, unit.jedec_drive, drive_fits)):
+        for space, fits in (("spi1", names_room_for(unit.jedec_fpga, SPI1_SIZE)), ("spi0", drive_fits)):
             if space in spaces and not fits:
-                raise Refusal("FlashFault", int.from_bytes(bytes([mark]) + jedec, "big"))
+                raise Refusal("FlashFault", self.chip_detail(space))
 
     def run_commit(self):
         """commit.rs run_commit: the main loop calls it when every request it holds is answered."""
@@ -515,6 +542,12 @@ class LoaderModel:
         stream.data += data
         extra = 0.0
         unit_bytes = self.unit.areas[name][5]
+        if command == "CHECK" and len(stream.data) >= min(unit_bytes, WINDOW, total):       # stream.rs unit_equals_flash
+            try:
+                self.chip_reads(name, start, names_drive=False)
+            except Refusal:
+                self.stream = None
+                raise
         if command == "WRITE":
             self.confirm_window(stream, min(unit_bytes, WINDOW))
         if command == "WRITE" and not self.image_is_there:

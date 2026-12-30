@@ -265,6 +265,15 @@ function refusalSentence(reason, requestKind, detail) {
   return text({doing: doingOf(requestKind), detail});
 }
 
+// ---------------------------------------------------------------- the end of a HELLO reply
+/* The places of the fields behind the area rows of a HELLO reply. An older loader ends at the rows: it leaves out no area and always asks
+   the flash chip of the FPGA for its ID. `unreadable` is a mask of areas like the one of the unfinished areas. */
+const HELLO_TRAILER = {UNREADABLE: 0, FPGA_ID_READ: 2, LENGTH: 3};
+function helloTrailer(bytes) {
+  if (bytes.length < HELLO_TRAILER.LENGTH) return {unreadable: 0, fpgaIdRead: true};
+  return {unreadable: view(bytes).getUint16(HELLO_TRAILER.UNREADABLE, true), fpgaIdRead: bytes[HELLO_TRAILER.FPGA_ID_READ] !== 0};
+}
+
 // ---------------------------------------------------------------- the pinned loader image
 // The four numbers that name a loader image, in the order of the loader's reply.
 const IMAGE_FIELDS = ["image_length", "header_crc", "read_only_length", "read_only_crc"];
@@ -389,7 +398,8 @@ return {
   SYNC, WIRE, KINDS, WRITE_KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, RECEIVE_SLICE_S, LOADER_LIMITS,
   KIND_NAMES, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view, reasonOf, Failure, NotPinned, LinkLost,
   Refused, SessionLost, Interrupted, encode, FrameReader, replyDeadlineS, commitDeadlineS, resendTimes, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
-  DOING, UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, CHIP_DETAIL, SENTENCES, batteryFault, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
+  DOING, UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, CHIP_DETAIL, SENTENCES, batteryFault, refusalSentence, HELLO_TRAILER, helloTrailer, IMAGE_FIELDS, imageText,
+  parsePin, Link,
 };
 })();
 if (typeof module === "object") module.exports = RLWire;

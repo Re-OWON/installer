@@ -146,7 +146,7 @@ def loader_values():
         "RAM_START": layout.RAM_START, "RAM_END": layout.RAM_END, "ORIGINAL_BOOTLOADER_END": layout.ORIGINAL_BOOTLOADER_END,
         "INTERNAL_BYTES": layout.CALIBRATION.stop - base, "OPT_ADDRESS": layout.OPT.start, "OPT_BYTES": len(layout.OPT),
         "FPGA_BLOCK": image.BLOCK, "HELD_AT": image.HELD_AT, "HELD_LEN": image.HELD_LEN, "JUMP_RECORD": bytes(image.JUMP_RECORD),
-        "JUMP_RECORD_AT": image.JUMP_RECORD_AT, "SPI1_SIZE": image.SPI1_SIZE, "WINDOW": engine.WINDOW,
+        "JUMP_RECORD_AT": image.JUMP_RECORD_AT, "SPI1_SIZE": image.SPI1_SIZE, "DRIVE_BYTES": layout.DRIVE_BYTES, "WINDOW": engine.WINDOW,
         "BOOTLOADER_MAX": boot.BOOTLOADER_MAX, "RECORD_MAGIC": struct.pack("<I", formats.APP_MAGIC),
         "MARKER_AT": formats.BOOT_MARKER_AT - base, "MARKER": struct.pack("<2I", *formats.BOOT_MARKER),
         "ORIGINAL_CODE_BYTES": formats.ORIGINAL_CODE_BYTES, "ORIGINAL_CODE_CRCS": tuple(formats.ORIGINAL_CODE_CRCS),
@@ -425,6 +425,53 @@ def test_open_stream_keeps_the_crc_unit():
     session.stream("CHECK", "drive", 0, 0, data)
     session.ask("PROOF", proof)
     assert port.model.checked, "the PROOF ended the passed CHECK"
+
+
+def hello_of(port):
+    """HELLO as today's Hello of rl_session.js and helloTrailer of rl_wire.js read it, and the head alone as an older loader sends it."""
+    (kind, payload), = raw(port, ("HELLO", bytes([W.PROTOCOL])))
+    assert kind == W.KINDS["HELLO"] | W.REPLY_FLAG
+    program = """const [wire, session, hex] = process.argv.slice(1), W = require(wire), S = require(session);
+        const payload = new Uint8Array(Buffer.from(hex, "hex")), h = new S.Hello(payload), rows = Object.keys(h.areas).length;
+        const at = S.HELLO_HEAD + rows * S.ROW_BYTES;
+        console.log(JSON.stringify({rows, layout: h.layout(), drive: W.toHex(h.jedecDrive), fpga: W.toHex(h.jedecFpga), bytes: payload.length - at,
+          trailer: W.helloTrailer(payload.subarray(at)), older: W.helloTrailer(payload.subarray(at, at)), length: W.HELLO_TRAILER.LENGTH}));"""
+    paths = [os.path.join(HERE, name) for name in ("rl_wire.js", "rl_session.js")]
+    return json.loads(subprocess.run(["node", "-e", program, *paths, payload.hex()], check=True, timeout=60, capture_output=True, text=True).stdout)
+
+
+def test_a_backup_leaves_out_what_the_loader_does_not_read():
+    """engine/mod.rs hello, spi_flash.rs chip_reads. The fault: the backup of a board with another drive chip, or with an FPGA that still loads,
+    stops in the middle, or holds bytes that a small chip repeats."""
+    fpga_areas = ("fpga_a", "gap", "fpga_b")
+    for name, value, left_out, detail in (("jedec_drive", bytes([0xC8, 0x40, 0x17]), (), None), ("jedec_drive", bytes([0xEF, 0x40, 0x17]), (), None),
+                                          ("jedec_drive", bytes([0xEF, 0x40, 0x16]), ("drive",), 0xD0EF4016),
+                                          ("jedec_drive", b"\xFF" * 3, ("drive",), 0xD0FFFFFF), ("spi1_quiet", False, fpga_areas, None)):
+        port, session = proven_session()
+        unit = port.model.unit
+        setattr(unit, name, value)
+        told = hello_of(port)
+        assert (told["rows"], told["layout"], told["drive"]) == (len(W.AREAS), "ours", unit.jedec_drive.hex()), told
+        assert told["fpga"] == (unit.jedec_fpga.hex() if unit.spi1_quiet else "ffffff") and told["bytes"] == told["length"], told
+        assert told["trailer"] == {"unreadable": sum(1 << W.AREAS[area] for area in left_out), "fpgaIdRead": unit.spi1_quiet}, told
+        assert told["older"] == {"unreadable": 0, "fpgaIdRead": True}, told
+        for area, code in W.AREAS.items():
+            first = struct.pack("<BII", code, 0, 4)
+            if area in left_out:
+                expected = "FlashFault", unit.areas[area][3] if detail is None else detail
+                assert [refusal(session, kind, first) for kind in ("READ", "CRC")] == [expected] * 2, (name, area)
+            else:
+                assert pipelined(port, ("READ", first), ("CRC", first)) == ["ok", "ok"], (name, area)
+
+
+def test_a_check_against_a_chip_that_is_not_read_is_refused():
+    """stream.rs unit_equals_flash. The fault: a restore tells a tester that the files are checked, and is refused only at its first write."""
+    for name, value, area in (("jedec_drive", bytes([0xEF, 0x40, 0x16]), "drive"), ("spi1_quiet", False, "fpga_a")):
+        port, session = proven_session()
+        setattr(port.model.unit, name, value)
+        data = {"drive": blob, "fpga_a": fpga_blob}[area](900, 97)
+        assert refusal(session, "CHECK", chunk(area, 0, data, data)) == ("FlashFault", 0), area
+        assert port.model.checked is None and port.model.stream is None
 
 
 def test_reads_of_the_internal_flash_are_whole_words():

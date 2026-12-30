@@ -153,7 +153,7 @@ fn client_reads_the_image_reply_in_the_order_of_the_loader() {
 
 #[test]
 fn client_hello_layout_is_that_of_the_loader() {
-    let hello = Reply::Hello(Hello {
+    let none = Hello {
         protocol: PROTOCOL_VERSION,
         loader_version: 0,
         battery_mv: 0,
@@ -163,10 +163,20 @@ fn client_hello_layout_is_that_of_the_loader() {
         unfinished: AreaSet::new(),
         areas: AreaTable::new(),
         unreadable: AreaSet::new(),
-    });
-    // behind the rows: the set `unreadable` and whether the ID of the FPGA flash was read
-    let trailer = size_of::<u16>() + size_of::<u8>();
-    let head = payload(&hello).len() - trailer;
+    };
+    // a field alone is set, so its place shows; with no rows the first one of the trailer ends the head
+    let base = payload(&Reply::Hello(none));
+    let place = |hello| {
+        let bytes = payload(&Reply::Hello(hello));
+        bytes.iter().zip(&base).position(|(byte, old)| byte != old).unwrap()
+    };
+    let mut internal = AreaSet::new();
+    internal.insert(Area::Internal);
+    let head = place(Hello { unreadable: internal, ..none });
+    let id_read = place(Hello { jedec_fpga: Some([0xFF; 3]), ..none });
     assert_entries(SESSION, "HELLO_HEAD", [("", head)]);
     assert_entries(SESSION, "ROW_BYTES", [("", AreaInfo::WIRE_LEN)]);
+    let trailer =
+        [("UNREADABLE", 0), ("FPGA_ID_READ", id_read - head), ("LENGTH", base.len() - head)];
+    assert_entries(WIRE, "HELLO_TRAILER", trailer);
 }
