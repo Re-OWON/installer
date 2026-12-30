@@ -19,7 +19,7 @@ SERIAL_AT, SERIAL_BYTES = 0x7D828, 20                    # rl_restore.js SCOPE_N
 MADE_UP_SERIAL = b"SN12345678"
 CASES = r"""
 const assert = require("node:assert/strict"), fs = require("node:fs"), [dir, folder, real] = process.argv.slice(1);
-const {installGate, reportFiles} = require(dir + "/rl_report.js"), {AREAS} = require(dir + "/rl_wire.js");
+const {installGate, reportFiles} = require(dir + "/rl_report.js"), {AREAS} = require(dir + "/rl_wire.js"), {ORIGINAL} = require(dir + "/rl_restore.js");
 const [ours, original] = ["ours", "original"].map((name) => new Uint8Array(fs.readFileSync(`${folder}/${name}.bin`)));
 const GOOD = {jedec_drive: "c22017", jedec_fpga: "c84015"}, SERIAL = [0x7D828, 20];
 
@@ -59,7 +59,7 @@ const REPORT = ["report.txt"], BOTH = ["bootloader.bin", "report.txt"], BOOTLOAD
 check("known scope", "original", backup(original, BOOT), [], REPORT);
 const unknown = backup(strange(original), NONE);
 assert.match(check("unknown bootloader", "unknown", unknown, [BOOTLOADER], BOTH), /first 32772 bytes \(unknown\)/);
-assert.deepEqual(Buffer.from(reportFiles("unknown", unknown, null)[0][1]), Buffer.from(unknown["internal.bin"].subarray(0, 0xC800)));
+assert.deepEqual(Buffer.from(reportFiles("unknown", unknown, null)[0][1]), Buffer.from(unknown["internal.bin"].subarray(0, ORIGINAL.appAt)));
 check("begun install", "original", backup(strange(original), BOOT), [], REPORT);
 check("our own bootloader", "ours", backup(ours, ALL), [], []);
 check("our firmware on a board without the ADC link", "ours", backup(ours, ALL), [], [], {link: null});
