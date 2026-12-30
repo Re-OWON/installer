@@ -548,10 +548,10 @@ function readManifest(bytes) {
 const sameChips = (a, b) => a.chip_id === b.chip_id && a.jedec_drive === b.jedec_drive &&
   (a.fpga_id_read === false || b.fpga_id_read === false || a.jedec_fpga === b.jedec_fpga);
 
-// Whether a backup goes without the file `name` of these areas. Never without the internal flash: it is the proof to the loader.
 // Why the loader does not read the FPGA flash of the unit with these `chips` (Hello.chips, a manifest), as a clause; null: it reads it.
 const fpgaUnread = ({jedec_fpga: id, fpga_id_read: asked}, unreadable = []) => asked === false ? "the FPGA was using its lines"
   : unreadable.includes("fpga_a") ? `its flash chip (ID ${id}) does not answer` : null;
+// Whether a backup goes without the file `name` of these areas. Never without the internal flash: it is the proof to the loader.
 const leftOut = (name, areas, unreadable = []) => name !== "internal.bin" && areas.some((area) => unreadable.includes(area));
 
 /* `files`: name -> bytes READ FROM THE DISK. Checks them against manifest.json (length, CRC-32, SHA-256) and against `expected` (the

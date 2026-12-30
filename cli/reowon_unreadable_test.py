@@ -147,6 +147,29 @@ def test_a_way_back_needs_the_fpga_flash_in_the_original_backup():
         assert run.returncode == 1 and "two different scopes" not in run.stderr and NO_FPGA not in run.stderr and "none" in run.stderr, run.stderr
 
 
+def test_the_id_of_the_fpga_flash_tells_two_scopes_apart_only_when_it_was_read_both_times():
+    """The fault: the owner's own scope is called another one after a backup on a busy bus, and its way back is closed; or, the other way
+    round, the backup of another scope is taken for this one's."""
+    other_id = bytes.fromhex("c84016")
+    for first_read in True, False:
+        for then_read in True, False:
+            for changed in False, True:
+                case = "read %s then %s, another ID %s" % (first_read, then_read, changed)
+                another = changed and first_read and then_read
+                then = scope(spi1_quiet=then_read, **({"jedec_fpga": other_id} if changed else {}))
+                with tempfile.TemporaryDirectory() as tmp:
+                    first, present = os.path.join(tmp, "first"), os.path.join(tmp, "present")
+                    backup(scope(spi1_quiet=first_read), first)
+                    with ModelOnPty(then) as loader:            # the first backup against the scope
+                        held = tool("--port", loader.path, "backup", first)
+                    assert held.returncode == 1 and ("a backup of another scope" in held.stderr) == another, (case, held.stderr)
+                    assert ("a backup of this scope as it is now" in held.stderr) != another, (case, held.stderr)
+                    backup(then, present)                       # both backups against each other
+                    run = tool("--port", os.path.join(tmp, "none"), "restore", first, "--backup", present)
+                    assert run.returncode == 1 and ("two different scopes" in run.stderr) == another, (case, run.stderr)
+                    assert (NO_FPGA in run.stderr) == (not first_read), (case, run.stderr)
+
+
 def main():
     if len(sys.argv) > 1:
         print(__doc__, file=sys.stderr)
