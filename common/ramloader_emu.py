@@ -310,7 +310,7 @@ def run_image(image, dirty, seed=1, host=None, plant=None):
     r = B.run_boot(bytes(flash), drive, max_insn=MAX_INSN, seed=seed, prepare=prepare, ranges=(), jump=False, nor=Nor, entry=(None, link + entry),
                    inject_at=dict(dirty["fmc"], inject_at=None))
     if host and r.reset:                                # run_boot ends the run at the write of SYSRESETREQ to AIRCR
-        host.actions.append((RESET_REQUEST, len(host.replies)))
+        host.acted(RESET_REQUEST)
     run = Run()
     run.r, run.mon, run.link, run.dirty = r, mon, link, dirty
     run.drive = bytes(r.spi.image)

@@ -22,11 +22,12 @@ const REASONS = {
   8: "NotChecked", 9: "CrcMismatch", 10: "BatteryLow", 11: "WrongPhase", 12: "FlashFault", 13: "BadOffset", 14: "NotReady", 15: "Internal",
   16: "ImageChanged", 17: "BusBusy",
 };
-/* COMMIT_REPLY_S: ramloader/src/run.rs SEND_DEADLINE_CYCLES, once for the bytes of the reply of COMMIT and once for the last packet.
+/* COMMIT_REPLY_S: ramloader/src/run.rs SEND_DEADLINE_CYCLES, once for the bytes of the reply of COMMIT and once for the last packet,
+   and LINGER_CYCLES behind it.
    COMMIT_MORE_PAGES: page 0 is written up to three times (ramloader/src/swap.rs): interim, bootloader, and interim again after a fault.
    SIGN_S, only over the original bootloader (ramloader/src/engine/sign.rs): UNIT_TRIES tries of 1 s for each of the WORDS of
    ramloader/src/app_start.rs, the erase before them and the one after a fault. */
-const DEADLINE = {BASE_S: 3.0, SCAN_BYTES_PER_S: 100000, UNIT_TRY_S: 2.0, UNIT_TRY_S_PER_64K: 8.0, UNIT_TRIES: 5, COMMIT_REPLY_S: 10.0,
+const DEADLINE = {BASE_S: 3.0, SCAN_BYTES_PER_S: 100000, UNIT_TRY_S: 2.0, UNIT_TRY_S_PER_64K: 8.0, UNIT_TRIES: 5, COMMIT_REPLY_S: 10.2,
   COMMIT_MORE_PAGES: 2, SIGN_S: 85.0};
 const USB = {vendor: 0x5345, product: 0x1236};
 const TOOL = {

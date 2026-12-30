@@ -424,6 +424,10 @@ link.serve(&mut chip, &mut handler) { send(reply) }` (`Link::receive` does it fo
 `IDLE_MS` without a byte `link.idle(...)`, which changes nothing when no byte is held; on a closed port
 `link.reset()`.
 
+The reply of RESET, OFF and COMMIT leaves first: the loader waits until the host took its last packet (at most 5 s), serves the
+port for 200 ms more (`LINGER_CYCLES` of `src/run.rs`), so that the program on the host can read it, and only then restarts,
+switches off or writes the bootloader. A host that unplugs or closes the port meanwhile does not make this longer.
+
 ## RAM map
 
 | addresses | use | owner |
@@ -451,10 +455,11 @@ drivers were replaced in parts built side by side: "alone" is a part on the stat
 | own workspace, code in the gap behind the header | 19184 | 5392 |
 | way back, power-off when idle | 21736 | 2840 |
 | FPGA slot B with its jump record, a reason for a busy bus | 22472 | 2104 |
-| install or way back again after a power cut that left our marker and no reset vector, image of `ramloader.pin` | 23104 | 1472 |
+| install or way back again after a power cut that left our marker and no reset vector | 23104 | 1472 |
 | the original app over the loader's own copy | 24404 | 172 |
 | a part of a sign of another app is taken, one reader for the words of a buffer | 24272 | 304 |
-| the vectors of the original app only over a page that reads back right (present) | 24276 | 300 |
+| the vectors of the original app only over a page that reads back right | 24276 | 300 |
+| the port stays 200 ms behind the last reply (present), image of `ramloader.pin` | 24340 | 236 |
 
 The start code of an update file (128 B) and the image must fit the 24 KB the loader replaces as one: a link assert
 refuses an image above 24,448 bytes.

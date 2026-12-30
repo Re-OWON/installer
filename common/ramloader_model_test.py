@@ -208,7 +208,9 @@ def test_the_deadline_of_commit_counts_what_the_loader_writes():
     busy_s = Source("fmc.rs").BUSY_TIMEOUT_MS / 1000
     assert Source("swap.rs").TRIES == Source("engine/mod.rs").TRIES == deadline["UNIT_TRIES"] and deadline["UNIT_TRY_S"] == 2 * busy_s
     assert deadline["SIGN_S"] == deadline["UNIT_TRIES"] * (words + 2) * busy_s
-    assert deadline["COMMIT_REPLY_S"] == 2 * int(re.search(r"const SEND_DEADLINE_CYCLES: u32 = (\d+) \* SYSCLK_HZ;", run)[1])
+    send_s = int(re.search(r"const SEND_DEADLINE_CYCLES: u32 = (\d+) \* SYSCLK_HZ;", run)[1])
+    linger_ms = int(re.search(r"const LINGER_CYCLES: u32 = (\d+) \* CYCLES_PER_MS;", run)[1])
+    assert deadline["COMMIT_REPLY_S"] == 2 * send_s + linger_ms / 1000
 
 
 def test_fpga_image_loses_block_0_first_and_gets_its_held_bytes_last():

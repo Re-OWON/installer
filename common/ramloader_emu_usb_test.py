@@ -6,6 +6,8 @@ computes from the same ELF + .bin (the rule of Link.requirePinnedImage of rl_wir
 ramloader-host cannot stand in for the image here: it has no USB block, no registers and no ARM code. The planted run changes one byte
 of the read-only part after the load: the same comparison must fail. RESET and OFF, each in its own run: the reply arrives, then the
 image writes SYSRESETREQ to AIRCR / drives the power hold PA1 low, and nothing before that.
+From the last packet of the reply taken by the PC to the action at least LINGER_MS pass on the loader's counter, and not much more: a
+port that goes at once takes the answer with it before the page has read it (run.rs LINGER_CYCLES).
 Each again with a PC that asks for the reply LATE_POLLS polls of the loader late (`LateHost`): the action still follows the reply. This
 is the case that fails on an image that acts as soon as the reply is in the endpoint (run.rs without its wait for `sent`).
 
@@ -34,6 +36,7 @@ CARGO = os.path.expanduser("~/.cargo/bin/cargo")
 DRIVE_JEDEC = bytes([0xC8, 0x40, 0x17])        # the NOR of boot_own_app_emu.Nor that ramloader_emu.py gives the loader
 
 
+LINGER_MS, LINGER_MORE_MS, CYCLES_PER_MS = 200, 20, 120_000
 LATE_POLLS = 200                               # far below SEND_DEADLINE_CYCLES of run.rs (5 s), far above the one poll of `Host`
 
 
@@ -72,6 +75,10 @@ def ending_problems(image, kind_name, action, host_type=FrameHost):
         problems.append("no empty %s reply, but %s (the run ended: %s)" % (kind_name, answered, run.r.st["stop"]))
     if host.actions != [(action, len(requests))]:
         problems.append("expected after reply %d: %s; seen (action, replies before it): %s" % (len(requests), action, host.actions or "none"))
+    lingered_ms = None if host.lingered is None else host.lingered / CYCLES_PER_MS
+    if lingered_ms is None or not LINGER_MS <= lingered_ms <= LINGER_MS + LINGER_MORE_MS:
+        problems.append("%s ms from the last packet taken to the action, expected %d to %d" % (
+            None if lingered_ms is None else "%.1f" % lingered_ms, LINGER_MS, LINGER_MS + LINGER_MORE_MS))
     if run.r.reset != (kind_name == "RESET"):
         problems.append("the run ended by %s" % run.r.st["stop"])
     return problems

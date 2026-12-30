@@ -23,6 +23,11 @@ use usb_registers::UsbRegisters;
 /// A reply has at most this long to leave the port, so a host that stays configured but stops
 /// reading cannot hold the loader (and its dead power key) for ever.
 const SEND_DEADLINE_CYCLES: u32 = 5 * SYSCLK_HZ;
+/// The port stays this long after the host took the last packet of a reply behind which it goes
+/// away, so that the program on the host can read the reply.
+/// HYPOTHESIS: a PC drops what its driver still holds when the port vanishes; the same browser that
+/// misses replies without this wait and gets every one with it would prove it.
+const LINGER_CYCLES: u32 = 200 * CYCLES_PER_MS;
 /// 30 minutes in cycles: with no valid request for so long the unit is switched off, unless BOOT is
 /// unfinished.
 const IDLE_OFF_CYCLES: u64 = 30 * 60 * SYSCLK_HZ as u64;
@@ -64,17 +69,18 @@ fn poll_power_key(key: &mut HeldKey, port: &PortA, now: u32) {
     }
 }
 
-/// Poll the device, the watchdog and the power key until `done` says so, the port closes or the
-/// send deadline passes: a host that stays configured but stops reading can neither keep the
-/// watchdog kicked for ever nor dead the power key.
+/// Poll the device, the watchdog and the power key until `done` says so, the device leaves the
+/// configured state or `limit_cycles` have passed: a host that stays configured but stops reading
+/// can neither keep the watchdog kicked for ever nor dead the power key.
 fn serve_until(
     device: &mut Device,
     clock: Clock,
     key: &mut HeldKey,
     port: &PortA,
+    limit_cycles: u32,
     mut done: impl FnMut(&mut Device) -> bool,
 ) {
-    let deadline = Deadline::new(clock.now_cycles(), SEND_DEADLINE_CYCLES);
+    let deadline = Deadline::new(clock.now_cycles(), limit_cycles);
     loop {
         clock.kick();
         device.poll();
@@ -90,7 +96,7 @@ fn serve_until(
 /// packet may still wait for the host. After a closed port the host repeats its request.
 fn send_all(device: &mut Device, clock: Clock, key: &mut HeldKey, port: &PortA, reply: &[u8]) {
     let mut sent = 0;
-    serve_until(device, clock, key, port, |device| {
+    serve_until(device, clock, key, port, SEND_DEADLINE_CYCLES, |device| {
         if sent < reply.len() {
             sent += device.write(&reply[sent..]).unwrap_or(0);
             false
@@ -239,9 +245,13 @@ fn serve_loop(
         }
         let pending = acting.pending;
         // What follows the reply of a RESET, an OFF or a COMMIT takes the port away: the host must
-        // have taken the last packet first.
+        // have taken the last packet first, and the program on it has time to read it.
         if pending.is_some() || engine.commit_pending() {
-            serve_until(&mut device, clock, &mut key, &port_a, |device| device.sent());
+            let mut serve = |limit_cycles, done: fn(&mut Device) -> bool| {
+                serve_until(&mut device, clock, &mut key, &port_a, limit_cycles, done);
+            };
+            serve(SEND_DEADLINE_CYCLES, |device| device.sent());
+            serve(LINGER_CYCLES, |_| false);
         }
         engine.run_commit();
 

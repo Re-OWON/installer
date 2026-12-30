@@ -201,7 +201,7 @@ def test_a_unit_that_leaves_the_bus_ends_the_command():
     # follows. Without the time per unit of flash and the one of the reply the tool waits 3 s for
     # the write.
     last = "If 'status' gets no answer twice, with the USB cable plugged in again: INSTALL.md, \"When something is cut\".\n"
-    with changed_tool("rl_wire.js", "UNIT_TRIES: 5, COMMIT_REPLY_S: 10.0", "UNIT_TRIES: 0, COMMIT_REPLY_S: 0.0", running_image()) as tool:
+    with changed_tool("rl_wire.js", "UNIT_TRIES: 5, COMMIT_REPLY_S: 10.2", "UNIT_TRIES: 0, COMMIT_REPLY_S: 0.0", running_image()) as tool:
         for kind, sentence, told_last in (("BOOT", "serial port", ""), ("COMMIT", "did not answer after the confirmation", last)):
             with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
                 (upp, _), backup = release(tmp), new_backup(loader, tmp)

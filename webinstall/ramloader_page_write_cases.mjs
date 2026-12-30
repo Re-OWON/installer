@@ -98,7 +98,7 @@ test("boot: COMMIT, the loader writes alone, STATUS at the deadline of the write
 });
 
 test("boot: the time for the write behind COMMIT is the one of the whole area for a file of any length, longer over the original bootloader", async () => {
-  for (const [start, want] of [[newUnit, 170.5], [originalUnit, 255.5]]) {
+  for (const [start, want] of [[newUnit, 170.7], [originalUnit, 255.7]]) {
     for (const length of [12024, 22320]) {
       await start();
       const events = [], {session} = await provenSession(new DirectPort(), new MemDir(), (e) => events.push(e));
