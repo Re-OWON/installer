@@ -48,6 +48,17 @@ bootloader of your scope, `bootloader.bin` comes too: a copy of that bootloader,
 serial number. You can send both to us as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues). Keep the other files for yourself:
 they hold the original firmware and the serial number.
 
+**An HDS2102S, HDS2102 or HDS310S with an original firmware older than V4, such as V2 or V3:** Re:OWON cannot be installed on it over USB. The
+loader starts only from V4.7.1, and OWON's own update does not lead from there to V4. The installer cannot make a backup or a report either. We still want to hear of
+your scope: open an [issue on GitHub](https://github.com/Re-OWON/firmware/issues) with the model, the version (System key, System, About) and a
+photo of the circuit board. To read out such a scope, someone has to open it and connect a debug probe to the board.
+
+**What the installer will look at on an HDS2102S, HDS2102 or HDS310S** once there is an image for them. All three are in `report.txt`:
+
+- the model tag, a short name that OWON stored in the scope: `HDS2102S_LS`, `HDS2102_LS` or `HDS2102SE_LS`. Another tag: nothing is installed
+- the version of the original firmware: V4.7.1. Another version: the loader does not start
+- the original FPGA image: the one with the checksum `6B9C037A`. Another image: the installer stops before it writes anything, and asks you
+
 ## Test the HDS2102 or the HDS310S for us
 
 If your scope runs Re:OWON already, connect it and switch it on. Then take a report:
