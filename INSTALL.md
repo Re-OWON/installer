@@ -72,7 +72,7 @@ If your scope runs Re:OWON already, connect it and switch it on. Then take a rep
 
 Before the loader starts, the installer reads the link to the ADC for about 20 seconds. If the scope measures, it then asks for a signal on
 CH1: the probe on the 1 kHz output of the scope is enough, and you can go on without a signal. If the scope could not start its ADC, the
-installer tries all 8 delays of the ADC clock instead: about 40 seconds more. Then send us `report.txt` out of the folder as an
+installer tries all 8 delays of the ADC clock instead: about a minute more. Then send us `report.txt` out of the folder as an
 [issue on GitHub](https://github.com/Re-OWON/firmware/issues). It does not hold the serial number. Afterwards switch the scope off and on.
 
 ## Go back to the original firmware
