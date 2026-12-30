@@ -13,7 +13,7 @@
 - for **the page**, https://re-owon.github.io/installer/ : a desktop browser with Web Serial (Chromium, Chrome, Edge). It loads the release file itself
 - for **the tool**, `reowon.mjs`: the release file `REOWON.UPP` from https://github.com/Re-OWON/firmware/releases , the installer of the same release, and Node.js 20 or newer; run `npm ci` once in its folder `cli`, then work in the folder of the installer
 
-The page and the tool do the same. Use one of them. The page always shows the next step at the top.
+The page and the tool do the same.
 
 ## Install or update
 
