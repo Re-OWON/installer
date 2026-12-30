@@ -75,6 +75,25 @@ for (const [name, chips, why] of [["a busy bus", {spi1_quiet: false}, "the FPGA 
   });
 }
 
+// The owner reads here whether the scope may be switched off: a wrong sentence keeps it on for nothing, or ends a scope that starts no more.
+const NOT_READ = "The FPGA flash was not read: the FPGA was using its lines.";
+for (const [name, chips, parts, message, sentence] of [
+  ["our firmware", {}, ["ours", "ours"], NOT_READ,
+    `${NOT_READ} So nothing is written to the scope. Take a backup: report.txt comes with it. The scope may be switched off: it then starts the Re:OWON firmware.`],
+  ["a way back that was cut behind the app", {original_app: true}, ["original", "ours"], null, "With the app of the original firmware in the flash: the scope may be switched off " +
+    "(it then starts the Re:OWON bootloader, which finds no app and waits in rescue mode), but it is not restored yet; ask for help: nothing is written, because the FPGA flash was not read (the FPGA was using its lines)."],
+]) {
+  test(`unread: ${name}: the page says what the scope starts, takes the backup and offers nothing for writing`, async () => {
+    const {c, rig, report} = await backedUp({layout: "ours", spi1_quiet: false, ...chips}, ({state}) => {
+      same([state.flash.fpga_a, state.flash.app, state.flash.boot], ["unread", ...parts]);
+      same([plain(state.flash.sentence), plain(state.message), RL.nextStep(state).id], [sentence, message ?? sentence, "backup"]);
+      assert.equal(RL.neverInstalls(state), true);
+    });
+    assert.ok(RL.nextStep(c.state).id === "refused" && report.includes("the FPGA was using its lines"), report);
+    same(kindsSent(rig).filter((kind) => WRITES.includes(kind)), ["PROOF"]);
+  });
+}
+
 test("unread: a silent drive: the backup without it, its sentence on the page and in the report, no install", async () => {
   const {c, message, manifest, names, report} = await backedUp({jedec_drive: "ffffff"}, ({state}) => same([state.flash.unread, RL.nextStep(state).id], [null, "backup"]));
   const sentence = "The drive was not saved: its flash chip (ID ffffff) is too small or does not answer.";
