@@ -13,10 +13,10 @@ import {STOCK_IDN_REPLY, otherBoardOf} from "./ramloader_page_rig.mjs";
 
 const {STARTERS, RESCUE_REFUSALS} = RLStart;
 const NEXT = {
-  app: "The scope runs the Re:OWON firmware. Choose the release file REOWON.UPP, then press Start the loader.",
-  rescue: "The scope is in rescue mode. Choose the release file REOWON.UPP, then press Start the loader.",
+  app: "The scope runs the Re:OWON firmware. Choose the release file for your model, then press Start the loader.",
+  rescue: "The scope is in rescue mode. Choose the release file for your model, then press Start the loader.",
 };
-const ORIGINAL_NEXT = "The scope runs the original firmware. Choose the release file REOWON.UPP, then press Start the loader.";
+const ORIGINAL_NEXT = "The scope runs the original firmware. Choose the release file for your model, then press Start the loader.";
 const CHOOSE_AGAIN = "The loader runs. Press Connect once more and choose the scope again: it is a new port now.";
 const IDN = () => new TextEncoder().encode("*IDN?");
 
@@ -234,8 +234,9 @@ test("start original: every *IDN? answer is one case with its sentence, and the 
     ["OWON,HDS307S,1,V8.10.0", "noWay", NOT_YET("we do not know its original firmware V8.10.0, which is newer than the V8.8.2 the loader is made for, and OWON's update does not go back")],
     ["OWON,HDS242,1,V8.5.0", "older", `${OLDER("V8.5.0")}${GUIDE.replace("HDS307S", "HDS242")}`],
     ["OWON,HDS2102S,1,V3.0.1", "noWay", NOT_YET("it runs the original firmware V3.0.1, and OWON's update does not lead from there to V4.7.1, the only version the loader starts from")],
-    ["OWON,HDS2102S,1,V4.6.0", "noWay", NOT_YET("there is no image of ours for its board, and OWON's update from V4.6.0 to V4.7.1 does not change that")],
-    ["OWON,HO52,1,V8.8.2", "otherModel", "The scope answers as HO52. Re:OWON is only for the HDS307S, HDS272S, HDS272, HDS242S, HDS242."],
+    ["OWON,HDS2102S,1,V4.6.0", "older", `${OLDER("V4.6.0")}${GUIDE.replace("HDS307S", "HDS2102S")}`.replaceAll("V8.8.2", "V4.7.1")],
+    ["OWON,HDS2202S,1,V2.0.0", "noWay", NOT_YET("there is no image of ours for its board, and OWON's update from V2.0.0 to V2.5.1 does not change that")],
+    ["OWON,HO52,1,V8.8.2", "otherModel", "The scope answers as HO52. Re:OWON is only for the HDS307S, HDS272S, HDS272, HDS242S, HDS242, HDS2102S, HDS2102, HDS310S."],
     ...RLStock.MODELS.map(({model, version}) => [`OWON,${model},1,${version}`, "start", null]),
     ["OWON,HDS307S,1,Re:OWON-0.1", "unknown", UNKNOWN("OWON,HDS307S,1,Re:OWON-0.1")],
     ["", "silent", "The scope did not answer *IDN? within 1.5 s; it may not be the original firmware, and nothing was sent."]]) {
@@ -291,7 +292,7 @@ test("start original: a loader port the browser does not list asks for a second 
 });
 
 // ---- a scope whose board has no Re:OWON image yet, and report.txt with the answers of the original firmware
-const NO_IMAGE = "There is no Re:OWON image for the board of the HDS2102S yet, so nothing is written to the scope. Take a backup: report.txt comes with it.";
+const NO_IMAGE = "There is no Re:OWON image for the board of the HDS2202S yet, so nothing is written to the scope. Take a backup: report.txt comes with it.";
 const SAVED = "The backup is saved. Nothing was written to the scope: switch it off and on, it then starts the original firmware. " +
   "You can send us report.txt: see INSTALL.md.";
 const SERIAL = "12345678";
@@ -312,8 +313,8 @@ const linesOf = (bytes) => { const text = new TextDecoder().decode(bytes); asser
 
 for (const [bootloader, crc] of [["the bootloader of the LVDS boards", RLRestore.ORIGINAL.codeCrcs[1]], ["a bootloader that the loader does not know", 0x0BADB007]]) {
 test(`start original: a scope whose board has no image yet, with ${bootloader}, is told to take a backup, gets report.txt and is switched off; nothing is written`, async () => {
-  const rig = await originalUnit(otherBoardOf("HDS2102S", "HDS2102S_LS"), crc), before = await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000});
-  const {c, told} = await startedAgain(rig, {idn: new TextEncoder().encode(`OWON,HDS2102S,${SERIAL},V4.7.1`), tag: "HDS2102S_LS"});
+  const rig = await originalUnit(otherBoardOf("HDS2202S", "HDS2202S_LS"), crc), before = await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000});
+  const {c, told} = await startedAgain(rig, {idn: new TextEncoder().encode(`OWON,HDS2202S,${SERIAL},V2.5.1`), tag: "HDS2202S_LS"});
   assert.ok(told.includes(NO_IMAGE), told);
   same([RL.nextStep(c.state), RL.nextHeading(c.state), RL.nextControl(c.state)], [{id: "backup", text: NO_IMAGE}, "Next step", "backupFolder"]);
   assert.equal(RL.neverInstalls(c.state), true);
@@ -324,8 +325,8 @@ test(`start original: a scope whose board has no image yet, with ${bootloader}, 
   ok(await rig.run(c.backupFolder(dir)));
   same(RL.nextStep(c.state), {id: "noImage", text: SAVED});
   blockedWith(await c.install(), "There is no Re:OWON image for the board of this scope yet.");
-  same(linesOf(dir.files.get("report.txt")).slice(1, 6), [`*IDN?: OWON,HDS2102S,(serial number removed),V4.7.1`, ":MODel?: HDS2102S_LS", "Version: V4.7.1",
-    "Model tag: HDS2102S_LS", "Model text: HDS2102S"]);
+  same(linesOf(dir.files.get("report.txt")).slice(1, 6), [`*IDN?: OWON,HDS2202S,(serial number removed),V2.5.1`, ":MODel?: HDS2202S_LS", "Version: V2.5.1",
+    "Model tag: HDS2202S_LS", "Model text: HDS2202S"]);
   assert.equal(await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000}), before);
   await c.closePort();
   const again = controllerOn(rig);                               // the page loaded again while the loader runs

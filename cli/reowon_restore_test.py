@@ -153,6 +153,7 @@ def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_
 MODEL_AT = 0x7D850                   # rl_restore.js MODEL_AT
 SERIAL_AT = 0x7D828                  # rl_restore.js SCOPE_NAME: 20 bytes before the tag
 TAG_AT = 0x7D83C                     # rl_session.js TAG_AT
+VERSION_AT = 0x7D814                 # rl_session.js VERSION_AT
 OWON_APP_BYTES = 458684             # the app section of OWON's V8.8.2 file; the bytes here are made up
 
 
@@ -170,25 +171,27 @@ def change_backup(paths, folder, change):
         json.dump(record, f)
 
 
-def name_the_scope(paths, unit, model, tag, folders=("original", "now")):
-    """The model and its tag in the backups `folders`, and in the flash of `unit`."""
+def name_the_scope(paths, unit, model, tag, folders=("original", "now"), version=b"V8.8.2"):
+    """The model, its tag and the version of its original firmware in the backups `folders`, and in the flash of `unit`."""
+    names = (MODEL_AT, model), (TAG_AT, tag), (VERSION_AT, version)
+
     def change(data):
-        for at, name in (MODEL_AT, model), (TAG_AT, tag):
+        for at, name in names:
             data[at:at + 20] = name.ljust(20, b"\0")
     for folder in folders:
         change_backup(paths, folder, change)
-    for at, name in (MODEL_AT, model), (TAG_AT, tag):
+    for at, name in names:
         unit.put("cal", at - AREA_AT["cal"][1], name.ljust(20, b"\0"))
 
 
-def put_the_loader_package_into(paths, unit, model=b"HDS307S", tag=b"HDS272SE_1"):
+def put_the_loader_package_into(paths, unit, model=b"HDS307S", tag=b"HDS272SE_1", version=b"V8.8.2"):
     """The original backup as it is after the update by our Scope.upp on a scope of `model`: start code and loader image in the place of the app."""
     def change(data):
         data[ORIGINAL_APP_AT:RECORD_AT] = b"\xFF" * (RECORD_AT - ORIGINAL_APP_AT)
         struct.pack_into("<II", data, ORIGINAL_APP_AT, 0x20002000, 0x0800C809)
         struct.pack_into("<I", data, ORIGINAL_APP_AT + START_CODE_BYTES, 0xD2444C52)              # ramloader/src/image_header.rs MAGIC
     change_backup(paths, "original", change)
-    name_the_scope(paths, unit, model, tag)
+    name_the_scope(paths, unit, model, tag, version=version)
 
 
 def update_file(paths, name, app, tag=b"HDS272SE_1"):
@@ -212,9 +215,9 @@ def with_an_owon_app():
 def test_the_app_of_owon_is_not_written_to_a_scope_with_another_board():
     """The update file of the HDS307S is right, the scope is not: without the stop its app goes into the flash of another scope."""
     with with_an_owon_app() as (tool, app), installed_unit() as (loader, paths, unit):
-        put_the_loader_package_into(paths, unit, b"HDS2102S", b"HDS2102S_LS")
+        put_the_loader_package_into(paths, unit, b"HDS2202S", b"HDS2202S_LS")
         run = reowon(loader, "restore", paths["original"], "--backup", paths["now"], "--owon-file", update_file(paths, "owon.upp", app), tool=tool)
-        one_sentence(run, "There is no Re:OWON image for the board of the HDS2102S yet, so nothing is written to the scope. Take a backup: report.txt comes with it. The scope holds only the loader now.")
+        one_sentence(run, "There is no Re:OWON image for the board of the HDS2202S yet, so nothing is written to the scope. Take a backup: report.txt comes with it. The scope holds only the loader now.")
         assert loader.kinds == [], loader.kinds
 
 
@@ -233,12 +236,16 @@ def test_the_first_backup_of_another_scope_is_refused_before_anything_is_sent():
             assert loader.kinds == [], loader.kinds
 
 
-def test_the_way_back_of_another_model_of_the_board_takes_only_the_update_file_of_that_model():
-    """The fault: the owner of an HDS272S or HDS242 has no way back, or it takes the file of another model without a word."""
-    for model, tag in (b"HDS272S", b"HDS272S_1"), (b"HDS242", b"HDS242_1"):
+def test_the_way_back_of_another_model_takes_only_the_update_file_of_that_model_and_names_its_version():
+    """The fault: the owner of an HDS272S, HDS242 or HDS2102S has no way back, it takes the file of another model without a word, or it sends him
+    to look for a version that OWON does not have for his model."""
+    for model, tag, version in (b"HDS272S", b"HDS272S_1", b"V8.8.2"), (b"HDS242", b"HDS242_1", b"V8.8.2"), (b"HDS2102S", b"HDS2102S_LS", b"V4.7.1"):
         with with_an_owon_app() as (tool, app), installed_unit() as (loader, paths, unit):
-            put_the_loader_package_into(paths, unit, model, tag)
-            command = ("restore", paths["original"], "--backup", paths["now"], "--owon-file")
+            put_the_loader_package_into(paths, unit, model, tag, version)
+            command, named = ("restore", paths["original"], "--backup", paths["now"], "--owon-file"), f"OWON's {version.decode()} update file"
+            one_sentence(reowon(loader, *command[:-1], tool=tool), f"holds no original firmware: name {named}.")
+            run = reowon(loader, *command, update_file(paths, "other.upp", app[:-1] + b"\0", tag), tool=tool)
+            one_sentence(run, f"other.upp is not {named} for the {model.decode()}: nothing is written.")
             run = reowon(loader, *command, update_file(paths, "foreign.upp", app), tool=tool)
             one_sentence(run, f"foreign.upp is OWON's update file for a scope with the model tag HDS272SE_1, and this scope has the tag {tag.decode()}: nothing is written.")
             assert loader.kinds == [], loader.kinds

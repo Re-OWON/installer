@@ -10,6 +10,7 @@ import {parseArgs} from "node:util";
 import RLWire from "../common/rl_wire.js";
 import RLSession from "../common/rl_session.js";
 import RLRestore from "../common/rl_restore.js";
+import RLStock from "../common/rl_stock.js";
 import RLReport from "../common/rl_report.js";
 import {DiskFolder, NodeSerialPort, fileBytes, readPin, readRelease, serialBinding, stopSignal} from "./rl_node.mjs";
 import {startCommand} from "./rl_start_node.mjs";
@@ -41,8 +42,9 @@ FILE           the release file REOWON.UPP; its loader must be the one that raml
 --backup DIR   a backup of this scope as it is now, taken with the backup command
 --drive FILE   an image for the drive
 --fpga-b FILE  an image for FPGA slot B in place of the restore image of the release file; --unfreeze is its switch
---owon-file FILE  OWON's V8.8.2 update file for the model of the scope, for an ORIGINAL_DIR that was taken after the
-               update by Scope.upp: the app of the original firmware comes from it
+--owon-file FILE  OWON's update file for the model of the scope, for an ORIGINAL_DIR that was taken after the
+               update by Scope.upp: the app of the original firmware comes from it. The version of the file:
+               ${RLStock.updateVersionsText()}
 --untested-display  install on a scope with a display kind that has not been tested on a real scope yet; without it
                install stops there before anything is written
 --unknown-original-image  install on a scope whose original FPGA image this installer does not know: the scope may have
@@ -149,7 +151,7 @@ async function restoreInput(options, dir) {
   const pin = await readPin();
   const original = await new DiskFolder(dir).readAll(), backup = await new DiskFolder(options.backup).readAll();
   const name = options["owon-file"], owonFile = name === undefined ? null : {name, blob: await fileBytes(name)};
-  return {pin, original, backup, app: await RLRestore.checkFiles(original, dir, backup, options.backup, owonFile)};
+  return {pin, original, backup, app: await RLRestore.checkFiles(original, dir, backup, options.backup, owonFile, RLStock.updateVersion)};
 }
 
 async function restoreRun(session, options, {original, backup, app}, dir) {

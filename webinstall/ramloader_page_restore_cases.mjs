@@ -8,7 +8,7 @@ import RL from "./rl_page_state.js";
 import RLRestore from "../common/rl_restore.js";
 import RLSession from "../common/rl_session.js";
 import RLStart from "../common/rl_start.js";
-import {blob, fpgaBlob, hex, setOriginalImage, tagField} from "./ramloader_page_rig.mjs";
+import {blob, fpgaBlob, hds2102Of, hex, setOriginalImage, tagField} from "./ramloader_page_rig.mjs";
 import {SLOT_A, bytesOf, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
   bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore, owonCore, loaderPackageOf} from "./ramloader_page_harness.mjs";
 
@@ -41,8 +41,8 @@ const HALF_WRITTEN = "The page does not know what the scope holds until the load
   "switched off now may then not start. Keep it on USB power and leave this page open.";
 const STAY_ON = "Do not switch the scope off.";
 const NEXT = {
-  app: "The scope runs the Re:OWON firmware. Choose the release file REOWON.UPP, then press Start the loader.",
-  rescue: "The scope is in rescue mode. Choose the release file REOWON.UPP, then press Start the loader.",
+  app: "The scope runs the Re:OWON firmware. Choose the release file for your model, then press Start the loader.",
+  rescue: "The scope is in rescue mode. Choose the release file for your model, then press Start the loader.",
   started: "The loader runs. Press Connect once more and choose the scope again: it is a new port now.",
   backup: `Take a new backup into another folder, then press ${BUTTON}: the rest is written.`,
   confirm: `Confirm the risk of writing the bootloader, then press ${BUTTON}.`,
@@ -483,7 +483,7 @@ const OTHER_BOARD = "install: a scope with the model tag of another board, or wi
 CASES[OTHER_BOARD] = async (core) => {
   const other = "There is no Re:OWON image for the board of this scope yet.";
   const none = "This scope does not name its model tag, so its board is not known: nothing was written.";
-  for (const [tag, stop] of [["HDS272SE_1", null], ["HDS2102_LS", other], ["HDS2102S_LS", other], ["", none]]) {
+  for (const [tag, stop] of [["HDS272SE_1", null], ["HDS2202_LS", other], ["HDS2202S_LS", other], ["", none]]) {
     const rig = await originalUnit((internal) => internal.set(tagField(tag), RLSession.TAG_AT)), start = chips(), c = pageOn(rig, core), now = folder("now");
     ok(await rig.run(c.connect()));
     ok(await rig.run(c.backupFolder(now)));
@@ -511,22 +511,12 @@ CASES[OTHER_BOARD] = async (core) => {
 
 for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));
 
-/* The fault: once there is an image for a second board, the page sends the release of one board, or a restore image of the user's own, to the other
-   one. The second board is of this test only; its tag exists with V3.0.1 on a third board. */
-test("install: with a second board only the release file for the board of the scope is written, and no file of the user's own", async () => {
-  RLSession.BOARDS.lvds = {HDS2102S_LS: 4}; RLSession.ORIGINAL_IMAGES.lvds = ["62732C27"];           // the image of originalUnit
-  try { await installWithTwoBoards(); } finally { delete RLSession.BOARDS.lvds; delete RLSession.ORIGINAL_IMAGES.lvds; }
-});
-// The page behind the backup of a scope with this model tag, version and FPGA flash.
-async function pageOfScope(tag, version, changeFpga = () => {}) {
-  const rig = await originalUnit((internal, fpga) => {
-    internal.set(tagField(tag), RLSession.TAG_AT);
-    internal.set(tagField(version), RLSession.VERSION_AT);
-    changeFpga(fpga);
-  });
-  const c = pageOn(rig, RL);
+// The page behind the backup of a scope that `change` makes of originalUnit, with the release file for `board`.
+async function pageWith(change, board) {
+  const rig = await originalUnit(change), c = pageOn(rig, RL);
   ok(await rig.run(c.connect()));
   ok(await rig.run(c.backupFolder(folder("now"))));
+  if (board) await chooseBoard(c, board);
   return {rig, c};
 }
 async function chooseBoard(c, board) {
@@ -538,16 +528,15 @@ async function refused({rig, c}, words) {
   same([answer.ok, answer.blocked, answer.text.includes(words)], [false, true, true], answer.text);
   same([writes(rig), rig.written.length], [0, sent]);
 }
-async function installWithTwoBoards() {
-  const pageWith = async (version, board) => {
-    const page = await pageOfScope("HDS2102S_LS", version);
-    same(page.c.state.gate.stop === null, version === "V4.7.1");
-    await chooseBoard(page.c, board);
-    return page;
-  };
-  await refused(await pageWith("V3.0.1", "lvds"), "original firmware V3.0.1");
-  await refused(await pageWith("V4.7.1", "parallel"), "the release file is for another board");
-  const good = await pageWith("V4.7.1", "lvds"), {c} = good;
+
+/* The fault: the page sends the release of one board, or a restore image of the user's own, to a scope with another one, or turns away a model that
+   the release is for. The tag HDS2102S_LS exists with V3.0.1 on a third board. */
+test("install: the release file goes only to a scope of its board, on that of the HDS2102 to all three models, and no file of the user's own goes there", async () => {
+  const BOARD = "hds2102_ls";
+  await refused(await pageWith(hds2102Of(RL, "HDS2102S_LS", "V3.0.1"), BOARD), "original firmware V3.0.1");
+  await refused(await pageWith(hds2102Of(RL, "HDS2102S_LS"), "parallel"), "the release file is for another board");
+  await refused(await pageWith(undefined, BOARD), "This scope has the model tag HDS272SE_1, and the release file is for another board");
+  const good = await pageWith(hds2102Of(RL, "HDS2102S_LS"), BOARD), {c} = good;
   same(RL.blockedBy(c.state, "install"), null);
   ok(await c.chooseFile("fpga_b", fileOf("restore.bin", fpgaBlob(20000, 31))));
   ok(c.setUnfreeze(true));
@@ -556,18 +545,22 @@ async function installWithTwoBoards() {
   await refused(good, "A file of your own does not say");
   ok(c.removeFile("fpga_b"));
   same(c.state.gate.stop, null);
-}
-
-/* The fault: an HDS2202S, HDS2202 or HDS3202S gets the image of another board or not the one of its own, or another scope gets theirs.
-   The rows of BOARDS are of this test only. */
-test("install: the models with the board hds2202_ls take the release file of that board only, and no other scope takes it", async () => {
-  const {BOARDS} = RLSession, before = {...BOARDS};
-  Object.assign(BOARDS, {hds2102_ls: {HDS2102S_LS: 4}, hds2202_ls: {HDS2202S_LS: 2, HDS2202_LS: 2, HDS2202SE_LS: 2}});
-  try { await installOnHds2202(); } finally { for (const board of Object.keys(BOARDS)) delete BOARDS[board]; Object.assign(BOARDS, before); }
+  for (const tag of ["HDS2102S_LS", "HDS2102_LS", "HDS2102SE_LS"]) {
+    const {rig, c: page} = await pageWith(hds2102Of(RL, tag), BOARD), image = Buffer.from(fpgaBlob(20000, 94));             // fpga_a of releaseBytes
+    same(RL.questionAsked(page.state), false);
+    ok(await rig.run(page.install()));
+    same([page.state.link, page.state.error, chips()["fpga.bin"].subarray(0, image.length).equals(image)], ["none", null, true]);
+  }
 });
-async function installOnHds2202() {
+
+// The fault: an HDS2202S, HDS2202 or HDS3202S gets the image of another board or not the one of its own, or another scope gets theirs.
+test("install: the models with the board hds2202_ls take the release file of that board only, and no other scope takes it", async () => {
   const OTHER = "the release file is for another board", image = fpgaBlob(20000, 96);
-  const scope = (tag, version, crc) => pageOfScope(tag, version, (fpga) => setOriginalImage(RL, fpga, crc));
+  const scope = (tag, version, crc) => pageWith((internal, fpga) => {
+    internal.set(tagField(tag), RLSession.TAG_AT);
+    internal.set(tagField(version), RLSession.VERSION_AT);
+    setOriginalImage(RL, fpga, crc);
+  });
   for (const tag of ["HDS2202S_LS", "HDS2202_LS", "HDS2202SE_LS"]) {
     const page = await scope(tag, "V2.5.1", 0x1A8279E0), {rig, c} = page;
     same([c.state.gate.stop, c.state.gate.questions], [null, []]);
@@ -587,7 +580,7 @@ async function installOnHds2202() {
     const {questions} = (await scope("HDS2202S_LS", "V2.5.1", crc)).c.state.gate;       // the original image of that scope is not one of this board
     same([questions.length, /does not know the original FPGA image/.test(questions[0]?.text)], [1, true]);
   }
-}
+});
 
 test("connect: a loader that runs from the flash in the place of the app is not called the original firmware", async () => {
   const rig = await originalUnit(loaderPackageOf("HDS307S")), c = pageOn(rig, RL);
@@ -599,7 +592,7 @@ test("connect: a loader that runs from the flash in the place of the app is not 
 // The fault: the install or the way back goes onto another model, or the right one is refused, on a scope that has no firmware left to tell its model.
 test("behind the update by our Scope.upp the backup tells the model: one with another board gets no install and no way back", async () => {
   const left = "The scope holds only the loader now.";
-  for (const [model, stop] of [["HDS307S", null], ["HDS2102S", `There is no Re:OWON image for the board of the HDS2102S yet, so nothing is written to the scope. Take a backup: report.txt comes with it. ${left}`],
+  for (const [model, stop] of [["HDS307S", null], ["HDS2202S", `There is no Re:OWON image for the board of the HDS2202S yet, so nothing is written to the scope. Take a backup: report.txt comes with it. ${left}`],
     ["", `This scope does not name its model tag, so its board is not known: nothing was written. ${left}`]]) {
     const rig = await originalUnit((internal) => {
       loaderPackageOf(model)(internal);
@@ -635,10 +628,22 @@ test("restore: behind an install over our Scope.upp card 4 asks for OWON's updat
   const refused = await c.chooseOwonFile(fileOf("other.upp", other));
   same([refused.ok, refused.text, next()], [false, "other.upp is not OWON's V8.8.2 update file for the HDS307S: nothing is written.", asks]);
   ok(await c.chooseOwonFile(fileOf("Scope.upp", good)));
-  same([next()[0], c.state.restore.original], ["restore", {name: "before-the-install", needsOwonFile: true, owonFile: "Scope.upp"}]);
+  same([next()[0], c.state.restore.original], ["restore", {name: "before-the-install", needsOwonFile: true, owonVersion: "V8.8.2", owonFile: "Scope.upp"}]);
   ok(await rig.run(c.restoreOriginal()));
   start["internal.bin"].fill(0xFF, RLRestore.ORIGINAL.appAt, RECORD.at).set(app, RLRestore.ORIGINAL.appAt);
   endedAt(c, start);
+});
+
+// The fault: the owner of an HDS2102S is sent to look for V8.8.2, which OWON does not have for his model.
+test("restore: on another model card 4 names the version of the update file of that model", async () => {
+  const rig = await originalUnit((internal, fpga) => { loaderPackageOf("HDS2102S")(internal); hds2102Of(RL, "HDS2102S_LS")(internal, fpga); });
+  const c = pageOn(rig, RL), backup = folder("now");
+  ok(await rig.run(c.connect()));
+  ok(await rig.run(c.backupFolder(backup)));
+  ok(await rig.run(c.chooseOriginalFolder(backup)));
+  ok(c.setRestoreConfirmed(true));
+  same([banner(c), RL.blockedBy(c.state, "restore")], ["Choose OWON's V4.7.1 update file in step 4.", "Choose OWON's V4.7.1 update file first."]);
+  assert.equal((await c.chooseOwonFile(fileOf("other.upp", new Uint8Array(300)))).text, "other.upp is not OWON's V4.7.1 update file for the HDS2102S: nothing is written.");
 });
 
 // ---- changed copies of the page's state file: the named case fails on each
@@ -646,7 +651,7 @@ const CHANGED = [
   {what: "the button Install does not ask for the board of the scope", noticedBy: OTHER_BOARD, how: (err) => Array.isArray(err.actual) && err.actual[0] !== err.actual[1],
     from: "[!s.gate?.stop, s.gate?.stop],\n", to: "\n"},
   {what: "the button does not ask for a backup", noticedBy: NO_BACKUP, how: (err) => err.actual.ok === false && !err.actual.blocked,
-    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.gate?.noWayBack, s.gate?.noWayBack],\n      [!owonFileMissing(s), NO_OWON_FILE]', to: "[!owonFileMissing(s), NO_OWON_FILE]"},
+    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.gate?.noWayBack, s.gate?.noWayBack],\n      [!owonFileMissing(s), NO_OWON_FILE(owonFileText(s.restore.original?.owonVersion))]', to: "[!owonFileMissing(s), NO_OWON_FILE(owonFileText(s.restore.original?.owonVersion))]"},
   {what: "the layout alone says that the scope has the original firmware", noticedBy: BOOT_CUT, how: (err) => err.actual === ORIGINAL_FIRMWARE,
     from: 'if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;',
     to: 'if (this.session.layout() === "original") return ORIGINAL_FIRMWARE;'},

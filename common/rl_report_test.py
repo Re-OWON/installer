@@ -71,9 +71,9 @@ for (const id of ["c84014", "ffffff"]) {
   check(`FPGA flash ${id}`, "original", backup(original, BOOT, {jedec_fpga: id}), [new RegExp(`FPGA flash of this scope \\(ID ${id}\\)`)], REPORT);
 }
 if (real) {
-  const dump = new Uint8Array(fs.readFileSync(real)), BOARD = /^There is no Re:OWON image for the board of the HDS2102S yet/;
-  check("dump of a real scope", "original", backup(dump, BOOT), [BOARD], REPORT);
-  check("the same with an unknown bootloader", "unknown", backup(strange(dump), NONE), [BOARD, BOOTLOADER], BOTH);
+  const dump = new Uint8Array(fs.readFileSync(real));
+  check("dump of a real scope", "original", backup(dump, BOOT), [], REPORT);
+  check("the same with an unknown bootloader", "unknown", backup(strange(dump), NONE), [BOOTLOADER], BOTH);
 }
 """
 

@@ -9,7 +9,7 @@ const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedArea
 /* Offsets in internal.bin. codeBytes, codeCrcs: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
 const ORIGINAL = {codeBytes: 0x8004, codeCrcs: [0xD859BAE6, 0xDD1252DB], appAt: 0xC800, recordAt: 0x7CFF0, recordBytes: 16};
-// SHA-256 of the app section of OWON's V8.8.2 update files: the same app for every model of the board `parallel`.
+// SHA-256 of the app section of OWON's update files: the same app in the file of every model of MODELS (rl_stock.js), whatever its version.
 const OWON_APP_SHA256 = "23f322cc4e8a143450fb2d9317530d2cc31cbee430ed073ee417b1fd859151c8";
 /* OWON's update file (toolchain/package/upp.py): each byte is stored with KEY added; TABLE: the section table, ENTRY bytes for each of
    its two sections {u32 type, u32 offset, u32 size}. Both have the type APP_TYPE; OWON_APP_SHA256 tells which one is the app. TAG: the model tag. */
@@ -29,8 +29,10 @@ const NO_ORIGINAL_FPGA = (where) => `The backup in ${where} does not hold the FP
 const OTHER_COPY = "use another copy of the backup taken before the first install, a new one does not hold the original firmware";
 // The folder of the original backup cannot be used: only another folder helps.
 class OriginalUnfit extends Failure {}
-const NO_ORIGINAL_APP = "This backup was taken after the update by Scope.upp and holds no original firmware: name OWON's V8.8.2 update file";
-const NOT_OWONS = (name, model) => `${name} is not OWON's V8.8.2 update file for ${model ? `the ${model}` : "this scope"}: nothing is written.`;
+// OWON's update file for a scope; `version`: that of its model (updateVersion of rl_stock.js), null: the model is not known.
+const owonFileText = (version) => `OWON's ${version ? `${version} ` : ""}update file`;
+const NO_ORIGINAL_APP = (version) => `This backup was taken after the update by Scope.upp and holds no original firmware: name ${owonFileText(version)}.`;
+const NOT_OWONS = (name, model, version) => `${name} is not ${owonFileText(version)} for ${model ? `the ${model}` : "this scope"}: nothing is written.`;
 const NOT_PRESENT = (where, how) => `The backup in ${where} is not this scope's flash as it is now: ${how}.`;
 // How the user of the command line tool gives a new backup; a page gives its own words for both.
 const TOOL_NEW_BACKUP = "take a new backup into another folder and name it with --backup";
@@ -66,10 +68,10 @@ function otherModel(internal) {
   return other && `${other} The scope holds only the loader now.`;
 }
 
-/* The app section of OWON's update file {name, blob} for the scope {model, tag} of identityOf; a Failure for any other file. The files of the
+/* The app section of OWON's update file {name, blob} for the scope {model, tag, version}: identityOf and the version of owonFileText; a Failure for any other file. The files of the
    other models hold the same app, so the tag in the file tells them apart. */
-async function owonApp({name, blob}, {model, tag}) {
-  if (blob.length < MAKER_FILE.HEADER) throw new Failure(NOT_OWONS(name, model));
+async function owonApp({name, blob}, {model, tag, version}) {
+  if (blob.length < MAKER_FILE.HEADER) throw new Failure(NOT_OWONS(name, model, version));
   const plain = blob.map((byte, i) => byte - MAKER_FILE.KEY[i % MAKER_FILE.KEY.length]), fields = view(plain);
   for (const at of [MAKER_FILE.TABLE, MAKER_FILE.TABLE + MAKER_FILE.ENTRY]) {
     const [type, offset, size] = [0, 4, 8].map((field) => fields.getUint32(at + field, true)), app = plain.subarray(offset, offset + size);
@@ -79,13 +81,13 @@ async function owonApp({name, blob}, {model, tag}) {
       throw new Failure(`${name} is OWON's update file for a scope with the model tag ${fileTag}, and this scope has the tag ${tag}: nothing is written.`);
     }
   }
-  throw new Failure(NOT_OWONS(name, model));
+  throw new Failure(NOT_OWONS(name, model, version));
 }
 
 /* What can be judged without the scope: both backups whole, of one unit, and the first one with the original firmware in it. Where the
    loader package took the place of the original app, that app comes out of `owonFile` {name, blob}, and only out of the file for the model of the scope: it is
-   the answer, for planRestore; else null. */
-async function checkFiles(original, originalWhere, now, nowWhere, owonFile = null) {
+   the answer, for planRestore; else null. `updateVersion`: that of rl_stock.js, which is loaded after this file. */
+async function checkFiles(original, originalWhere, now, nowWhere, owonFile, updateVersion) {
   const first = await wholeBackup(original, originalWhere, null, OTHER_COPY).catch((err) => { throw err instanceof Failure ? new OriginalUnfit(err.message) : err; });
   const second = await wholeBackup(now, nowWhere);
   if (!sameChips(first, second)) throw new Failure(`The backups in ${originalWhere} and ${nowWhere} are of two different scopes: nothing is written.`);
@@ -98,14 +100,15 @@ async function checkFiles(original, originalWhere, now, nowWhere, owonFile = nul
   if (!needsOwonFile(internal)) return null;
   const other = otherModel(internal);
   if (other) throw new Failure(other);
-  if (owonFile === null) throw new Failure(`${NO_ORIGINAL_APP}.`);
-  return owonApp(owonFile, identityOf(internal));
+  const scope = identityOf(internal), version = updateVersion(scope.tag);
+  if (owonFile === null) throw new Failure(NO_ORIGINAL_APP(version));
+  return owonApp(owonFile, {...scope, version});
 }
 
 // The original app over its whole range, erased bytes behind it.
 function appBytes(internal, app) {
   if (!needsOwonFile(internal)) return internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt);
-  if (app === null) throw new Failure(`${NO_ORIGINAL_APP}.`);
+  if (app === null) throw new Failure(NO_ORIGINAL_APP(null));
   const out = new Uint8Array(ORIGINAL.recordAt - ORIGINAL.appAt).fill(0xFF);
   out.set(app);
   return out;
@@ -250,7 +253,7 @@ const stateNotRead = (again) => `The state of the scope was not read: do not swi
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
 
-return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, noImageText, unreadText, needsOwonFile, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
+return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, noImageText, unreadText, needsOwonFile, owonFileText, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
   wholeFirmware, stateSentence, readUnitState, stateNotRead, longestPieceS};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;

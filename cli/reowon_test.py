@@ -368,13 +368,13 @@ def test_install_stops_on_another_model_that_holds_only_the_loader():
     """The fault: behind the update by our Scope.upp no firmware tells the model any more, and the install goes onto another scope."""
     unit = EngineUnit("original")
     unit.put("internal", START_CODE_AT + flashmap.PAGE_BYTES + START_CODE_BYTES, b"RLD\xD2")        # ramloader/src/image_header.rs MAGIC
-    unit.put("cal", TAG_AT, b"HDS2102S_LS".ljust(TAG_BYTES, b"\0"))
+    unit.put("cal", TAG_AT, b"HDS2202S_LS".ljust(TAG_BYTES, b"\0"))
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         (upp, _), backup = release(tmp), new_backup(loader, tmp)
         asked = len(loader.kinds)
         for dry in [], ["--dry"]:
             run = reowon(loader, "install", upp, "--backup", backup, *dry)
-            one_sentence(run, OTHER_BOARD % "HDS2102S_LS" + " The scope holds only the loader now.")
+            one_sentence(run, OTHER_BOARD % "HDS2202S_LS" + " The scope holds only the loader now.")
             assert run.stdout == "" and len(loader.kinds) == asked, (run.stdout, loader.kinds[asked:])
 
 
@@ -389,9 +389,9 @@ def flash_of(unit):
 
 def install_on_another_board(tool=None):
     """The fault: our FPGA image on a scope with another board, which drives pins of that board from the next power-on. The scope
-    of the tag HDS2102_LS or HDS2102S_LS has such a board; a scope without a tag cannot be told. The release file holds the product
+    of the tag HDS2202_LS or HDS2202S_LS has such a board; a scope without a tag cannot be told. The release file holds the product
     image and the restore image; --fpga-b gives a restore image of the user's own."""
-    for tag, sentence in (b"HDS2102_LS", OTHER_BOARD % "HDS2102_LS"), (b"HDS2102S_LS", OTHER_BOARD % "HDS2102S_LS"), (b"", NO_TAG):
+    for tag, sentence in (b"HDS2202_LS", OTHER_BOARD % "HDS2202_LS"), (b"HDS2202S_LS", OTHER_BOARD % "HDS2202S_LS"), (b"", NO_TAG):
         unit = EngineUnit()
         unit.put("cal", TAG_AT, tag.ljust(TAG_BYTES, b"\0"))
         with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
@@ -445,42 +445,40 @@ def test_install_stops_on_an_unknown_original_image_until_it_is_told_to_go_on():
     install_on_an_unknown_image()
 
 
-OWN_BOARD = '"HDS242_1": 8}'          # the end of BOARDS in rl_session.js
 BOARD_CASES = [   # the tag and the version of the scope, the board of the release file, whether --fpga-b gives an image, the answer (None: it goes on)
-    (b"HDS2102S_LS", b"V4.7.1", "lvds", False, None),
-    (b"HDS2102S_LS", b"V3.0.1", "lvds", False,
+    (b"HDS2102S_LS", b"V4.7.1", "hds2102_ls", False, None),
+    (b"HDS2102S_LS", b"V3.0.1", "hds2102_ls", False,
      "This scope came with the original firmware V3.0.1, and Re:OWON is made only for the board with V4: nothing was written."),
     (b"HDS2102S_LS", b"V4.7.1", "parallel", False,
-     "This scope has the model tag HDS2102S_LS, and the release file is for another board: nothing was written. Get the release file for this model."),
-    (b"HDS2102S_LS", b"V4.7.1", "lvds", True, "A file of your own does not say which board it is for: nothing was written. "
+     "This scope has the model tag HDS2102S_LS, and the release file is for another board: nothing was written. Use the file REOWON-HDS2102-HDS310S.UPP."),
+    (b"HDS2102S_LS", b"V4.7.1", "hds2102_ls", True, "A file of your own does not say which board it is for: nothing was written. "
      "Use only the release file on a scope with the model tag HDS2102S_LS."),
-    (b"HDS272SE_1", b"V8.8.2", "lvds", False,
-     "This scope has the model tag HDS272SE_1, and the release file is for another board: nothing was written. Get the release file for this model."),
+    (b"HDS272SE_1", b"V8.8.2", "hds2102_ls", False,
+     "This scope has the model tag HDS272SE_1, and the release file is for another board: nothing was written. Use the file REOWON-HDS307S-HDS272-HDS242.UPP."),
     (b"HDS272SE_1", b"V8.8.2", "parallel", True, None),
     (b"HDS272SE_1", b"", "parallel", False,
      "This scope does not name the version of its original firmware, so its board is not known: nothing was written."),
 ]
 
 
-def test_an_image_goes_only_to_the_board_it_is_for_once_there_are_two():
-    """The fault: with an image for a second board, the release file of one board or a restore image of the user's own goes onto the other one.
-    The second board is of this test only; its tag exists with V3.0.1 on a third one."""
-    with changed_tool("rl_session.js", OWN_BOARD, OWN_BOARD + ', "lvds": {"HDS2102S_LS": 4}', running_image()) as tool:
-        for tag, version, board, own_image, sentence in BOARD_CASES:
-            unit = EngineUnit()
-            for at, text in (TAG_AT, tag), (VERSION_AT, version):
-                unit.put("cal", at, text.ljust(TAG_BYTES, b"\0"))
-            with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
-                (upp, _), backup, own = release(tmp, board=board), new_backup(loader, tmp, tool), os.path.join(tmp, "restore.bin")
-                with open(own, "wb") as f:
-                    f.write(made_up_fpga(20000, 31))
-                more, asked = ["--fpga-b", own, "--unfreeze"] if own_image else [], len(loader.kinds)
-                if sentence is None:
-                    run = reowon(loader, "install", upp, "--backup", backup, *more, "--dry", tool=tool)
-                    assert run.returncode == 0, (tag, version, board, run.stderr)
-                    continue
-                run = reowon(loader, "install", upp, "--backup", backup, *more, tool=tool)
-                assert (run.returncode, run.stderr, len(loader.kinds)) == (1, sentence + "\n", asked), (tag, version, board, run.stderr)
+def test_an_image_goes_only_to_the_board_it_is_for():
+    """The fault: the release file of one board or a restore image of the user's own goes onto a scope with another one, also onto one that has
+    the same tag and another first number of the version."""
+    for tag, version, board, own_image, sentence in BOARD_CASES:
+        unit = EngineUnit()
+        for at, text in (TAG_AT, tag), (VERSION_AT, version):
+            unit.put("cal", at, text.ljust(TAG_BYTES, b"\0"))
+        with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
+            (upp, _), backup, own = release(tmp, board=board), new_backup(loader, tmp), os.path.join(tmp, "restore.bin")
+            with open(own, "wb") as f:
+                f.write(made_up_fpga(20000, 31))
+            more, asked = ["--fpga-b", own, "--unfreeze"] if own_image else [], len(loader.kinds)
+            if sentence is None:
+                run = reowon(loader, "install", upp, "--backup", backup, *more, "--dry")
+                assert run.returncode == 0, (tag, version, board, run.stderr)
+                continue
+            run = reowon(loader, "install", upp, "--backup", backup, *more)
+            assert (run.returncode, run.stderr, len(loader.kinds)) == (1, sentence + "\n", asked), (tag, version, board, run.stderr)
 
 
 def original_scope(tag, version, crc):
@@ -492,42 +490,39 @@ def original_scope(tag, version, crc):
     return unit
 
 
-LVDS_ROWS = ', "hds2102_ls": {"HDS2102S_LS": 4}, "hds2202_ls": {"HDS2202S_LS": 2, "HDS2202_LS": 2, "HDS2202SE_LS": 2}'     # of BOARDS, in these tests only
-ORIGINAL_SCOPES = {"parallel": (b"HDS272SE_1", b"V8.8.2", 0x62732C27), "hds2102_ls": (b"HDS2102S_LS", b"V4.7.1", 0x6B9C037A),
-                   "hds2202_ls": (b"HDS2202S_LS", b"V2.5.1", 0x1A8279E0)}       # board -> one of its scopes
+# board -> the tags of its scopes (of `parallel` the one of the HDS307S), the version and the CRC-32 of the FPGA image of its original firmware
+ORIGINAL_SCOPES = {"parallel": ((b"HDS272SE_1",), b"V8.8.2", 0x62732C27),
+                   "hds2102_ls": ((b"HDS2102S_LS", b"HDS2102_LS", b"HDS2102SE_LS"), b"V4.7.1", 0x6B9C037A),
+                   "hds2202_ls": ((b"HDS2202S_LS", b"HDS2202_LS", b"HDS2202SE_LS"), b"V2.5.1", 0x1A8279E0)}
 
 
 def test_each_board_knows_its_own_original_image_only():
     """The fault: the original image of another board passes, or that of the own board is asked about."""
-    with changed_tool("rl_session.js", OWN_BOARD, OWN_BOARD + LVDS_ROWS, running_image()) as tool:
-        for board, (tag, version, _) in ORIGINAL_SCOPES.items():
-            for of_board, (_, _, crc) in ORIGINAL_SCOPES.items():
-                with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(original_scope(tag, version, crc)) as loader:
-                    (upp, _), backup = release(tmp, board=board), new_backup(loader, tmp, tool)
-                    run = reowon(loader, "install", upp, "--backup", backup, "--dry", tool=tool)
-                    assert (run.returncode, f"(CRC-32 {crc:08X})" in run.stderr) == ((0, False) if of_board == board else (1, True)), (board, of_board, run.stderr)
+    for board, (tags, version, _) in ORIGINAL_SCOPES.items():
+        for of_board, (_, _, crc) in ORIGINAL_SCOPES.items():
+            with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(original_scope(tags[0], version, crc)) as loader:
+                (upp, _), backup = release(tmp, board=board), new_backup(loader, tmp)
+                run = reowon(loader, "install", upp, "--backup", backup, "--dry")
+                assert (run.returncode, f"(CRC-32 {crc:08X})" in run.stderr) == ((0, False) if of_board == board else (1, True)), (board, of_board, run.stderr)
 
 
-def test_the_models_with_the_board_hds2202_ls_take_its_release_file_only_and_no_other_scope_takes_it():
-    """The fault: an HDS2202S, HDS2202 or HDS3202S gets the image of another board or not the one of its own, or another scope gets theirs."""
-    own = "hds2202_ls"
-    scopes = [(own, (tag, *ORIGINAL_SCOPES[own][1:])) for tag in (b"HDS2202S_LS", b"HDS2202_LS", b"HDS2202SE_LS")]
-    others = [board for board in ORIGINAL_SCOPES if board != own]
-    with changed_tool("rl_session.js", OWN_BOARD, OWN_BOARD + LVDS_ROWS, running_image()) as tool:
-        for of_scope, scope in scopes + [(board, ORIGINAL_SCOPES[board]) for board in others]:
-            unit = original_scope(*scope)
+def test_each_release_file_installs_on_every_model_of_its_board_and_on_no_other():
+    """The fault: a scope gets the image of another board, or the owner of a model is turned away from the file of its own or asked something more."""
+    for own, (tags, version, crc) in ORIGINAL_SCOPES.items():
+        for tag in tags:
+            unit = original_scope(tag, version, crc)
             with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
-                backup, before = new_backup(loader, tmp, tool), flash_of(unit)
-                for board in others if of_scope == own else [own]:
-                    upp, _ = release(tmp, board=board)
-                    run = reowon(loader, "install", upp, "--backup", backup, tool=tool)
-                    one_sentence(run, "This scope has the model tag %s, and the release file is for another board" % scope[0].decode())
-                    assert flash_of(unit) == before, (scope, board)
-                if of_scope == own:
-                    upp, parts = release(tmp, board=own)
-                    run = reowon(loader, "install", upp, "--backup", backup, tool=tool)
-                    assert (run.returncode, run.stderr) == (0, ""), (scope, run.stderr)
-                    holds(unit, parts)
+                backup, before = new_backup(loader, tmp), flash_of(unit)
+                for board in ORIGINAL_SCOPES:
+                    if board != own:
+                        upp, _ = release(tmp, board=board)
+                        run = reowon(loader, "install", upp, "--backup", backup)
+                        one_sentence(run, "This scope has the model tag %s, and the release file is for another board" % tag.decode())
+                        assert flash_of(unit) == before, (tag, board)
+                upp, parts = release(tmp, board=own)
+                run = reowon(loader, "install", upp, "--backup", backup)
+                assert (run.returncode, run.stderr) == (0, "") and run.stdout.endswith(SWITCHED_OFF), (tag, run.stdout, run.stderr)
+                holds(unit, parts)
 
 
 def test_the_display_case_sees_an_install_that_does_not_stop():

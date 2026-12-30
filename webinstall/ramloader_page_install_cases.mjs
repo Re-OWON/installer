@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import RL from "./rl_page_state.js";
 import {hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {plain, test, same, PIECE, bytesOf, fileOf, controllerOn, ok, blockedWith, connectedPage, provenPage, asked, bootPage,
-  kindsSent, RESTARTED, NEW_IMAGE, SWITCHED_OFF, NO_ANSWER, RESTORE_HINT, NO_FIRMWARE, REST_LEFT, originalUnit, unit, MemDir, choosePart, chooseToInstall, releaseFile, releaseBytes, changedCore} from "./ramloader_page_harness.mjs";
+  kindsSent, RESTARTED, NEW_IMAGE, SWITCHED_OFF, NO_ANSWER, RESTORE_HINT, NO_FIRMWARE, REST_LEFT, originalUnit, unit, MemDir, choosePart, chooseToInstall, releaseFile, releaseBytes, changedCore, RELEASE} from "./ramloader_page_harness.mjs";
 
 test("controller: no bootloader write without its confirmation; the confirmation is used up by one try", async () => {
   const {rig, c} = await provenPage(), image = bootBlob(4000, 42);
@@ -163,7 +163,7 @@ test("install: an update with one file on a scope with our firmware leaves the b
   await loaderOnAgain(rig, c);
   assert.equal(c.state.unit.layout, "ours");
   const before = kindsSent(rig).length;
-  ok(await c.chooseRelease(fileOf("REOWON.UPP", upp)));
+  ok(await c.chooseRelease(fileOf(RELEASE, upp)));
   assert.equal(RL.nextStep(c.state).id, "confirmBoot");
   ok(c.setBootConfirmed(true));
   assert.equal(RL.nextStep(c.state).id, "install");
@@ -274,11 +274,11 @@ test("install: the release file stays chosen while one of its parts is left and 
   await unit.fault("cut_in_write", {offset: 20 * PIECE});                     // behind the end of the app
   await unit.fault("reopen_fails", {value: true});
   assert.equal((await rig.run(c.install())).ok, false);
-  assert.deepEqual([kept(), c.state.unwritten], [["REOWON.UPP", ["fpga_a"], true], "rest"]);
+  assert.deepEqual([kept(), c.state.unwritten], [[RELEASE, ["fpga_a"], true], "rest"]);
   await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
   ok(await rig.run(c.connect()));
   ok(await rig.run(c.backupFolder(new MemDir())));
-  assert.deepEqual(kept(), ["REOWON.UPP", ["fpga_a"], true]);
+  assert.deepEqual(kept(), [RELEASE, ["fpga_a"], true]);
   ok(await rig.run(c.install()));
   assert.deepEqual(kept(), [null, [], false]);
 });
@@ -288,13 +288,13 @@ test("install: the drive alone on a scope without an app: written, not restarted
   ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 98))));
   ok(await rig.run(c.install()));
   const ended = "Installed and read back: the drive. The scope did not restart, because the app is not whole: the scope may be switched off (it then " +
-    "starts the Re:OWON bootloader, which finds no app and waits in rescue mode). Next, choose the release file REOWON.UPP in step 1 and press Install.";
+    `starts the Re:OWON bootloader, which finds no app and waits in rescue mode). Next, choose the release file ${RELEASE} in step 1 and press Install.`;
   same(RL.nextStep(c.state), {id: "chooseFiles", text: ended});
   assert.deepEqual([c.state.link, c.state.unwritten, c.state.error, RL.leaveWarning(c.state)], ["connected", "app", null, NO_FIRMWARE]);
   assert.deepEqual([since().RESET, since().OFF], [0, 0]);
   ok(await rig.run(c.backupFolder(new MemDir())));
   ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 98))));
-  blockedWith(await rig.run(c.install()), "The scope has no complete firmware: choose the release file REOWON.UPP in step 1.");
+  blockedWith(await rig.run(c.install()), `The scope has no complete firmware: choose the release file ${RELEASE} in step 1.`);
   ok(c.removeFile("drive"));
   await chooseToInstall(c);
   ok(await rig.run(c.install()));

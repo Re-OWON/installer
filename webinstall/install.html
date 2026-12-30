@@ -194,7 +194,7 @@ const RLPage = (() => {
       el("section", {class: "panel notice", id: "message", role: "status", hidden: ""}, el("p", {"data-id": "message"})));
   }
 
-  // The way to V8.8.2 for the owner of an older original firmware.
+  // The way to the version that takes the loader, for the owner of an older original firmware.
   function buildUpdate() {
     const {url, steps} = RL.UPDATE_GUIDE;
     const input = fileInput("Check the file before you copy it", (chosen) => controller.checkUpdate(chosen), "file-update");
@@ -210,7 +210,7 @@ const RLPage = (() => {
       el("p", {}, "Press Connect and choose the scope in the list of the browser."),
       el("div", {class: "row"}, el("span", {class: "pill", "data-id": "link"}), button("Connect", "connect", () => controller.connect())),
       buildUpdate(),
-      el("ul", {class: "files"}, fileRow("release", "Release file (REOWON.UPP)", (file) => controller.chooseRelease(file), () => controller.removeRelease())),
+      el("ul", {class: "files"}, fileRow("release", "Release file", (file) => controller.chooseRelease(file), () => controller.removeRelease())),
       el("div", {class: "row"}, button("Start the loader", "startLoader", () => controller.startLoader())),
       el("div", {class: "row"}, button("Read state", "readState", () => controller.readState())),
       el("dl", {class: "facts", "data-id": "unit", hidden: ""},
@@ -285,7 +285,7 @@ const RLPage = (() => {
   function buildOwonFile() {
     const {url} = RL.UPDATE_GUIDE, input = fileInput("OWON's update file", (chosen) => controller.chooseOwonFile(chosen), "file-owon");
     return el("div", {"data-id": "owonFile", hidden: ""},
-      el("p", {"data-id": "owonLink"}, "This backup holds no original app. It is in OWON's file: ", el("a", {href: url, target: "_blank", rel: "noopener"}, "the V8.8.2 update for the model of this scope"), "."),
+      el("p", {"data-id": "owonLink"}, "This backup holds no original app. It is in OWON's file: ", el("a", {href: url, target: "_blank", rel: "noopener"}, "the ", el("span", {"data-id": "owonVersion"}), "update for the model of this scope"), "."),
       el("ul", {class: "files"},
         el("li", {"data-id": "owonChoose"}, el("label", {for: "file-owon"}, "OWON's update file"), el("span", {class: "chosen"}, gated("chooseOwonFile", input, why()))),
         el("li", {"data-id": "owonChosen", hidden: ""}, el("span", {}, "OWON's update file"), el("span", {class: "chosen"}, el("span", {class: "name", "data-id": "owonName"})))));
@@ -389,9 +389,6 @@ const RLPage = (() => {
     rows.replaceChildren(...s.unit.areas.map((a) => el("tr", {}, el("td", {}, a.label), el("td", {}, bytes(a.length)), el("td", {}, ACCESS_TEXT[a.access]))));
   }
 
-  // The name of a chosen file, with the version when the page loaded it itself.
-  const nameOf = (file) => file.version ? `${file.name}, version ${file.version}` : file.name;
-
   // The rows of the files: name and size, or the chooser.
   function drawFiles(s) {
     const card = ui.cards.install, allowed = RL.allowedActions(s);
@@ -400,11 +397,11 @@ const RLPage = (() => {
       show(chosen, !!file); show(input, !file);
       input.disabled = !!s.busy;
       if (!file) continue;
-      set(name, nameOf(file));
+      set(name, RL.nameOf(file));
       set(size, bytes(file.length));
     }
     show(text("release", card), !!s.release || !RL.neverInstalls(s));
-    set(text("release", card), s.release ? `Release file: ${nameOf(s.release)}.` : RL.NO_RELEASE);
+    set(text("release", card), RL.releaseLine(s));
     const boot = !!s.files.boot;
     show(text("risk", card), boot);
     card.classList.toggle("boot", boot); ui.install.classList.toggle("danger", boot);
@@ -431,6 +428,7 @@ const RLPage = (() => {
     set(text("originalName", c), chosen ? chosen.name : "");
     const owonName = chosen && chosen.owonFile;
     show(text("owonFile", c), !!chosen && !!chosen.needsOwonFile);
+    set(text("owonVersion", c), chosen && chosen.owonVersion ? `${chosen.owonVersion} ` : "");
     for (const id of ["owonLink", "owonChoose"]) show(text(id, c), !owonName);
     show(text("owonChosen", c), !!owonName);
     set(text("owonName", c), owonName || "");

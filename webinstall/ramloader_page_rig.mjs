@@ -42,7 +42,7 @@ export const fpgaBlob = (n, seed) => withFpgaHeader(blob(n, seed));
 
 export const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-export const RELEASE = "REOWON.UPP";
+export const RELEASE = RLSession.RELEASE_FILES.parallel;
 // The loader of the release files made here, and the pin line of the page changed to name it.
 export const LOADER = makeImage();
 export const releasePin = (pagePin) => JSON.stringify({...JSON.parse(pagePin), sha256: sha256(LOADER)});
@@ -64,6 +64,13 @@ export const loaderPackageOf = (model) => (internal) => {
   internal.set([0x52, 0x4C, 0x44, 0xD2], RLRestore.ORIGINAL.appAt + 0x80);
   internal.set(new TextEncoder().encode(`${model}\0`), RLRestore.MODEL_AT);
   internal.set(tagField(RLStock.MODELS.find((row) => row.model === model)?.tag ?? ""), RLSession.TAG_AT);
+};
+
+// For originalUnit: a scope of the board of the HDS2102 with the tag `tag`, with its original FPGA image.
+export const hds2102Of = (RL, tag, version = "V4.7.1") => (internal, fpga) => {
+  internal.set(tagField(tag), RLSession.TAG_AT);
+  internal.set(tagField(version), RLSession.VERSION_AT);
+  setOriginalImage(RL, fpga, 0x6B9C037A);                          // ORIGINAL_IMAGES of rl_session.js, `hds2102_ls`
 };
 
 // The last 4 bytes, as a little-endian number, that give `head` and them the CRC-32 `crc`.

@@ -32,7 +32,7 @@ test("colours: every text colour on every background it is drawn on has a contra
 
 // ---- what the page allows (gates, allowedActions, blockedBy, leaveWarning, nextStep: pure functions of the state)
 const baseState = (patch = {}) => ({serialSupported: true, folderSupported: true, link: "none", busy: null, afterCommit: false, connectFailed: false, backup: "none",
-  unfreeze: false, bootConfirmed: false, files: {}, release: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
+  unfreeze: false, bootConfirmed: false, files: {}, release: null, web: null, board: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
   unwritten: null, ended: null, fileProblem: null, flash: null,
   restore: {original: null, confirmed: false, begun: false, bootBegun: false}, ...patch});
 const FILE = {name: "x.bin", length: 100};
@@ -50,7 +50,7 @@ test("allowed actions: no write before a proven backup, in every state of the ba
   assert.equal(RL.allowedActions(ready({files, link: "lost", backup: "none"})).install, false);
   assert.ok(RL.blockedBy(ready({files, link: "lost"}), "install").includes("link to the scope is lost"));
   assert.ok(RL.blockedBy(ready({link: "none"}), "install").includes("not connected"));
-  assert.equal(RL.blockedBy(ready(), "install"), "No release file is chosen: choose REOWON.UPP in step 1.");
+  assert.equal(RL.blockedBy(ready(), "install"), "No release file is chosen: choose the release file for your model in step 1.");
 });
 
 test("allowed actions: no bootloader write without its confirmation; slot B only with its switch", () => {
@@ -161,7 +161,7 @@ test("next step: one plain sentence for every state of the page, in the order of
   assert.equal(next({...on, backup: "proven", files: {boot: FILE}, fileProblem: "Bad file."}).id, "fixFiles");
   assert.equal(next({...on, backup: "stale", unwritten: "app", files: {app: FILE}}).text, REST_LEFT);
   same(next({...on, backup: "proven", unwritten: "app", files: {drive: FILE}}),
-    {id: "chooseFiles", text: "The scope has no complete firmware: choose the release file REOWON.UPP in step 1."});
+    {id: "chooseFiles", text: "The scope has no complete firmware: choose the release file for your model in step 1."});
   for (const s of [{}, {link: "lost"}, on, {...on, backup: "saved"}, {...on, backup: "proven", files: {boot: FILE}}]) plain(next(s).text);
 });
 

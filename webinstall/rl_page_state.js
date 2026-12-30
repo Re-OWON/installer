@@ -5,13 +5,13 @@
 const RL = ((wire, session, pageStart, pagePort, pageUnit, wayBack, words, report) => {
 const {crc32, reasonOf, Failure, Refused} = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  singleFileBytes, ENDS, restoreModeHint, NotRestarted} = session;
-const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, startNote, updateFileText} = pageStart;
+  singleFileBytes, ENDS, restoreModeHint, NotRestarted, boardOf, tagOf} = session;
+const {programOn, loaderFileFault, WebRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, startNote, updateFileText, updateVersion} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {isLost, isNoAnswer, isBatteryLow, unitReading, describeUnit} = pageUnit;
-const {noImageText, unreadText, OriginalUnfit, needsOwonFile, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
+const {noImageText, unreadText, OriginalUnfit, needsOwonFile, owonFileText, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 const {
-  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
+  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, releaseFileOf, NO_RELEASE, WEB_RELEASE, NO_FILE, CHOOSE_YOURSELF, ANY_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, confirmFirst, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
@@ -48,12 +48,20 @@ const owonFileMissing = (s) => !!s.restore.original?.needsOwonFile && !s.restore
    (`press` = its text). */
 function pressStep(s, press) {
   if (s.restore.original?.unfit) return {id: "chooseOriginal", text: RESTORE_NEXT.choose};
-  if (owonFileMissing(s)) return {id: "chooseOwonFile", text: RESTORE_NEXT.owonFile};
+  if (owonFileMissing(s)) return {id: "chooseOwonFile", text: RESTORE_NEXT.owonFile(owonFileText(s.restore.original.owonVersion))};
   return s.restore.confirmed ? {id: "restore", text: press} : {id: "restoreConfirm", text: RESTORE_NEXT.confirm};
 }
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
 const noImage = (s) => !!s.flash && !!s.flash.noImage;                 // the original firmware, on a board that has no image yet
 const unknownText = (s) => (!noImage(s) ? UNKNOWN_FLASH : s.backup === "proven" ? NO_IMAGE_CLOSED : noImageText(s.flash.noImage));
+
+// The name of a chosen file, with the version when the page loaded it itself.
+const nameOf = (file) => (file.version ? `${file.name}, version ${file.version}` : file.name);
+// The release on the server of the page has no file for the board of the scope.
+const noFile = (s) => !!s.web && s.board !== null && !s.web.boards.includes(s.board);
+const noRelease = (s) => (noFile(s) ? NO_FILE : NO_RELEASE(s.board));
+// What the page says of the release file, chosen or not.
+const releaseLine = (s) => (s.release ? `Release file: ${nameOf(s.release)}.` : s.web && s.backup !== "proven" ? WEB_RELEASE(s.web.version) : noRelease(s));
 
 function gates(s) {
   const idle = [!s.busy, BUSY];
@@ -62,7 +70,7 @@ function gates(s) {
   const starter = [s.link in STARTER_RUNS, s.link === "connected" ? "The loader runs already." : OFFLINE[s.link]];
   return {
     connect: [idle, [s.serialSupported, NO_SERIAL], [s.link !== "connected", "The scope is connected already."]],
-    startLoader: [idle, starter, [!stockStop(s), NOT_FROM_HERE], [!!s.release, "Choose the release file first."]],
+    startLoader: [idle, starter, [!stockStop(s), NOT_FROM_HERE], [!!s.release || !!s.web, "Choose the release file first."]],
     readState: [idle, online],
     backupFolder: [idle, online, folder],
     backupDownload: [idle, online],
@@ -74,10 +82,10 @@ function gates(s) {
       [!!s.restore.original, "Choose the folder of the original backup first."],
       [!singleFiles(s).length, "Remove the files chosen in step 3 first: this step writes only the backup."],
       [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.gate?.noWayBack, s.gate?.noWayBack],
-      [!owonFileMissing(s), NO_OWON_FILE], [s.restore.confirmed, CONFIRM_RISK]],
+      [!owonFileMissing(s), NO_OWON_FILE(owonFileText(s.restore.original?.owonVersion))], [s.restore.confirmed, CONFIRM_RISK]],
     install: [idle, online, [!unknownFlash(s) && !noImage(s), unknownText(s)], [!s.flash?.unread, unreadText(s.flash?.unread)], [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.gate?.stop, s.gate?.stop],
-      [Object.keys(s.files).length > 0, NO_RELEASE],
-      [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
+      [Object.keys(s.files).length > 0, noRelease(s)],
+      [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN(s.board)],
       [!isSingle(s, "fpga_b") || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblem, s.fileProblem],
       [!questionAsked(s) || s.questionConfirmed, confirmFirst(s.gate?.questions ?? [])], [!s.files.boot || s.bootConfirmed, CONFIRM_RISK]],
   };
@@ -136,8 +144,9 @@ const stockStop = (s) => (s.link === "original" && s.stock ? stopSentence(s.stoc
 function starterStep(s) {
   const stop = stockStop(s), note = s.link === "original" && s.stock ? startNote(s.stock) : "", runs = [STARTER_RUNS[s.link], note].filter(Boolean).join(" ");
   if (stop) return [s.stock.kind === "older" ? "update" : "stopped", stop];
-  return s.release ? ["startLoader", `${runs} Press Start the loader.`] :
-    ["chooseRelease", `${runs} Choose the release file REOWON.UPP, then press Start the loader.`];
+  const without = s.link === "original" && s.stock?.row && boardOf(s.stock.row.tag) === null;
+  return s.release || s.web ? ["startLoader", `${runs} Press Start the loader.`] :
+    ["chooseRelease", `${runs} ${without ? ANY_RELEASE : `Choose ${releaseFileOf(null)}`}, then press Start the loader.`];
 }
 
 // The next thing while the way back is begun and not ended. A state that was not read may be a half-written bootloader, if the way back reached it.
@@ -158,11 +167,12 @@ function restoreStep(s) {
 // What is missing for the install once the backup is proven: {id, text}. `s.fileProblem` names what the chosen files lack.
 function installStep(s) {
   const step = (id, text) => ({id, text});
-  if (s.unwritten === "app" && !s.files.app) return step("chooseFiles", NO_APP_CHOSEN);
+  if (s.unwritten === "app" && !s.files.app) return step("chooseFiles", NO_APP_CHOSEN(s.board));
   if (!Object.keys(s.files).length) {
-    if (s.unwritten) return step("chooseFiles", REST_NOT_CHOSEN);
-    if (partOnly(s)) return step("chooseFiles", EITHER_CHOOSE);
-    return step("chooseFiles", "Choose the release file REOWON.UPP in step 1.");
+    if (noFile(s)) return step("noFile", NO_FILE);
+    if (s.unwritten) return step("chooseFiles", REST_NOT_CHOSEN(s.board));
+    if (partOnly(s)) return step("chooseFiles", EITHER_CHOOSE(s.board));
+    return step("chooseFiles", `Choose ${releaseFileOf(s.board)} in step 1.`);
   }
   if (isSingle(s, "fpga_b") && !s.unfreeze) return step("switch", FPGA_B_SWITCH);
   if (s.fileProblem) return step("fixFiles", s.fileProblem);
@@ -189,7 +199,7 @@ function loaderStep(s) {
       "Take a backup of the scope, or load the folder of an earlier one.");
   }
   if (s.gate?.stop && (s.gate.noWayBack || s.flash?.unread || !restoreChosen(s))) return step("refused", s.gate.stop);
-  if (s.afterCommit && !s.files.boot) return step("chooseBoot", "Choose the release file REOWON.UPP again in step 1, then write the bootloader again.");
+  if (s.afterCommit && !s.files.boot) return step("chooseBoot", `Choose ${releaseFileOf(s.board)} again in step 1, then write the bootloader again.`);
   if (restoreChosen(s)) return pressStep(s, RESTORE_NEXT.start);   // a release file that is chosen started the loader
   return installStep(s);
 }
@@ -217,7 +227,7 @@ function nextStep(s) {
 }
 
 // The heading above nextStep(s): at a stop there is nothing that the user does next.
-const STOPS = ["stopped", "refused"];
+const STOPS = ["stopped", "refused", "noFile"];
 const nextHeading = (s) => STOPS.includes(nextStep(s).id) ? "Stopped" : "Next step";
 // A scope that this page installs nothing on, whatever file is chosen.
 const neverInstalls = (s) => unknownFlash(s) || noImage(s) || !!s.flash?.unread || !!s.gate?.stop || (!!stockStop(s) && s.stock.kind !== "older");
@@ -253,14 +263,15 @@ function singleFilesLine(s) {
 
 // ---------------------------------------------------------------- the controller
 // What the page keeps of a unit whose link is gone.
-const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null};
+const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null, board: null};
 
 /* Everything the page keeps, and the only way to a write: every method goes through the gates (blockedBy) in this class, sets `busy`
    before its first await and never rejects; it answers {ok: true} or {ok: false, text, blocked?}. `blocked` = refused by the gates, nothing
    was sent and the state is unchanged; otherwise the text is also in state.error. `onChange(state)` runs after every change.
    state: serialSupported, folderSupported, link (none|connected|lost; app|rescue: the open port is that program and not
    the loader; started: the loader runs, its port is not chosen yet), release (the release file: {name, length} or null, with `version` when the
-   page loaded it itself; its loader is the pinned one), busy (null or the name of the running action), afterCommit
+   page loaded it itself; its loader is the pinned one), web ({version, boards} of the release on the server of the page, whose loader is started when no file is chosen, or null),
+   board (the board of the scope of the last proven backup, or null), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that, or after a way back that was cut in its bootloader, got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed,
    gate (what installGate says of the last proven backup and the chosen files, or null), questionConfirmed (what the install asks is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
@@ -268,13 +279,14 @@ const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null};
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    stock (the case of rl_stock.js that Connect found on a scope with the original firmware, or null), update ({name, text}: the answer to a file that was checked as OWON's update, or null),
    restore (the way back: original = {name} of the chosen original backup or null, with `unfit` once it was refused as damaged or as none of the original firmware,
-      `needsOwonFile` when it holds no original app, and `owonFile` = the name of the chosen file of OWON with that app; confirmed = its risk is confirmed, begun = one
+      `needsOwonFile` when it holds no original app, with `owonVersion` = the version of OWON's file for its model or null, and `owonFile` = the name of the chosen file of OWON with that app; confirmed = its risk is confirmed, begun = one
    stopped behind its first request and the scope is not known to be whole since,
       bootBegun = the bootloader may not be ours: a way back began to write it since the flash was read, or the flash read so), flash (what readUnitState read last, or null: not read). */
 class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate, pin = null}) {
     this.serial = serial; this.clock = clock; this.pin = pin; this.download = download; this.onChange = onChange; this.date = date;
     this.port = this.session = this.record = this.loaderImage = this.releaseBoard = null; this.sources = {};
+    this.web = null;                                  // the WebRelease of state.web, with `loader`
     // The image of the release file for FPGA slot B ({source, file} of keepFile), kept while a single file stands in its place; null: none, or slot B is written.
     this.slotBPart = null;
     // bootTry: the bootloader file of the running install; `found` = the unit had that bootloader already.
@@ -287,7 +299,7 @@ class Controller {
     this.asked = null;
     // The way back: the files of both backups ({files, where}), beside the original one OWON's file (`owonFile` {name, blob}, or null).
     this.original = this.present = null;
-    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
+    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, web: null, board: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
       unfreeze: false, bootConfirmed: false, gate: null, questionConfirmed: false, files: {}, unit: null, status: null, progress: null, message: null, error: null,
       written: [], ended: null, fileProblem: null, stock: null, update: null, restore: {original: null, confirmed: false, begun: false, bootBegun: false}, flash: null};
   }
@@ -451,6 +463,7 @@ class Controller {
       if (!isNoAnswer(err)) this.set({connectFailed: false});
       throw err;
     }
+    this.set({board: null});
     const {chipId} = this.session.hello;                       // an install may have begun in a session that was lost
     this.session.slotAWritten = this.slotAWrittenOn === chipId;
     if (this.session.beganOnOriginal) this.originalOn = chipId; else this.session.beganOnOriginal = this.originalOn === chipId;
@@ -529,7 +542,7 @@ class Controller {
       if (isLost(err)) { await this.closePort(); this.set(AFTER_LINK_LOST); }
       return;
     }
-    const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing, this.state.backup === "proven") : END_TEXT[end];
+    const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing, {proven: this.state.backup === "proven", loads: !!this.web, board: this.state.board}) : END_TEXT[end];
     if (end !== null && end !== ENDS.NO_ANSWER && this.session.slotAWritten) this.slotAWrittenOn = null;     // without an answer the loader may still run
     if (end === ENDS.SWITCHED_OFF) this.originalOn = null;
     const then = [found && BOOT_THERE, last, !missing && restoreModeHint(this.state.written, end)].filter(Boolean).join(" ");
@@ -553,7 +566,7 @@ class Controller {
       this.record = record.files;
       await this.proveFrom(files, "the folder", record.files);
       await this.keepReport(files, store);
-      this.set({message: ["The backup is saved in the folder, read back from the disk and found equal to what the scope holds.", ...report.notSaved(files)].join(" ")});
+      this.set({message: ["The backup is saved in the folder, read back from the disk and found equal to what the scope holds.", ...report.notSaved(files), ...await this.takeBoardFile()].join(" ")});
     });
   }
 
@@ -578,7 +591,7 @@ class Controller {
       const files = await new FolderStore(dir).readAll();
       await this.proveFrom(files, "the folder", null);
       const left = report.notSaved(files);
-      this.set({message: [`The backup in the folder ${left.length ? "" : "is whole and "}is the backup of this scope.`, ...left].join(" ")});
+      this.set({message: [`The backup in the folder ${left.length ? "" : "is whole and "}is the backup of this scope.`, ...left, ...await this.takeBoardFile()].join(" ")});
     });
   }
 
@@ -587,7 +600,7 @@ class Controller {
       const files = await readChosen(fileList);
       await this.proveFrom(files, "the chosen files", this.state.backup === "saved" ? this.record : null);
       const left = report.notSaved(files);
-      this.set({message: [`The saved backup files are ${left.length ? "" : "whole and "}equal to what the scope holds.`, ...left].join(" ")});
+      this.set({message: [`The saved backup files are ${left.length ? "" : "whole and "}equal to what the scope holds.`, ...left, ...await this.takeBoardFile()].join(" ")});
     });
   }
 
@@ -597,7 +610,7 @@ class Controller {
     if (this.state.backup === "proven") this.set({backup: "none"});
     await this.session.prove(crc);
     this.present = {files, where: `${where} of step 2`};
-    this.set({backup: "proven", questionConfirmed: false});
+    this.set({backup: "proven", questionConfirmed: false, board: boardOf(tagOf(files["internal.bin"]))});
     this.judgeScope();
   }
 
@@ -623,20 +636,45 @@ class Controller {
   // The one file of a release: its loader is started, its other four parts are what Install writes. Only the pinned loader is taken.
   chooseRelease(file) { return this.act("chooseRelease", () => this.takeRelease(file)); }
 
-  // The newest release from the server of the page (`get`: its fetch). Without it the user chooses the file: a message, no error of a step.
+  /* The newest release on the server of the page (`get`: its fetch): any file of it for its loader; the file of the scope is taken behind the backup.
+     Without it the user chooses the file: a message, no error of a step. */
   loadRelease(get) {
     return this.act("loadRelease", async () => {
-      try {
-        const {version, file} = await fetchRelease(get);
-        await this.takeRelease(file, {version});
-      } catch (err) { if (err instanceof Failure) this.set({message: `${err.message} Choose the file REOWON.UPP yourself in step 1.`}); else throw err; }
+      this.set({message: await this.unlessFailed(async () => {
+        const web = await WebRelease.open(get), {parts} = await this.readRelease(await web.file(web.boards[0]));
+        this.web = Object.assign(web, {loader: parts.loader});
+        if (!this.state.release) this.loaderImage = web.loader;
+        this.set({web: {version: web.version, boards: web.boards}});
+      }) ?? null});
     });
+  }
+
+  // Runs `step` that loads from the web; a Failure is answered as the sentence for the user, who then chooses the file.
+  async unlessFailed(step) {
+    try { await step(); } catch (err) { if (err instanceof Failure) return `${err.message} ${CHOOSE_YOURSELF(this.state.board)}`; throw err; }
+  }
+
+  /* The file of the web release for the board that the proven backup names, unless the user chose a file or nothing is installed on this scope. The answer: the
+     sentences that the user is told, none when all is well. */
+  async takeBoardFile() {
+    const {release, board} = this.state;
+    if (!this.web || (release && (!release.version || this.releaseBoard === board))) return [];
+    if (release) this.dropRelease();                  // the page took it for another scope
+    if (board === null || noFile(this.state) || neverInstalls(this.state)) return [];
+    const failed = await this.unlessFailed(async () => this.takeRelease(await this.web.file(board), {version: this.web.version}));
+    return failed ? [failed] : [];
+  }
+
+  // A release file with the pinned loader: {blob, parts}.
+  async readRelease(file) {
+    const blob = await this.readFile(file), parts = releaseParts(file.name, blob), fault = await loaderFileFault(parts.loader, this.pin);
+    if (fault) throw new Failure(fault);
+    return {blob, parts};
   }
 
   // `shown`: what the state shows of the file beside its name and length.
   async takeRelease(file, shown = {}) {
-    const {name} = file, blob = await this.readFile(file), parts = releaseParts(name, blob), fault = await loaderFileFault(parts.loader, this.pin);
-    if (fault) throw new Failure(fault);
+    const {name} = file, {blob, parts} = await this.readRelease(file);
     this.loaderImage = parts.loader;
     this.releaseBoard = parts.board;
     this.set({release: {name, length: blob.length, ...shown}});
@@ -659,12 +697,18 @@ class Controller {
 
   dropRelease() {
     for (const area of RELEASE_AREAS) if (!isSingle(this.state, area)) this.dropFile(area);
-    this.loaderImage = this.slotBPart = this.releaseBoard = null;
+    this.loaderImage = this.web?.loader ?? null;
+    this.slotBPart = this.releaseBoard = null;
     this.set({release: null, files: {...this.state.files}, bootConfirmed: false});
     this.judgeScope();
   }
 
-  removeRelease() { return this.change("removeFile", () => { this.dropRelease(); this.judge(); }); }
+  // Behind a file of the user's own the page takes the one of the web release again.
+  removeRelease() {
+    const own = !!this.state.release && !this.state.release.version, done = this.change("removeFile", () => { this.dropRelease(); this.judge(); });
+    if (!done.ok || !own || !this.web || this.state.backup !== "proven") return done;
+    return this.act("loadRelease", async () => this.set({message: (await this.takeBoardFile()).join(" ") || null}));
+  }
   removeFile(area) {
     return this.change("removeFile", () => {
       this.dropFile(area);
@@ -713,7 +757,8 @@ class Controller {
     return this.act("chooseOriginal", async () => {
       const files = await read(), internal = files["internal.bin"];
       this.original = {files, where, owonFile: null};
-      this.setRestore({original: {name, ...(internal && needsOwonFile(internal) ? {needsOwonFile: true} : {})}, confirmed: false});
+      const owon = internal && needsOwonFile(internal) ? {needsOwonFile: true, owonVersion: updateVersion(identityOf(internal).tag)} : {};
+      this.setRestore({original: {name, ...owon}, confirmed: false});
     });
   }
 
@@ -721,7 +766,7 @@ class Controller {
   chooseOwonFile(file) {
     return this.act("chooseOwonFile", async () => {
       const owonFile = {name: file.name, blob: await this.readFile(file)};
-      await owonApp(owonFile, identityOf(this.original.files["internal.bin"]));
+      await owonApp(owonFile, {...identityOf(this.original.files["internal.bin"]), version: this.state.restore.original.owonVersion});
       this.original.owonFile = owonFile;
       this.setRestore({original: {...this.state.restore.original, owonFile: file.name}});
     });
@@ -736,7 +781,7 @@ class Controller {
       const {original, present} = this;
       this.set({written: [], ended: null, batteryLow: false});
       try {
-        const app = await checkFiles(original.files, original.where, present.files, present.where, original.owonFile);
+        const app = await checkFiles(original.files, original.where, present.files, present.where, original.owonFile, updateVersion);
         const plan = await planRestore(this.session, original.files, original.where, present.files, present.where, RESTORE_AGAIN, app);
         this.set({backup: "stale", flash: null});
         const text = await restore(this.session, plan).catch((err) => this.readAfterStop(err));
@@ -774,7 +819,7 @@ class Controller {
 
 return {
   ...wire, ...session, ...pageStart, ...pagePort,
-  FILE_AREAS, RELEASE_AREAS, BACKUP_SENTENCE, NO_RELEASE, gates,
+  FILE_AREAS, RELEASE_AREAS, BACKUP_SENTENCE, nameOf, releaseLine, gates,
   askedText: report.askedText, allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextHeading, nextControl, neverInstalls, singleFilesLine, isSingle, unfinishedText, questionAsked, Controller,
 };
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,

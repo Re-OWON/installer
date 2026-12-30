@@ -70,6 +70,7 @@ test("drawing: card 4 has the field for OWON's update file only for a backup wit
     ok(await rig.run(c.chooseOriginalFolder(backup)));
     same([page.filled(c.state), field(page)], [[[needed ? "file-owon" : "confirm-restore"], ["card-restore"]], !needed]);
     if (!needed) continue;
+    assert.ok(page.text("owonLink").endsWith("OWON's file: the V8.8.2 update for the model of this scope."), page.text("owonLink"));
     ok(await c.chooseOwonFile(fileOf("Scope.upp", good)));
     same([page.filled(c.state), page.text("owonName")], [[["confirm-restore"], ["card-restore"]], "Scope.upp"]);
     ok(c.removeOriginal());
@@ -89,7 +90,7 @@ test("drawing: on another model the heading says Stopped, no card is marked, and
   same(seen(c), [CONNECT, "Next step", false]);
   ok(await stock.run(c.connect()));
   same(seen(c), [[[], []], "Stopped", true]);
-  const rig = await originalUnit(loaderPackageOf("HDS2102S")), behind = controllerOn(rig);
+  const rig = await originalUnit(loaderPackageOf("HDS2202S")), behind = controllerOn(rig);
   ok(await rig.run(behind.connect()));
   ok(await rig.run(behind.backupFolder(new MemDir())));
   same(seen(behind), [[[], []], "Stopped", true]);
@@ -105,7 +106,7 @@ test("drawing: with the original firmware connected, and on every step to Instal
   step(CONNECT, "then press Connect.");
   ok(await rig.run(c.connect()));
   assert.equal(c.state.link, "original");
-  step(CHOOSER, "Choose the release file REOWON.UPP, then press Start the loader.");
+  step(CHOOSER, "Choose the release file for your model, then press Start the loader.");
   ok(await c.chooseRelease(releaseFile()));
   step(START, "Press Start the loader.");
   ok(await rig.run(c.startLoader()));
@@ -133,7 +134,8 @@ test("drawing: the page loaded again behind the start of the loader asks for the
   same(page.filled(c.state), BACKUP);
   ok(await rig.run(c.backupFolder(new MemDir())));
   same(page.filled(c.state), CHOOSER);
-  assert.deepEqual([page.text("next"), page.text("release"), RL.blockedBy(c.state, "install")], ["Choose the release file REOWON.UPP in step 1.", RL.NO_RELEASE, RL.NO_RELEASE]);
+  const NO_RELEASE = `No release file is chosen: choose the release file ${RELEASE} in step 1.`;
+  assert.deepEqual([page.text("next"), page.text("release"), RL.blockedBy(c.state, "install")], [`Choose the release file ${RELEASE} in step 1.`, NO_RELEASE, NO_RELEASE]);
   ok(await c.chooseRelease(releaseFile()));
   same(page.filled(c.state), CONFIRM);
   assert.equal(page.text("release"), `Release file: ${RELEASE}.`);
@@ -142,14 +144,12 @@ test("drawing: the page loaded again behind the start of the loader asks for the
   assert.equal(RL.nextStep(c.state).id, "done");
 });
 
-test("drawing: the page from the web loads the release and shows its version, the page from the disk asks no server and shows the chooser", async () => {
-  const server = releaseServer(releaseBytes()), shown = (page) => {
-    const input = page.app.all().find((node) => node.id === "file-release");
-    return [input.hidden, input.parentElement.textContent.includes(`${RELEASE}, version 1.2.3+0123456789`), page.text("release")];
-  };
+test("drawing: the page from the web loads the release for its loader and says that the file follows, the page from the disk asks no server", async () => {
+  const server = releaseServer({parallel: releaseBytes()});
   const fromDisk = drawnPage({protocol: "file:", fetch: server.get}), fromWeb = drawnPage({protocol: "https:", fetch: server.get});
-  for (let turn = 0; turn < 1000 && !shown(fromWeb)[0]; turn++) await new Promise(setImmediate);
-  same(shown(fromWeb), [true, true, `Release file: ${RELEASE}, version 1.2.3+0123456789.`]);
-  same(shown(fromDisk), [false, false, "No release file is chosen: choose REOWON.UPP in step 1."]);
+  const shown = (page) => [page.app.all().find((node) => node.id === "file-release").hidden, page.text("release")];
+  for (let turn = 0; turn < 1000 && !shown(fromWeb)[1].startsWith("Release 1"); turn++) await new Promise(setImmediate);
+  same(shown(fromWeb), [false, "Release 1.2.3+0123456789 is loaded from the web. After the backup the page takes the file for your scope by itself."]);
+  same(shown(fromDisk), [false, "No release file is chosen: choose the release file for your model in step 1."]);
   same(server.asked, ["/firmware/manifest.json", `/firmware/${RELEASE}`]);
 });

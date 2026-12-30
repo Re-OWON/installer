@@ -124,7 +124,7 @@ export const UNIT64K = 65536;
 export const PIECE = RL.WIRE.PIECE_BYTES;
 export const bytesOf = (area, offset, length) => unit.query("bytes", {area, offset, length});
 
-// ---- the update file and a whole update (DONE 1: REOWON.UPP app, fpga_a, boot refused)
+// ---- the update file and a whole update 
 export const UPP_GOOD = () => releaseBytes();
 
 // ---- the same over WebSerialPort and the Rig: streams, timers and the clock of the page's adapter
@@ -155,10 +155,11 @@ export async function choosePart(c, area, bytes) {
   c.judge();
   return result;
 }
-// The server of the page with a release: `get` answers like fetch, `files` may be changed (null: error 404), `asked` = the addresses.
-export function releaseServer(upp) {
-  const manifest = {app_build: "1.2.3+0123456789", file: {name: RELEASE, length: upp.length, sha256: sha256(upp)}};
-  const server = {asked: [], files: {[RELEASE]: upp, "manifest.json": new TextEncoder().encode(JSON.stringify(manifest))}};
+// The server of the page with a release, `upps` = {board: the bytes of its file}: `get` answers like fetch, `files` may be changed (null: error 404), `asked` = the addresses.
+export function releaseServer(upps) {
+  const rows = Object.entries(upps).map(([board, upp]) => ({name: RL.RELEASE_FILES[board], board, length: upp.length, sha256: sha256(upp)}));
+  const manifest = {version: "1.2.3", app_build: "1.2.3+0123456789", files: rows}, named = rows.map(({name, board}) => [name, upps[board]]);
+  const server = {asked: [], files: {...Object.fromEntries(named), "manifest.json": new TextEncoder().encode(JSON.stringify(manifest))}};
   server.get = async (url, {cache}) => {
     assert.equal(cache, "no-store", "no old copy out of the cache of the browser");
     server.asked.push(url);

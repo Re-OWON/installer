@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {makeImage} from "../common/rl_start_fake.mjs";
-import {blob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
+import {blob, appBlob, bootBlob, fpgaBlob, hds2102Of, otherBoardOf} from "./ramloader_page_rig.mjs";
 import {plain, test, same, UPP_GOOD, fileOf, unreadable, ok, connectedPage, provenPage, asked, LOADER,
-  RELEASE, releaseFile, releaseBytes, releaseServer, newUnit, controllerOn} from "./ramloader_page_harness.mjs";
+  RELEASE, releaseFile, releaseBytes, releaseServer, newUnit, originalUnit, controllerOn, MemDir} from "./ramloader_page_harness.mjs";
 
 const PARTS = ["app", "boot", "fpga_a", "fpga_b"];
 const chosen = (c) => [c.state.release && c.state.release.name, Object.keys(c.state.files).sort(), !!c.loaderImage];
@@ -66,31 +66,89 @@ test("controller: every choice of the release file, the drive and FPGA slot B: a
   }
 });
 
-test("controller: the release from the web is taken like a chosen file, with its version; a file chosen after it takes its place", async () => {
-  const {c} = await connectedPage(), upp = UPP_GOOD();
-  ok(await c.loadRelease(releaseServer(upp).get));
-  assert.deepEqual(chosen(c), [RELEASE, PARTS, true]);
-  same(c.state.release, {name: RELEASE, length: upp.length, version: "1.2.3+0123456789"});
-  const loaded = c.buildPlan(), other = releaseBytes({boot: bootBlob(7000, 61)});
-  ok(c.removeRelease()); ok(await c.chooseRelease(fileOf(RELEASE, upp)));
-  assert.deepEqual(c.buildPlan(), loaded);
-  ok(c.removeRelease()); ok(await c.chooseRelease(fileOf("other.upp", other)));
-  same(c.state.release, {name: "other.upp", length: other.length});
-  assert.deepEqual(c.buildPlan().find((p) => p.area === "boot").data, RL.parseUpdateFile(other).bootloader);
+// ---- the release from the web: a file for each board
+const LS = "hds2102_ls", LS_FILE = RL.RELEASE_FILES[LS], WEB_VERSION = "1.2.3+0123456789";
+const UPPS = {parallel: releaseBytes(), [LS]: releaseBytes({board: LS, app: appBlob(3100, 96)})};
+const hds2102 = () => originalUnit(hds2102Of(RL, "HDS2102_LS"));
+// A page from the web on the scope `rig` with its backup proven. `also`: runs before the backup.
+async function webPage(rig, server = releaseServer(UPPS), also = async () => {}) {
+  const c = controllerOn(rig);
+  ok(await c.loadRelease(server.get));
+  same([c.state.message, c.state.release, c.state.files, c.loaderImage], [null, null, {}, LOADER]);
+  ok(await rig.run(c.connect()));
+  await also(c);
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  return {c, server};
+}
+const askedFor = (server) => server.asked.map((url) => url.replace("/firmware/", ""));
+const boardsOf = (c) => ["app", "fpga_a", "fpga_b"].map((area) => RL.parseUpdateFile(c.sources[area].blob).board);
+
+// The fault: the page takes the file of another board, which the scope refuses, or it takes none and the owner has to find the right one.
+test("web release: any file gives the loader, and behind the backup each scope gets the file of its board", async () => {
+  for (const [scope, board, files] of [[newUnit, "parallel", ["manifest.json", RELEASE]], [hds2102, LS, ["manifest.json", RELEASE, LS_FILE]]]) {
+    const {c, server} = await webPage(await scope()), upp = UPPS[board];
+    same(askedFor(server), files);
+    same(c.state.release, {name: RL.RELEASE_FILES[board], length: upp.length, version: WEB_VERSION});
+    same([chosen(c)[1], boardsOf(c), c.state.gate.stop, c.state.fileProblem], [PARTS, [board, board, board], null, null]);
+    ok(c.setBootConfirmed(true));
+    assert.equal(RL.blockedBy(c.state, "install"), null);
+  }
 });
 
-test("controller: a release that does not come from the web, or is not the one of its manifest or of this page, is not used and one can be chosen", async () => {
-  const c = controllerOn(await newUnit()), upp = UPP_GOOD(), changed = Uint8Array.from(upp);
+test("web release: a second scope with another board gets its own file in place of the first one", async () => {
+  const {c, server} = await webPage(await newUnit()), rig = await hds2102();
+  assert.equal(c.state.release.name, RELEASE);
+  await c.closePort(); c.set({link: "lost", backup: "none"});
+  Object.assign(c, {serial: rig.serial, clock: rig.clock});
+  ok(await rig.run(c.connect()));
+  assert.equal(c.state.board, null);
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  same([c.state.release.name, boardsOf(c), c.state.gate.stop], [LS_FILE, [LS, LS, LS], null]);
+  same(askedFor(server), ["manifest.json", RELEASE, LS_FILE]);
+});
+
+test("web release: a model without an image gets the backup and no file; neither does a board that the release leaves out", async () => {
+  const {c, server} = await webPage(await originalUnit(otherBoardOf("HDS2202S", "HDS2202S_LS")));
+  same([askedFor(server), c.state.release, c.state.files, c.state.backup, RL.nextStep(c.state).id], [["manifest.json", RELEASE], null, {}, "proven", "noImage"]);
+  assert.equal(RL.allowedActions(c.state).install, false);
+  const left = await webPage(await hds2102(), releaseServer({parallel: UPPS.parallel}));
+  same([askedFor(left.server), left.c.state.release, left.c.state.files], [["manifest.json", RELEASE], null, {}]);
+  const sentence = "The newest release has no file for this scope, so nothing is installed.";
+  same([RL.nextStep(left.c.state), RL.blockedBy(left.c.state, "install"), RL.nextHeading(left.c.state), RL.releaseLine(left.c.state)],
+    [{id: "noFile", text: sentence}, sentence, "Stopped", sentence]);
+});
+
+test("web release: a file chosen by hand wins and is refused for another board; behind its Remove the page takes the right one", async () => {
+  const own = releaseBytes({boot: bootBlob(7000, 61)});
+  const first = await webPage(await newUnit(), undefined, async (c) => ok(await c.chooseRelease(fileOf("own.upp", own))));
+  same(first.c.state.release, {name: "own.upp", length: own.length});
+  assert.deepEqual(first.c.buildPlan().find((p) => p.area === "boot").data, RL.parseUpdateFile(own).bootloader);
+  const {c, server} = await webPage(await hds2102(), undefined, async (page) => ok(await page.chooseRelease(fileOf("own.upp", own))));
+  same([c.state.release.name, askedFor(server)], ["own.upp", ["manifest.json", RELEASE]]);
+  assert.equal(RL.nextStep(c.state).text, "This scope has the model tag HDS2102_LS, and the release file is for another board: nothing was written. " +
+    `Use the file ${LS_FILE}.`);
+  assert.ok((await c.install()).blocked);
+  ok(await c.removeRelease());
+  same([c.state.release.name, boardsOf(c), c.state.gate.stop, c.state.message], [LS_FILE, [LS, LS, LS], null, null]);
+  ok(c.removeRelease());
+  same([chosen(c), RL.nextStep(c.state).text], [[null, [], true], `Choose the release file ${LS_FILE} in step 1.`]);
+});
+
+test("web release: one that does not come, or is not the one of its manifest or of this page, is not used and one can be chosen", async () => {
+  const c = controllerOn(await newUnit()), upp = UPPS.parallel, changed = Uint8Array.from(upp);
   changed[changed.length - 1] ^= 1;
-  const serve = (files, of = upp) => { const server = releaseServer(of); Object.assign(server.files, files); return server.get; };
+  const serve = (files, of = upp) => { const server = releaseServer({parallel: of}); Object.assign(server.files, files); return server.get; };
   const LOAD = "could not be loaded from the web", DAMAGED = "is damaged or not complete";
   for (const [get, words] of [[async () => { throw new TypeError("Failed to fetch"); }, LOAD], [serve({"manifest.json": null}), LOAD], [serve({[RELEASE]: null}), LOAD],
     [serve({[RELEASE]: changed}), DAMAGED], [serve({[RELEASE]: upp.subarray(0, 5000)}), DAMAGED], [serve({"manifest.json": new TextEncoder().encode("<html>")}), DAMAGED],
     [serve({}, releaseBytes({loader: makeImage(332)})), RL.WRONG_LOADER_FILE]]) {
     await c.loadRelease(get);
-    assert.ok(plain(c.state.message).includes(words) && c.state.message.endsWith(" Choose the file REOWON.UPP yourself in step 1."), c.state.message);
-    assert.deepEqual([chosen(c), c.state.busy, c.state.error], [[null, [], false], null, null]);
+    assert.ok(plain(c.state.message).includes(words) && c.state.message.endsWith(" Choose the release file for your model yourself in step 1."), c.state.message);
+    assert.deepEqual([chosen(c), c.state.web, c.state.busy, c.state.error], [[null, [], false], null, null, null]);
   }
   ok(await c.chooseRelease(fileOf(RELEASE, upp)));
   assert.deepEqual(chosen(c), [RELEASE, PARTS, true]);
+  const server = releaseServer(UPPS), late = await webPage(await hds2102(), server, async () => { server.files[LS_FILE] = null; });
+  assert.ok(late.c.state.message.endsWith(` Choose the release file ${LS_FILE} yourself in step 1.`), late.c.state.message);
+  same([late.c.state.backup, late.c.state.release, RL.nextStep(late.c.state).id], ["proven", null, "chooseFiles"]);
 });

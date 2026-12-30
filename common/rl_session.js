@@ -588,7 +588,9 @@ async function verifyBackup(files, hello, where, expected = null, helps = null) 
    first number has another board (docs/reverse-engineering/devices/boards.md). The one list of them: toolchain/flash/board_tags.py reads it out
    of this text, so it stays one JSON object. */
 const BOARDS = {
-  "parallel": {"HDS272SE_1": 8, "HDS272S_1": 8, "HDS272_1": 8, "HDS242S_1": 8, "HDS242_1": 8}
+  "parallel": {"HDS272SE_1": 8, "HDS272S_1": 8, "HDS272_1": 8, "HDS242S_1": 8, "HDS242_1": 8},
+  "hds2102_ls": {"HDS2102S_LS": 4, "HDS2102_LS": 4, "HDS2102SE_LS": 4},
+  "hds2202_ls": {"HDS2202S_LS": 2, "HDS2202_LS": 2, "HDS2202SE_LS": 2}
 };
 /* Board name -> the CRC-32 values of the original FPGA images (rl_report.js FPGA_IMAGE_BYTES of fpga.bin) that the pins of our image for the board
    were checked against. One JSON object, too. */
@@ -599,7 +601,11 @@ const ORIGINAL_IMAGES = {
 };
 /* Board name -> the name of its update file in a release, with the models it is for: release_pack.py writes these files, the page loads the one of its
    scope. One JSON object, too, with the boards of BOARDS and no other (board_tags.py refuses another list). */
-const RELEASE_FILES = {"parallel": "REOWON-HDS307S-HDS272-HDS242.UPP", "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP"};
+const RELEASE_FILES = {
+  "parallel": "REOWON-HDS307S-HDS272-HDS242.UPP",
+  "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP",
+  "hds2202_ls": "REOWON-HDS2202-HDS3202S.UPP"
+};
 // The only board that an image without a board name (a file of the user's own) is taken for.
 const UNNAMED_BOARD = "parallel";
 // Three texts in internal.bin, in the data that an install only reads: ASCII, ended by a zero. The version is that of the original firmware.
@@ -634,7 +640,7 @@ function boardRefusal(internal, boards) {
     return `This scope came with the original firmware ${version}, and Re:OWON is made only for the board with V${BOARDS[own][tag]}: nothing was written.`;
   }
   if (boards.some((board) => board !== null && board !== own)) {
-    return `This scope has the model tag ${tag}, and the release file is for another board: nothing was written. Get the release file for this model.`;
+    return `This scope has the model tag ${tag}, and the release file is for another board: nothing was written. Use the file ${RELEASE_FILES[own]}.`;
   }
   if (own !== UNNAMED_BOARD && boards.includes(null)) {
     return `A file of your own does not say which board it is for: nothing was written. Use only the release file on a scope with the model tag ${tag}.`;

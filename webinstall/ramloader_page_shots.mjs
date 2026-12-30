@@ -57,7 +57,7 @@ async function stockPage(idn) {
 
 // A scope whose board has no Re:OWON image yet, the loader running, connected.
 async function noImagePage() {
-  const p = await page(undefined, await originalUnit(otherBoardOf("HDS2102S", "HDS2102S_LS")));
+  const p = await page(undefined, await originalUnit(otherBoardOf("HDS2202S", "HDS2202S_LS")));
   await p.ok(p.c.connect());
   return p;
 }
@@ -113,7 +113,7 @@ const BUILDERS = {
   "1_first_view": async () => (await page()).c.state,
   "2_connected_no_backup": async () => { const p = await page(); await p.ok(p.c.connect()); return p.c.state; },
   "3_backup_proven": async () => (await proven()).c.state,
-  "other_board": async () => (await firstInstallPage(undefined, undefined, (internal) => internal.set(tagField("HDS2102_LS"), RLSession.TAG_AT))).c.state,
+  "other_board": async () => (await firstInstallPage(undefined, undefined, (internal) => internal.set(tagField("HDS2202_LS"), RLSession.TAG_AT))).c.state,
   "4_writing": async () => {
     let shown = null;
     const p = await proven((s) => { if (!shown && s.busy === "install" && s.progress && s.progress.what === "write" && s.progress.done >= 0.45 * s.progress.total) shown = snapshot(s); });
@@ -171,8 +171,8 @@ const BUILDERS = {
   "original_older": async () => { const p = await stockPage("OWON,HDS307S,1,V8.5.0"); await p.ok(p.c.checkUpdate(fileOf("Scope.upp", new Uint8Array(300)))); return p.c.state; },
   "original_newer": async () => (await stockPage("OWON,HDS307S,1,V9.0.0")).c.state,
   "original_without_a_way": async () => (await stockPage("OWON,HDS2102S,1,V3.0.1")).c.state,
-  "original_without_an_image": async () => (await stockPage("OWON,HDS2102S,1,V4.6.0")).c.state,
-  "no_image_before_the_start": async () => (await stockPage("OWON,HDS2102S,1,V4.7.1")).c.state,
+  "original_without_an_image": async () => (await stockPage("OWON,HDS2202S,1,V2.0.0")).c.state,
+  "no_image_before_the_start": async () => (await stockPage("OWON,HDS2202S,1,V2.5.1")).c.state,
   "no_image_before_the_backup": async () => (await noImagePage()).c.state,
   "no_image_backup_saved": async () => { const p = await noImagePage(); await p.ok(p.c.backupFolder(new MemDir())); return p.c.state; },
   "24_stock_firmware_connected": async () => (await stockPage()).c.state,

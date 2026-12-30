@@ -30,6 +30,11 @@ const MODELS = [
 ];
 const rowOf = (model) => MODELS.find((row) => row.model === model) ?? null;
 const installs = (row) => core.hasImage(row.tag);
+// The version of OWON's update file for the scope with this model tag, or null: no row names it.
+const updateVersion = (tag) => MODELS.find((row) => row.tag === tag)?.version ?? null;
+// The same of every model that Re:OWON is installed on, as "V1.2.3 for the MODEL, MODEL; V4.5.6 for the MODEL".
+const updateVersionsText = () => [...new Set(MODELS.filter(installs).map((row) => row.version))]
+  .map((version) => `${version} for the ${MODELS.filter((row) => installs(row) && row.version === version).map((row) => row.model).join(", ")}`).join("; ");
 
 const ISSUES_URL = "https://github.com/Re-OWON/firmware/issues";
 const UNTRIED = (model) => `This installer has not been tried on a real ${model} yet.`;
@@ -140,14 +145,14 @@ async function identifyStock(transport, say = () => {}) {
 // What the owner of a `model` that classifyIdn calls "older" is told of a file before he copies it to the scope.
 async function updateFileText(blob, model) {
   const {tag, version} = rowOf(model);
-  try { await wayBack.owonApp({name: updateFileName(model), blob}, {model, tag}); } catch (err) {
+  try { await wayBack.owonApp({name: updateFileName(model), blob}, {model, tag, version}); } catch (err) {
     if (err instanceof Failure) return `This is not OWON's ${version} update for the ${model}: do not copy it to the scope.`;
     throw err;
   }
   return `This is OWON's ${version} update for the ${model}.`;
 }
 
-return {STOCK_PRODUCT, STOCK_IDN_MS, MODELS, installs, UPDATE_GUIDE, updateFileName, classifyIdn, stopSentence, startNote, askStock, identifyStock, withoutSerial, updateFileText};
+return {STOCK_PRODUCT, STOCK_IDN_MS, MODELS, installs, updateVersion, updateVersionsText, UPDATE_GUIDE, updateFileName, classifyIdn, stopSentence, startNote, askStock, identifyStock, withoutSerial, updateFileText};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_restore.js") : RLRestore);
 if (typeof module === "object") module.exports = RLStock;

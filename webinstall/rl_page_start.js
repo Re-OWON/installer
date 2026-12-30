@@ -1,7 +1,7 @@
 "use strict";
-/* The start of the loader from the web page: which program is on a chosen port, the newest release from the server of the page, whether a
+/* The start of the loader from the web page: which program is on a chosen port, the newest release on the server of the page, whether a
    chosen loader file is the one of the page, and rl_start.js run over a Web Serial port. Loaded after rl_wire.js, rl_session.js and rl_start.js, before rl_page_port.js and rl_page_state.js. */
-const RLPageStart = ((wire, starter, stock, StockTransport) => {
+const RLPageStart = ((wire, session, starter, stock, StockTransport) => {
 const {USB, Failure, reasonOf, parsePin, sha256Hex} = wire;
 const {START, STARTERS, checked, askLink, connectLoader, reachLoader, start} = starter;
 const {STOCK_PRODUCT, UPDATE_GUIDE, updateFileName, stopSentence, startNote, askStock, identifyStock, updateFileText} = stock;
@@ -40,11 +40,10 @@ async function loaderFileFault(image, pin) {
 
 // Where the newest release lies on the server that the page came from: a browser loads no release file from github.com.
 const RELEASE_FOLDER = "/firmware/";
-const RELEASE_FILE = "REOWON.UPP";
 const ANSWER_WITHIN_MS = 60000;                     // the page is busy meanwhile
 const NOT_THE_RELEASE = "The release file from the web is damaged or not complete, so the page does not use it.";
 
-// `get` is the fetch of the browser. Nothing is taken from its cache: an old copy of one file does not fit a new one of the other.
+// `get` is the fetch of the browser. Nothing is taken from its cache: an old copy of one file does not fit a new manifest.
 async function loadedBytes(name, get) {
   try {
     const answer = await get(RELEASE_FOLDER + name, {cache: "no-store", signal: AbortSignal.timeout(ANSWER_WITHIN_MS)});
@@ -53,14 +52,32 @@ async function loadedBytes(name, get) {
   } catch (err) { throw new Failure(`The release file could not be loaded from the web (${reasonOf(err)}).`); }
 }
 
-// The newest release: {version, file}, `file` like one that the user chose. A Failure when it does not come or is not the one of its manifest.
-async function fetchRelease(get) {
-  const text = new TextDecoder().decode(await loadedBytes("manifest.json", get)), bytes = await loadedBytes(RELEASE_FILE, get);
-  let manifest;
-  try { manifest = JSON.parse(text); } catch { throw new Failure(NOT_THE_RELEASE); }
-  const {app_build: version, file} = manifest || {};
-  if (!version || !file || bytes.length !== file.length || (await sha256Hex(bytes)) !== file.sha256) throw new Failure(NOT_THE_RELEASE);
-  return {version, file: new File([bytes], RELEASE_FILE)};
+/* The newest release as its manifest names it. `rows`: board -> the row of its file, {name, length, sha256}, for each board that RELEASE_FILES and
+   the release both have. A Failure when a manifest or a file does not come, or a file is not the one of the manifest. */
+class WebRelease {
+  static async open(get) {
+    const text = new TextDecoder().decode(await loadedBytes("manifest.json", get));
+    let manifest;
+    try { manifest = JSON.parse(text); } catch { throw new Failure(NOT_THE_RELEASE); }
+    const {app_build: version, files} = manifest || {}, listed = Array.isArray(files) ? files : [];
+    const rows = Object.fromEntries(Object.entries(session.RELEASE_FILES).flatMap(([board, name]) =>
+      listed.filter((row) => row && row.board === board && row.name === name).map((row) => [board, row])));
+    if (!version || !Object.keys(rows).length) throw new Failure(NOT_THE_RELEASE);
+    return new WebRelease(get, version, rows);
+  }
+
+  constructor(get, version, rows) { Object.assign(this, {get, version, rows, boards: Object.keys(rows), files: {}}); }
+
+  // The file for `board`, like one that the user chose; it is loaded once.
+  async file(board) {
+    const {name, length, sha256} = this.rows[board];
+    if (!this.files[board]) {
+      const bytes = await loadedBytes(name, this.get);
+      if (bytes.length !== length || (await sha256Hex(bytes)) !== sha256) throw new Failure(NOT_THE_RELEASE);
+      this.files[board] = new File([bytes], name);
+    }
+    return this.files[board];
+  }
 }
 
 const LISTED_WITHIN_S = 3, LIST_POLL_S = 0.1;       // the browser lists an allowed port only once the loader is on the USB
@@ -138,9 +155,10 @@ async function startLoaderStock(port, image, {onLine, onWait, onAsked}) {
   return true;
 }
 
-return {WRONG_LOADER_FILE, StreamStopped, SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, fetchRelease, startLoader, startLoaderStock, stockCase,
-  UPDATE_GUIDE, updateFileName, stopSentence, startNote, updateFileText};
-})(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_start.js") : RLStart,
+return {WRONG_LOADER_FILE, StreamStopped, SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, WebRelease, startLoader, startLoaderStock, stockCase,
+  UPDATE_GUIDE, updateFileName, updateVersion: stock.updateVersion, stopSentence, startNote, updateFileText};
+})(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
+  typeof module === "object" ? require("../common/rl_start.js") : RLStart,
   typeof module === "object" ? require("../common/rl_stock.js") : RLStock,
   typeof module === "object" ? require("./stock_web_transport.js") : StockWebTransport);
 if (typeof module === "object") module.exports = RLPageStart;
