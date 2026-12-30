@@ -15,7 +15,7 @@ export function makeImage(length = 300, link = 0x20002000) {
 }
 export const uncheckedImage = () => { const image = makeImage(); image.fill(0, 28, 32); return image; };
 
-// The answers to ACQ (`acq` of mcu/console/src/reply/keys.rs) and to NOTE? (mcu/fw/src/console_cmd/adc_link_tests.rs) in the states of the scope part.
+// The answers to ACQ and to NOTE? (`acq` and `note` of mcu/console/src/reply/keys.rs) in the states of the scope part.
 const PARTS = {
   up: {ACQ: "ACQ started tb 9", "NOTE?": "NOTE - -"},
   starting: {ACQ: "ACQ ERR adc sends no samples", "NOTE?": "NOTE - -"},

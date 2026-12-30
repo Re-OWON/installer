@@ -2,9 +2,10 @@
 """Test of rl_report.js, without a scope: installGate and reportFiles on made-up backups.
   gate      an unknown bootloader, a begun install, our own bootloader, an unknown drive, a small and a silent FPGA flash: the reasons of
             each, which files lie beside the backup, and the ADC link in the report. A wrong answer writes to a scope that nobody knows, or stops a good install
-  serial    neither file holds the serial number of the scope. Also on the flash dump of a real scope, work/hds-re/dump/cpu.bin of the
-            main checkout, where there is one; nothing of its serial number is printed
-Reads those files, writes a temporary directory. Opens no serial port. Run: python3 -I installer/common/rl_report_test.py (cwd hds307s/)."""
+  serial    neither file holds the serial number of the scope. Also on DUMP, the internal flash of a real HDS2102S, where it is given;
+            nothing of its serial number is printed
+Reads DUMP, writes a temporary directory. Opens no serial port. Exit 0 passed, 1 failed.
+Run: python3 -I installer/common/rl_report_test.py [DUMP]"""
 import os
 import subprocess
 import sys
@@ -77,16 +78,7 @@ if (real) {
 """
 
 
-def real_dump():
-    """The path of the dump in the main checkout, or None."""
-    git = subprocess.run(["git", "-C", HERE, "rev-parse", "--path-format=absolute", "--git-common-dir"], stdout=subprocess.PIPE,
-                         stderr=subprocess.DEVNULL, text=True, check=False)
-    path = os.path.join(os.path.dirname(git.stdout.strip()), "work", "hds-re", "dump", "cpu.bin")
-    return path if git.returncode == 0 and os.path.isfile(path) else None
-
-
-def main():
-    real = real_dump()
+def main(real):
     with tempfile.TemporaryDirectory() as folder:
         for layout in ("ours", "original"):
             flash = pty_loader.internal_flash(layout)
@@ -94,10 +86,10 @@ def main():
             with open(os.path.join(folder, layout + ".bin"), "wb") as f:
                 f.write(flash)
         subprocess.run([pty_loader.NODE, "-e", CASES, HERE, folder, *([real] if real else [])], check=True, timeout=60)
-    print("rl_report_test: gate and serial passed%s" % ("" if real else "; SKIPPED the dump of a real scope: work/hds-re/dump/cpu.bin is not there"))
+    print("rl_report_test: gate and serial passed")
 
 
 if __name__ == "__main__":
-    if sys.argv[1:]:
-        sys.exit("rl_report_test.py takes no argument")
-    main()
+    if len(sys.argv) > 2 or sys.argv[1:] and not os.path.isfile(sys.argv[1]):
+        sys.exit("rl_report_test.py takes one file at most, the flash dump of a real scope")
+    main(sys.argv[1] if sys.argv[1:] else None)
