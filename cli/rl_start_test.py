@@ -381,15 +381,12 @@ def test_a_dry_run_names_the_original_firmware_and_opens_nothing():
         assert "Starter: the scope with the original firmware, port %s." % port in run.stdout, run.stdout
 
 
-def test_a_model_that_was_not_tried_is_told_before_the_stream_and_started():
-    """The fault: the owner of another model starts an untried run without a word, or a model with the same app is turned away."""
-    no_image = "yet, so nothing is written to the scope. Take a backup: report.txt comes with it."
+def test_every_board_is_started_with_the_same_stream():
+    """The fault: the owner of a model with the same app is turned away."""
     for model, version in ("HDS242", "V8.8.2"), ("HDS310S", "V4.7.1"), ("HDS2202S", "V2.5.1"):
         with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
             run, stock, _ = run_stock(tmp, loader, idn=f"OWON,{model},0001,{version}")
             assert run.returncode == 0, run.stderr
-            note = run.stdout.index(f"This installer has not been tried on a real {model} yet.")
-            assert note < run.stdout.index("stream: ") and no_image not in run.stdout, run.stdout
             assert bytes(stock.received) == b"*IDN?:MODel?" + expected_stream(tmp), len(stock.received)
 
 

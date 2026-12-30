@@ -37,7 +37,6 @@ const updateVersionsText = () => [...new Set(MODELS.filter(installs).map((row) =
   .map((version) => `${version} for the ${MODELS.filter((row) => installs(row) && row.version === version).map((row) => row.model).join(", ")}`).join("; ");
 
 const ISSUES_URL = "https://github.com/Re-OWON/firmware/issues";
-const UNTRIED = (model) => `This installer has not been tried on a real ${model} yet.`;
 const NO_IMAGE = (model) => `${wayBack.noImageText(model)} The report helps us and does not hold the serial number. ` +
   "Keep the backup for yourself: it holds the original firmware and the serial number.";
 
@@ -90,9 +89,8 @@ function stopSentence({kind, model, version, row}) {
     `Please open an issue at ${ISSUES_URL} with the model, the version and a photo of the circuit board.`;
 }
 
-// What the owner is told before the start on a scope of the case "start", as one text; empty for a model that was tried.
-const startNote = ({kind, model, row}) => kind !== "start" ? ""
-  : [!row.tried && UNTRIED(model), !installs(row) && NO_IMAGE(model)].filter(Boolean).join(" ");
+// What the owner is told before the start on a scope of the case "start"; empty for a model that Re:OWON is installed on.
+const startNote = ({kind, model, row}) => (kind === "start" && !installs(row) ? NO_IMAGE(model) : "");
 
 // The guide for "older" in one line, for a caller that has no page to draw it on.
 const guideLine = (model) => `The file: ${updateFileName(model)} (${UPDATE_GUIDE.url}). ${UPDATE_GUIDE.steps.map((step, i) => `${i + 1}. ${step}`).join(" ")}`;
