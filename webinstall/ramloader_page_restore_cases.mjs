@@ -555,7 +555,7 @@ test("install: the release file goes only to a scope of its board, on that of th
 
 // The fault: an HDS2202S, HDS2202 or HDS3202S gets the image of another board or not the one of its own, or another scope gets theirs.
 test("install: the models with the board hds2202_ls take the release file of that board only, and no other scope takes it", async () => {
-  const OTHER = "the release file is for another board", image = fpgaBlob(20000, 96);
+  const other = (file) => `the release file is for another board: nothing was written. Use the release file ${file}.`, image = fpgaBlob(20000, 96);
   const scope = (tag, version, crc) => pageWith((internal, fpga) => {
     internal.set(tagField(tag), RLSession.TAG_AT);
     internal.set(tagField(version), RLSession.VERSION_AT);
@@ -566,17 +566,18 @@ test("install: the models with the board hds2202_ls take the release file of tha
     same([c.state.gate.stop, c.state.gate.questions], [null, []]);
     for (const board of ["parallel", "hds2102_ls"]) {
       await chooseBoard(c, board);
-      await refused(page, OTHER);
+      await refused(page, other("REOWON-HDS2202-HDS3202S.UPP"));
     }
     ok(await c.chooseRelease(releaseFile({board: "hds2202_ls", fpga_a: image})));
     ok(c.setBootConfirmed(true));
     ok(await rig.run(c.install()));
     same(await bytesOf("fpga_a", 0, image.length), hex(image));
   }
-  for (const [tag, version, crc] of [["HDS2102S_LS", "V4.7.1", 0x6B9C037A], ["HDS272SE_1", "V8.8.2", 0x62732C27]]) {
+  for (const [tag, version, crc, file] of [["HDS2102S_LS", "V4.7.1", 0x6B9C037A, "REOWON-HDS2102-HDS310S.UPP"],
+    ["HDS272SE_1", "V8.8.2", 0x62732C27, "REOWON-HDS307S-HDS272-HDS242.UPP"]]) {
     const page = await scope(tag, version, crc);
     await chooseBoard(page.c, "hds2202_ls");
-    await refused(page, OTHER);
+    await refused(page, other(file));
     const {questions} = (await scope("HDS2202S_LS", "V2.5.1", crc)).c.state.gate;       // the original image of that scope is not one of this board
     same([questions.length, /does not know the original FPGA image/.test(questions[0]?.text)], [1, true]);
   }

@@ -494,6 +494,7 @@ def original_scope(tag, version, crc):
 ORIGINAL_SCOPES = {"parallel": ((b"HDS272SE_1",), b"V8.8.2", 0x62732C27),
                    "hds2102_ls": ((b"HDS2102S_LS", b"HDS2102_LS", b"HDS2102SE_LS"), b"V4.7.1", 0x6B9C037A),
                    "hds2202_ls": ((b"HDS2202S_LS", b"HDS2202_LS", b"HDS2202SE_LS"), b"V2.5.1", 0x1A8279E0)}
+RELEASE_OF = {"parallel": "REOWON-HDS307S-HDS272-HDS242.UPP", "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP", "hds2202_ls": "REOWON-HDS2202-HDS3202S.UPP"}
 
 
 def test_each_board_knows_its_own_original_image_only():
@@ -517,7 +518,8 @@ def test_each_release_file_installs_on_every_model_of_its_board_and_on_no_other(
                     if board != own:
                         upp, _ = release(tmp, board=board)
                         run = reowon(loader, "install", upp, "--backup", backup)
-                        one_sentence(run, "This scope has the model tag %s, and the release file is for another board" % tag.decode())
+                        one_sentence(run, "This scope has the model tag %s, and the release file is for another board: nothing was written. Use the release file %s."
+                                     % (tag.decode(), RELEASE_OF[own]))
                         assert flash_of(unit) == before, (tag, board)
                 upp, parts = release(tmp, board=own)
                 run = reowon(loader, "install", upp, "--backup", backup)

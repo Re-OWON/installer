@@ -11,7 +11,7 @@ import RL from "./rl_page_state.js";
 import RLSession from "../common/rl_session.js";
 import RLStart from "../common/rl_start.js";
 import {makeImage} from "../common/rl_start_fake.mjs";
-import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin, loaderPackageOf, tagField, otherBoardOf} from "./ramloader_page_rig.mjs";
+import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin, loaderPackageOf, tagField, setOriginalImage, otherBoardOf, withoutImage} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome, ...only] = process.argv.slice(2);
 const source = readFileSync(htmlPath, "utf8"), PIN = /^const LOADER_PIN = '(.*)';$/m.exec(source)[1];
@@ -71,6 +71,19 @@ async function firstInstallPage(onState, folder = new MemDir(), change = undefin
   return p;
 }
 
+// For originalUnit: a scope with this model tag, version and original FPGA image.
+const scopeOf = (tag, version, crc) => (internal, fpga) => {
+  internal.set(tagField(tag), RLSession.TAG_AT);
+  internal.set(tagField(version), RLSession.VERSION_AT);
+  setOriginalImage(RL, fpga, crc);
+};
+// The backup of such a scope is proven and no release file is chosen: the page names the one of its board.
+async function backupOf(...scope) {
+  const p = await page(undefined, await originalUnit(scopeOf(...scope)));
+  await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir()));
+  return p.c.state;
+}
+
 // The first install, cut in the app behind the bootloader.
 async function cutBehindTheBootloader() {
   const p = await firstInstallPage();
@@ -113,7 +126,10 @@ const BUILDERS = {
   "1_first_view": async () => (await page()).c.state,
   "2_connected_no_backup": async () => { const p = await page(); await p.ok(p.c.connect()); return p.c.state; },
   "3_backup_proven": async () => (await proven()).c.state,
-  "other_board": async () => (await firstInstallPage(undefined, undefined, (internal) => internal.set(tagField("HDS2202_LS"), RLSession.TAG_AT))).c.state,
+  "other_board": async () => (await firstInstallPage(undefined, undefined, scopeOf("HDS2202_LS", "V2.5.1", 0x1A8279E0))).c.state,
+  "backup_of_hds307s": () => backupOf("HDS272SE_1", "V8.8.2", 0x62732C27),
+  "backup_of_hds2102s": () => backupOf("HDS2102S_LS", "V4.7.1", 0x6B9C037A),
+  "backup_of_hds2202s": () => backupOf("HDS2202S_LS", "V2.5.1", 0x1A8279E0),
   "4_writing": async () => {
     let shown = null;
     const p = await proven((s) => { if (!shown && s.busy === "install" && s.progress && s.progress.what === "write" && s.progress.done >= 0.45 * s.progress.total) shown = snapshot(s); });
@@ -171,10 +187,10 @@ const BUILDERS = {
   "original_older": async () => { const p = await stockPage("OWON,HDS307S,1,V8.5.0"); await p.ok(p.c.checkUpdate(fileOf("Scope.upp", new Uint8Array(300)))); return p.c.state; },
   "original_newer": async () => (await stockPage("OWON,HDS307S,1,V9.0.0")).c.state,
   "original_without_a_way": async () => (await stockPage("OWON,HDS2102S,1,V3.0.1")).c.state,
-  "original_without_an_image": async () => (await stockPage("OWON,HDS2202S,1,V2.0.0")).c.state,
-  "no_image_before_the_start": async () => (await stockPage("OWON,HDS2202S,1,V2.5.1")).c.state,
-  "no_image_before_the_backup": async () => (await noImagePage()).c.state,
-  "no_image_backup_saved": async () => { const p = await noImagePage(); await p.ok(p.c.backupFolder(new MemDir())); return p.c.state; },
+  "original_without_an_image": withoutImage(async () => (await stockPage("OWON,HDS2202S,1,V2.0.0")).c.state),
+  "no_image_before_the_start": withoutImage(async () => (await stockPage("OWON,HDS2202S,1,V2.5.1")).c.state),
+  "no_image_before_the_backup": withoutImage(async () => (await noImagePage()).c.state),
+  "no_image_backup_saved": withoutImage(async () => { const p = await noImagePage(); await p.ok(p.c.backupFolder(new MemDir())); return p.c.state; }),
   "24_stock_firmware_connected": async () => (await stockPage()).c.state,
   "27_file_chosen": async () => { const p = await stockPage(); await p.ok(p.c.chooseRelease(releaseFile())); return p.c.state; },
   "28_file_refused": async () => {

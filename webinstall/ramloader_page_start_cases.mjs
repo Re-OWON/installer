@@ -225,7 +225,7 @@ const NOT_YET = (why) => `Re:OWON cannot be installed on this scope yet: ${why}.
   "https://github.com/Re-OWON/firmware/issues with the model, the version and a photo of the circuit board.";
 const UNKNOWN = (reply) => `The scope answered *IDN? with ${JSON.stringify(reply.replace(",1,", ",(serial number removed),"))}, which is not an original firmware this installer can launch; nothing was sent.`;
 
-test("start original: every *IDN? answer is one case with its sentence, and the launch module comes only for the version of its model", withoutImage(async () => {
+test("start original: every *IDN? answer is one case with its sentence, and the launch module comes only for the version of its model", async () => {
   for (const [reply, kind, text] of [
     ["OWON,HDS307S,1,V8.8.2", "start", null],
     ["OWON,HDS307S,1,V8.5.0", "older", OLDER("V8.5.0") + GUIDE],
@@ -247,7 +247,7 @@ test("start original: every *IDN? answer is one case with its sentence, and the 
     const untried = kind === "start" && !RLStock.classifyIdn(reply).row.tried;
     same(sent, untried ? [IDN(), new TextEncoder().encode(":MODel?")] : [IDN()]);
   }
-}));
+});
 
 test("start original: connect on V8.5.0 names the version at once and keeps Start closed; only *IDN? was sent", async () => {
   const rig = await newUnit(), stock = rig.startsFromStock({idn: new TextEncoder().encode("OWON,HDS307S,1,V8.5.0")}), c = controllerOn(rig);
