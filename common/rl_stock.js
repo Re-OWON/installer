@@ -52,7 +52,7 @@ const updateFileName = (model) => `${rowOf(model).version} update for the ${mode
 
 /* An *IDN? answer -> {kind, model, version, row}. kind: "start" (the loader starts from it), "older" (Re:OWON is made for the model and the
    scope's own update, which takes a file with the same first number that is not older, leads to the version of the row), "noWay" (another
-   version), "otherModel" (no row: `row` is null), "unknown" (an answer of another form), "silent". */
+   version, or no Re:OWON for the model: stopSentence says which), "otherModel" (no row: `row` is null), "unknown" (an answer of another form), "silent". */
 function classifyIdn(reply) {
   const none = {model: null, version: null, row: null};
   if (!reply) return {kind: "silent", ...none};
@@ -63,19 +63,25 @@ function classifyIdn(reply) {
   return {kind, model, version, row};
 }
 
-// Whether the scope's own update goes from the version `from` to `to`.
-function updateLeads(from, to) {
-  const [now, then] = [from, to].map((version) => version.slice(1).split(".").map(Number));
-  return now[0] === then[0] && (now[1] < then[1] || (now[1] === then[1] && now[2] < then[2]));
+const numbersOf = (version) => version.slice(1).split(".").map(Number);
+function isOlder(version, than) {
+  const a = numbersOf(version), b = numbersOf(than), at = a.findIndex((number, i) => number !== b[i]);
+  return at >= 0 && a[at] < b[at];
 }
+// Whether the scope's own update goes from the version `from` to `to`.
+const updateLeads = (from, to) => numbersOf(from)[0] === numbersOf(to)[0] && isOlder(from, to);
 
 // Why the loader cannot be started on a scope of this case, or null: it can, or the scope gave no answer that names a version.
 function stopSentence({kind, model, version, row}) {
   if (kind === "otherModel") return `The scope answers as ${model}. Re:OWON is only for the ${MODELS.filter(installs).map((known) => known.model).join(", ")}.`;
   if (kind !== "older" && kind !== "noWay") return null;
-  const runs = `The scope runs the original firmware ${version}. The loader starts only from ${row.version}`;
-  if (kind === "older") return `${runs}: update the scope to it first.`;
-  return `${runs}, and there is no way to start it from this version: Re:OWON cannot be installed on this scope yet. ` +
+  if (kind === "older") return `The scope runs the original firmware ${version}. The loader starts only from ${row.version}: update the scope to it first.`;
+  const why = updateLeads(version, row.version)
+    ? `there is no image of ours for its board, and OWON's update from ${version} to ${row.version} does not change that`
+    : isOlder(version, row.version)
+      ? `it runs the original firmware ${version}, and OWON's update does not lead from there to ${row.version}, the only version the loader starts from`
+      : `we do not know its original firmware ${version}, which is newer than the ${row.version} the loader is made for, and OWON's update does not go back`;
+  return `Re:OWON cannot be installed on this scope yet: ${why}. ` +
     `Please open an issue at ${ISSUES_URL} with the model, the version and a photo of the circuit board.`;
 }
 

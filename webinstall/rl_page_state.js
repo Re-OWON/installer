@@ -11,7 +11,7 @@ const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {isLost, isNoAnswer, isBatteryLow, unitReading, describeUnit} = pageUnit;
 const {noImageText, unreadText, OriginalUnfit, needsOwonFile, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 const {
-  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
+  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, confirmFirst, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
@@ -57,12 +57,12 @@ const unknownText = (s) => (!noImage(s) ? UNKNOWN_FLASH : s.backup === "proven" 
 
 function gates(s) {
   const idle = [!s.busy, BUSY];
-  const online = [s.link === "connected", OFFLINE[s.link]];
+  const online = [s.link === "connected", stockStop(s) ? NOT_FROM_HERE : OFFLINE[s.link]];
   const folder = [s.folderSupported, NO_FOLDER];
   const starter = [s.link in STARTER_RUNS, s.link === "connected" ? "The loader runs already." : OFFLINE[s.link]];
   return {
     connect: [idle, [s.serialSupported, NO_SERIAL], [s.link !== "connected", "The scope is connected already."]],
-    startLoader: [idle, starter, [!stockStop(s), "Not possible with the firmware on this scope."], [!!s.release, "Choose the release file first."]],
+    startLoader: [idle, starter, [!stockStop(s), NOT_FROM_HERE], [!!s.release, "Choose the release file first."]],
     readState: [idle, online],
     backupFolder: [idle, online, folder],
     backupDownload: [idle, online],

@@ -15,6 +15,7 @@ const STARTER_RUNS = {
 const NO_RELEASE = "No release file is chosen: choose REOWON.UPP in step 1.";
 const CHOOSE_AGAIN = "The loader runs. Press Connect once more and choose the scope again: it is a new port now.";
 const START_FIRST = "The loader does not run on the scope yet: start it first.";
+const NOT_FROM_HERE = "Not possible with the firmware on this scope.";   // the loader cannot be started from it
 const NOTHING_WRITTEN = "Nothing was written to the flash.";
 const START_AGAIN = "Press Connect and start the loader again.";
 const SWITCH_OFF_START = "Switch the scope off and on again, then press Connect and start the loader again.";
@@ -88,7 +89,7 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
   `Next, choose the release file REOWON.UPP in step 1${proven ? "" : ", take a new backup into another folder"} and press Install.`;
 
 return {
-  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
+  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, confirmFirst, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,

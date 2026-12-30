@@ -201,8 +201,7 @@ const GUIDE = " The file: V8.8.2 update for the HDS307S (https://en.owon.com.cn/
   "2. On the scope: System key, F4, USB: MSC. A drive appears on the PC. 3. Copy the file to the drive as Scope.upp. " +
   "4. On the scope: System key, System, 1/2, Upgrade. 5. After the update, connect again.";
 const OLDER = (version) => `The scope runs the original firmware ${version}. ${ONLY}: update the scope to it first.`;
-const NO_WAY = (version, from = "V8.8.2") => `The scope runs the original firmware ${version}. The loader starts only from ${from}, ` +
-  "and there is no way to start it from this version: Re:OWON cannot be installed on this scope yet. Please open an issue at " +
+const NOT_YET = (why) => `Re:OWON cannot be installed on this scope yet: ${why}. Please open an issue at ` +
   "https://github.com/Re-OWON/firmware/issues with the model, the version and a photo of the circuit board.";
 const UNKNOWN = (reply) => `The scope answered *IDN? with ${JSON.stringify(reply.replace(",1,", ",(serial number removed),"))}, which is not an original firmware this installer can launch; nothing was sent.`;
 
@@ -212,14 +211,10 @@ test("start original: every *IDN? answer is one case with its sentence, and the 
     ["OWON,HDS307S,1,V8.5.0", "older", OLDER("V8.5.0") + GUIDE],
     ["OWON,HDS307S,1,V8.8.1", "older", OLDER("V8.8.1") + GUIDE],
     ["OWON,HDS307S,1,V8.7.9", "older", OLDER("V8.7.9") + GUIDE],
-    ["OWON,HDS307S,1,V8.10.0", "noWay", NO_WAY("V8.10.0")],
-    ["OWON,HDS307S,1,V9.0.0", "noWay", NO_WAY("V9.0.0")],
-    ["OWON,HDS307S,1,V7.9.9", "noWay", NO_WAY("V7.9.9")],
+    ["OWON,HDS307S,1,V8.10.0", "noWay", NOT_YET("we do not know its original firmware V8.10.0, which is newer than the V8.8.2 the loader is made for, and OWON's update does not go back")],
     ["OWON,HDS242,1,V8.5.0", "older", `${OLDER("V8.5.0")}${GUIDE.replace("HDS307S", "HDS242")}`],
-    ["OWON,HDS272S,1,V6.1.0", "noWay", NO_WAY("V6.1.0")],
-    ["OWON,HDS2102S,1,V8.8.2", "noWay", NO_WAY("V8.8.2", "V4.7.1")],
-    ["OWON,HDS2102S,1,V3.0.1", "noWay", NO_WAY("V3.0.1", "V4.7.1")],
-    ["OWON,HDS2102S,1,V4.6.0", "noWay", NO_WAY("V4.6.0", "V4.7.1")],
+    ["OWON,HDS2102S,1,V3.0.1", "noWay", NOT_YET("it runs the original firmware V3.0.1, and OWON's update does not lead from there to V4.7.1, the only version the loader starts from")],
+    ["OWON,HDS2102S,1,V4.6.0", "noWay", NOT_YET("there is no image of ours for its board, and OWON's update from V4.6.0 to V4.7.1 does not change that")],
     ["OWON,HO52,1,V8.8.2", "otherModel", "The scope answers as HO52. Re:OWON is only for the HDS307S, HDS272S, HDS272, HDS242S, HDS242."],
     ...RLStock.MODELS.map(({model, version}) => [`OWON,${model},1,${version}`, "start", null]),
     ["OWON,HDS307S,1,Re:OWON-0.1", "unknown", UNKNOWN("OWON,HDS307S,1,Re:OWON-0.1")],

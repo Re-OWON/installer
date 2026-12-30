@@ -171,6 +171,7 @@ const BUILDERS = {
   "original_older": async () => { const p = await stockPage("OWON,HDS307S,1,V8.5.0"); await p.ok(p.c.checkUpdate(fileOf("Scope.upp", new Uint8Array(300)))); return p.c.state; },
   "original_newer": async () => (await stockPage("OWON,HDS307S,1,V9.0.0")).c.state,
   "original_without_a_way": async () => (await stockPage("OWON,HDS2102S,1,V3.0.1")).c.state,
+  "original_without_an_image": async () => (await stockPage("OWON,HDS2102S,1,V4.6.0")).c.state,
   "no_image_before_the_start": async () => (await stockPage("OWON,HDS2102S,1,V4.7.1")).c.state,
   "no_image_before_the_backup": async () => (await noImagePage()).c.state,
   "no_image_backup_saved": async () => { const p = await noImagePage(); await p.ok(p.c.backupFolder(new MemDir())); return p.c.state; },
