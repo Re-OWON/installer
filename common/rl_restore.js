@@ -40,6 +40,8 @@ const RECORD_NOTE = (kept) => `The last ${ORIGINAL.recordBytes} bytes of the app
 
 // Whether `appArea`, the flash from ORIGINAL.appAt on, holds the start code and the loader of our Scope.upp and not an app.
 const holdsLoaderPackage = (appArea) => IMAGE_MAGIC.every((byte, i) => appArea[START_CODE_BYTES + i] === byte);
+// The same of internal.bin: a way back with this backup needs the maker's update file.
+const needsMakerFile = (internal) => holdsLoaderPackage(internal.subarray(ORIGINAL.appAt));
 
 // The model that internal.bin names, or null.
 function modelOf(internal) {
@@ -51,7 +53,7 @@ function modelOf(internal) {
    is left that could tell its model to *IDN?, so the backup tells it. */
 function otherModel(internal) {
   const model = modelOf(internal);
-  if (!holdsLoaderPackage(internal.subarray(ORIGINAL.appAt)) || model === MODEL) return null;
+  if (!needsMakerFile(internal) || model === MODEL) return null;
   return `${model ? `This scope is a ${model}` : "The backup does not name the model of this scope"}: Re:OWON is not installed. The scope holds only the loader now.`;
 }
 
@@ -78,7 +80,7 @@ async function checkFiles(original, originalWhere, now, nowWhere, makerFile = nu
   const internal = original["internal.bin"];
   if (internal.length < ORIGINAL.recordAt + ORIGINAL.recordBytes) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its internal flash file is too short"));
   if (crc32(internal.subarray(0, ORIGINAL.codeBytes)) !== ORIGINAL.codeCrc) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its bootloader is another one"));
-  if (!holdsLoaderPackage(internal.subarray(ORIGINAL.appAt))) return null;
+  if (!needsMakerFile(internal)) return null;
   const other = otherModel(internal);
   if (other) throw new Failure(other);
   if (makerFile === null) throw new Failure(`${NO_ORIGINAL_APP}.`);
@@ -87,7 +89,7 @@ async function checkFiles(original, originalWhere, now, nowWhere, makerFile = nu
 
 // The original app over its whole range, erased bytes behind it.
 function appBytes(internal, app) {
-  if (!holdsLoaderPackage(internal.subarray(ORIGINAL.appAt))) return internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt);
+  if (!needsMakerFile(internal)) return internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt);
   if (app === null) throw new Failure(`${NO_ORIGINAL_APP}.`);
   const out = new Uint8Array(ORIGINAL.recordAt - ORIGINAL.appAt).fill(0xFF);
   out.set(app);
@@ -215,7 +217,7 @@ const stateNotRead = (again) => `The state of the scope was not read: do not swi
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
 
-return {ORIGINAL_FLAG, ORIGINAL, MODEL, MODEL_AT, otherModel, MAKER_APP_SHA256, makerApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
+return {ORIGINAL_FLAG, ORIGINAL, MODEL, MODEL_AT, needsMakerFile, otherModel, MAKER_APP_SHA256, makerApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
   wholeFirmware, stateSentence, readUnitState, stateNotRead, longestPieceS};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;

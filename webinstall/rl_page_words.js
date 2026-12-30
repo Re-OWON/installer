@@ -63,11 +63,13 @@ const RESTORE_NOT_READ = "The page does not know what the scope holds until the 
 const RESTORE_NOT_READ_BEFORE_BOOT = "The page does not know what the scope holds until the loader answers again. The bootloader was not changed, so the scope " +
   "may be switched off; its firmware may then not start.";
 const RESTORE_RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
+const NO_MAKER_FILE = "Choose the maker's V8.8.2 update file first.";
 const RESTORE_NEXT = {
   backup: "Take a new backup into another folder, then press Write the original firmware: the rest is written.",
   confirm: "Confirm the risk of writing the bootloader, then press Write the original firmware.",
   press: "Press Write the original firmware: the rest is written.",
   start: "Press Write the original firmware.",
+  makerFile: "Choose the maker's V8.8.2 update file in step 4.",
   choose: "Choose another folder in step 4: a whole backup that was taken before the first install.",
 };
 
@@ -76,7 +78,7 @@ return {
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, CONFIRM_DISPLAY, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
-  RESTORE_NEXT,
+  RESTORE_NEXT, NO_MAKER_FILE,
 };
 })(typeof module === "object" ? require("../common/rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLPageWords;

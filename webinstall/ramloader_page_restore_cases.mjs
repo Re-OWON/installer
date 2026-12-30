@@ -513,7 +513,7 @@ test("behind the update by our Scope.upp the backup tells the model: another one
 // ---- changed copies of the page's state file: the named case fails on each
 const CHANGED = [
   {what: "the button does not ask for a backup", noticedBy: NO_BACKUP, how: (err) => err.actual.ok === false && !err.actual.blocked,
-    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel], [s.restore.confirmed, CONFIRM_RISK]]', to: "[s.restore.confirmed, CONFIRM_RISK]]"},
+    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],\n      [!makerFileMissing(s), NO_MAKER_FILE]', to: "[!makerFileMissing(s), NO_MAKER_FILE]"},
   {what: "the layout alone says that the scope has the original firmware", noticedBy: BOOT_CUT, how: (err) => err.actual === ORIGINAL_FIRMWARE,
     from: 'if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;',
     to: 'if (this.session.layout() === "original") return ORIGINAL_FIRMWARE;'},
