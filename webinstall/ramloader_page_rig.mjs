@@ -59,6 +59,13 @@ export const otherBoardOf = (model, tag) => (internal) => {
   internal.set(tagField(model), RLRestore.MODEL_AT);
 };
 
+// The case `run` while there is no image for the board of the HDS2202S: what the owner of a model without one is told. Every model of rl_stock.js has one.
+export const withoutImage = (run) => async (...given) => {
+  const {hds2202_ls: tags} = RLSession.BOARDS;
+  delete RLSession.BOARDS.hds2202_ls;
+  try { return await run(...given); } finally { RLSession.BOARDS.hds2202_ls = tags; }
+};
+
 // For originalUnit: the unit as our Scope.upp leaves it, the loader in the place of the app (toolchain/package/loader_start.py START_CODE_BYTES).
 export const loaderPackageOf = (model) => (internal) => {
   internal.set([0x52, 0x4C, 0x44, 0xD2], RLRestore.ORIGINAL.appAt + 0x80);

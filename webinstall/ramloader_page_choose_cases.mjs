@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {makeImage} from "../common/rl_start_fake.mjs";
-import {blob, appBlob, bootBlob, fpgaBlob, hds2102Of, otherBoardOf} from "./ramloader_page_rig.mjs";
+import {blob, appBlob, bootBlob, fpgaBlob, hds2102Of, otherBoardOf, withoutImage} from "./ramloader_page_rig.mjs";
 import {plain, test, same, UPP_GOOD, fileOf, unreadable, ok, connectedPage, provenPage, asked, LOADER,
   RELEASE, releaseFile, releaseBytes, releaseServer, newUnit, originalUnit, controllerOn, MemDir} from "./ramloader_page_harness.mjs";
 
@@ -107,7 +107,7 @@ test("web release: a second scope with another board gets its own file in place 
   same(askedFor(server), ["manifest.json", RELEASE, LS_FILE]);
 });
 
-test("web release: a model without an image gets the backup and no file; neither does a board that the release leaves out", async () => {
+test("web release: a model without an image gets the backup and no file; neither does a board that the release leaves out", withoutImage(async () => {
   const {c, server} = await webPage(await originalUnit(otherBoardOf("HDS2202S", "HDS2202S_LS")));
   same([askedFor(server), c.state.release, c.state.files, c.state.backup, RL.nextStep(c.state).id], [["manifest.json", RELEASE], null, {}, "proven", "noImage"]);
   assert.equal(RL.allowedActions(c.state).install, false);
@@ -116,7 +116,7 @@ test("web release: a model without an image gets the backup and no file; neither
   const sentence = "The newest release has no file for this scope, so nothing is installed.";
   same([RL.nextStep(left.c.state), RL.blockedBy(left.c.state, "install"), RL.nextHeading(left.c.state), RL.releaseLine(left.c.state)],
     [{id: "noFile", text: sentence}, sentence, "Stopped", sentence]);
-});
+}));
 
 test("web release: a file chosen by hand wins and is refused for another board; behind its Remove the page takes the right one", async () => {
   const own = releaseBytes({boot: bootBlob(7000, 61)});

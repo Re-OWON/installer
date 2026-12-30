@@ -368,13 +368,13 @@ def test_install_stops_on_another_model_that_holds_only_the_loader():
     """The fault: behind the update by our Scope.upp no firmware tells the model any more, and the install goes onto another scope."""
     unit = EngineUnit("original")
     unit.put("internal", START_CODE_AT + flashmap.PAGE_BYTES + START_CODE_BYTES, b"RLD\xD2")        # ramloader/src/image_header.rs MAGIC
-    unit.put("cal", TAG_AT, b"HDS2202S_LS".ljust(TAG_BYTES, b"\0"))
+    unit.put("cal", TAG_AT, b"HDS999S_LS".ljust(TAG_BYTES, b"\0"))
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         (upp, _), backup = release(tmp), new_backup(loader, tmp)
         asked = len(loader.kinds)
         for dry in [], ["--dry"]:
             run = reowon(loader, "install", upp, "--backup", backup, *dry)
-            one_sentence(run, OTHER_BOARD % "HDS2202S_LS" + " The scope holds only the loader now.")
+            one_sentence(run, OTHER_BOARD % "HDS999S_LS" + " The scope holds only the loader now.")
             assert run.stdout == "" and len(loader.kinds) == asked, (run.stdout, loader.kinds[asked:])
 
 
@@ -389,9 +389,9 @@ def flash_of(unit):
 
 def install_on_another_board(tool=None):
     """The fault: our FPGA image on a scope with another board, which drives pins of that board from the next power-on. The scope
-    of the tag HDS2202_LS or HDS2202S_LS has such a board; a scope without a tag cannot be told. The release file holds the product
+    of the made-up tag HDS999_LS or HDS999S_LS has such a board; a scope without a tag cannot be told. The release file holds the product
     image and the restore image; --fpga-b gives a restore image of the user's own."""
-    for tag, sentence in (b"HDS2202_LS", OTHER_BOARD % "HDS2202_LS"), (b"HDS2202S_LS", OTHER_BOARD % "HDS2202S_LS"), (b"", NO_TAG):
+    for tag, sentence in (b"HDS999_LS", OTHER_BOARD % "HDS999_LS"), (b"HDS999S_LS", OTHER_BOARD % "HDS999S_LS"), (b"", NO_TAG):
         unit = EngineUnit()
         unit.put("cal", TAG_AT, tag.ljust(TAG_BYTES, b"\0"))
         with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:

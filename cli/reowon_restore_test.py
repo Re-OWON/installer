@@ -213,11 +213,11 @@ def with_an_owon_app():
 
 
 def test_the_app_of_owon_is_not_written_to_a_scope_with_another_board():
-    """The update file of the HDS307S is right, the scope is not: without the stop its app goes into the flash of another scope."""
+    """The update file of the HDS307S is right, the scope (a made-up model) is not: without the stop its app goes into the flash of another scope."""
     with with_an_owon_app() as (tool, app), installed_unit() as (loader, paths, unit):
-        put_the_loader_package_into(paths, unit, b"HDS2202S", b"HDS2202S_LS")
+        put_the_loader_package_into(paths, unit, b"HDS999S", b"HDS999S_LS")
         run = reowon(loader, "restore", paths["original"], "--backup", paths["now"], "--owon-file", update_file(paths, "owon.upp", app), tool=tool)
-        one_sentence(run, "There is no Re:OWON image for the board of the HDS2202S yet, so nothing is written to the scope. Take a backup: report.txt comes with it. The scope holds only the loader now.")
+        one_sentence(run, "There is no Re:OWON image for the board of the HDS999S yet, so nothing is written to the scope. Take a backup: report.txt comes with it. The scope holds only the loader now.")
         assert loader.kinds == [], loader.kinds
 
 

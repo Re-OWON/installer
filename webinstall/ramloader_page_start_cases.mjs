@@ -9,7 +9,7 @@ import StockWebTransport from "./stock_web_transport.js";
 import ReowonStockStream from "../common/stock_v8_8_2.js";
 import {makeImage, uncheckedImage} from "../common/rl_start_fake.mjs";
 import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, raises, test, same, html, releaseFile, owonCore, originalUnit, MemDir} from "./ramloader_page_harness.mjs";
-import {STOCK_IDN_REPLY, otherBoardOf} from "./ramloader_page_rig.mjs";
+import {STOCK_IDN_REPLY, otherBoardOf, withoutImage} from "./ramloader_page_rig.mjs";
 
 const {STARTERS, RESCUE_REFUSALS} = RLStart;
 const NEXT = {
@@ -225,7 +225,7 @@ const NOT_YET = (why) => `Re:OWON cannot be installed on this scope yet: ${why}.
   "https://github.com/Re-OWON/firmware/issues with the model, the version and a photo of the circuit board.";
 const UNKNOWN = (reply) => `The scope answered *IDN? with ${JSON.stringify(reply.replace(",1,", ",(serial number removed),"))}, which is not an original firmware this installer can launch; nothing was sent.`;
 
-test("start original: every *IDN? answer is one case with its sentence, and the launch module comes only for the version of its model", async () => {
+test("start original: every *IDN? answer is one case with its sentence, and the launch module comes only for the version of its model", withoutImage(async () => {
   for (const [reply, kind, text] of [
     ["OWON,HDS307S,1,V8.8.2", "start", null],
     ["OWON,HDS307S,1,V8.5.0", "older", OLDER("V8.5.0") + GUIDE],
@@ -247,7 +247,7 @@ test("start original: every *IDN? answer is one case with its sentence, and the 
     const untried = kind === "start" && !RLStock.classifyIdn(reply).row.tried;
     same(sent, untried ? [IDN(), new TextEncoder().encode(":MODel?")] : [IDN()]);
   }
-});
+}));
 
 test("start original: connect on V8.5.0 names the version at once and keeps Start closed; only *IDN? was sent", async () => {
   const rig = await newUnit(), stock = rig.startsFromStock({idn: new TextEncoder().encode("OWON,HDS307S,1,V8.5.0")}), c = controllerOn(rig);
@@ -312,7 +312,7 @@ async function startedAgain(rig, opts, image = makeImage()) {
 const linesOf = (bytes) => { const text = new TextDecoder().decode(bytes); assert.ok(!text.includes(SERIAL), text); return text.split("\n"); };
 
 for (const [bootloader, crc] of [["the bootloader of the LVDS boards", RLRestore.ORIGINAL.codeCrcs[1]], ["a bootloader that the loader does not know", 0x0BADB007]]) {
-test(`start original: a scope whose board has no image yet, with ${bootloader}, is told to take a backup, gets report.txt and is switched off; nothing is written`, async () => {
+test(`start original: a scope whose board has no image yet, with ${bootloader}, is told to take a backup, gets report.txt and is switched off; nothing is written`, withoutImage(async () => {
   const rig = await originalUnit(otherBoardOf("HDS2202S", "HDS2202S_LS"), crc), before = await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000});
   const {c, told} = await startedAgain(rig, {idn: new TextEncoder().encode(`OWON,HDS2202S,${SERIAL},V2.5.1`), tag: "HDS2202S_LS"});
   assert.ok(told.includes(NO_IMAGE), told);
@@ -332,7 +332,7 @@ test(`start original: a scope whose board has no image yet, with ${bootloader}, 
   const again = controllerOn(rig);                               // the page loaded again while the loader runs
   ok(await rig.run(again.connect()));
   same(RL.nextStep(again.state), {id: "backup", text: NO_IMAGE});
-});
+}));
 }
 
 test("start original: the downloads of the backup end with report.txt; the serial number is in no line of it", async () => {
