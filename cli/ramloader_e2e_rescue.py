@@ -10,7 +10,7 @@ Usage: ramloader_e2e_rescue.py ELF FLASH FILE OUT [--put-loader]
   FILE: OWON's update file
   OUT: a new directory for the results:
        start.bin, end.bin  the internal flash at the start and at the end
-       ops.json            every erase and program in its order, [kind, address, value]: apply_ops of boot_own_emu.py takes the list
+       ops.json            every erase and program in its order, [kind, address, value]
        status.txt, rescue.txt  what the tool said
   --put-loader: FLASH is a dump from before the update; this script puts the app area there as the original bootloader leaves it
 Judges: both commands end with 0; the app of FILE is in the flash; all else in it is as at the start; ops.json leads from start.bin to end.bin.

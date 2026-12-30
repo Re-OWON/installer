@@ -99,7 +99,7 @@ class EndOfACommand(unittest.TestCase):
         master, bench.slave = pty.openpty()
         try:
             with tempfile.TemporaryDirectory() as work, mock.patch.object(T, "NODE", shutil.which(tool)):
-                bench.bed = types.SimpleNamespace(work=work, tool="reowon.mjs")
+                bench.bed = types.SimpleNamespace(work=work, tool="reowon.mjs", yes_to_the_image=lambda fpga: [])
                 try:
                     bench.command("install", ["install"], wanted)
                     failure = None
