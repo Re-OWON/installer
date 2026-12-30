@@ -22,14 +22,18 @@ const IMAGE_HEADER = {MAGIC: 0xD2444C52, FORMAT: 1, LINK_ADDR: 0x20002000, CRC_A
 const REPLY_PREFIXES = ["RAMLOAD", "ERR"];
 /* What askLink reads: registers of the FPGA in decimal (fpga/scope/regmap_v3.py); the board code is bits 15:8 of BOARD_AT. */
 const LINK = {
-  BOARD_AT: 5, BOARD: 1,             // the board of the HDS2102 and the HDS310S
+  BOARD_AT: 5,
+  /* By board code, for the boards in adc_start.js: the step from one PICK to the next, and how long the starts with every delay and the lane test take
+     (a planning figure, not measured). HDS2102 and HDS310S: a word of the snapshot is 4 samples of each lane. HDS2202: 8, and bit 3 of PICK shows the later
+     half of them (snap_half in fpga/scope/link.py). */
+  BOARDS: {1: {PICK_STEP: 16, SWEEP_S: 40}, 2: {PICK_STEP: 8, SWEEP_S: 55}},
   FACTS: [6, 73, 74, 225, 237, 238, 239],
   STATUS: 225, LOCKED: 1, LOCK_LOST: 2, SLIP: 4,           // the bits of STATUS: locked now; the lock was lost, the crossing slipped since the last CHECK of adc_start.js
   WATCHED: [225, 239], WATCH_S: 20, EVERY_S: 0.5,
-  DELAYS: 8, SWEEP_S: 40, LOCK_POLL_S: 0.02,
+  DELAYS: 8, LOCK_POLL_S: 0.02,
   STARTED: [225, 237, 238, 239],     // read after a start; 237 and 238 are the lane check of the groups A and B:
   LANES_OFF: 0xFF, LANE_0_TOGGLED: 0x100,
-  SNAP: 232, PICK: 226, PICKS: 8, PICK_STEP: 16, LANES: [233, 234, 235, 236],
+  SNAP: 232, PICK: 226, PICK_END: 128, LANES: [233, 234, 235, 236],
   SENDING: 8, SENDING_READS: 5,      // bit 3 of STATUS: a word to the ADC is still going out; how often it is read until it is gone
   WORD: 228, SEND: 229,              // the value of a word to the ADC; the write of its register and its half sends it
   PATTERN: 0x70, PATTERN_START: 0x827D,          // the two bytes of the test pattern, and what the start of the link writes there (words.rs in mcu/fpgamap)
@@ -207,12 +211,12 @@ function registerValue(answer) {
   return value && parseInt(value[1], 16);
 }
 
-// The next 32 samples of each lane, as the 32 answers of the lane rows in order of time; the caller puts PICK back.
-async function snapshot(ask) {
+// The next 32 or 64 samples of each lane, as the answers of the lane rows in order of time, 4 samples in each; the caller puts PICK back.
+async function snapshot(ask, board) {
   const words = [];
   await ask(`REG ${LINK.SNAP} 0`);
-  for (let n = 0; n < LINK.PICKS; n++) {
-    await ask(`REG ${LINK.PICK} ${n * LINK.PICK_STEP}`);
+  for (let pick = 0; pick < LINK.PICK_END; pick += board.PICK_STEP) {
+    await ask(`REG ${LINK.PICK} ${pick}`);
     for (const register of LINK.LANES) words.push(registerValue(await ask(`REG? ${register}`)));
   }
   return words;
@@ -228,11 +232,12 @@ function laneLevels(words) {
   });
 }
 
-// The words of a lane test name the bit that arrives on a lane. `levels`: of this lane, one for each of LANE_WORDS; `bit`: the one it should carry.
-function laneText(bit, levels) {
+// The words of a lane test name the bit that arrives on a lane. `levels`: of this lane, one for each of LANE_WORDS; `bit`: the one it should carry; `samples`: how
+// many a snapshot has of a lane.
+function laneText(bit, levels, samples) {
   if (levels.includes("not read")) return "not read";
   const changing = LINK.LANE_WORDS.filter((_, at) => levels[at] === "changes");
-  if (changing.length) return `changes, its 32 samples are not all equal with ${changing.map((word) => `0x${word.toString(16).toUpperCase().padStart(4, "0")}`).join(", ")}`;
+  if (changing.length) return `changes, its ${samples} samples are not all equal with ${changing.map((word) => `0x${word.toString(16).toUpperCase().padStart(4, "0")}`).join(", ")}`;
   const [one, two, four, low, high] = levels;
   if (new Set(levels).size === 1) return `stuck at ${low}`;
   if (low === high) return `no bit fits, its levels are ${levels.join(" ")}`;
@@ -252,7 +257,7 @@ function groupText(levels, halves) {
 /* Which bit of the ADC arrives on which lane: lane n of a group should carry bit n (docs/developer/50-lvds-board.md, section 1). The words change what the
    ADC sends, so they go out only while the scope part is off and the link is locked; the firmware leaves these registers alone then. `undo` is `ask` for
    the lines that put back what was changed: a stop does not hold them up. */
-async function askLanes(ask, undo, tell) {
+async function askLanes(ask, undo, tell, board) {
   let lost = false;
   const send = async (half, value, say = ask) => {            // -> whether the app took it
     const answers = [await say(`REG ${LINK.WORD} ${value}`), await say(`REG ${LINK.SEND} ${half + LINK.PATTERN}`)];
@@ -265,7 +270,7 @@ async function askLanes(ask, undo, tell) {
     return answers.every((answer) => registerValue(answer) !== null);
   };
   const shoot = async (sent) => {
-    const levels = laneLevels(await snapshot(ask));
+    const levels = laneLevels(await snapshot(ask, board));
     return sent ? levels : levels.map(() => "not read");
   };
   tell("Test of the lanes: words to register 0x70 of the ADC, the test pattern, written while the ADC runs. It is not known whether the ADC takes them then.");
@@ -281,15 +286,16 @@ async function askLanes(ask, undo, tell) {
     await undo(`REG ${LINK.PICK} 0`);
   }
   if (lost) return tell("The link was lost during the test of the lanes: its readings tell nothing about them.");
-  const halves = shots.pop(), levels = halves.map((_, lane) => shots.map((shot) => shot[lane]));
-  levels.forEach((mine, lane) => tell(`lane ${lane % 8} of group ${"AB"[lane >> 3]}: ${laneText(lane % 8, mine)}`));
+  const samples = 4 * LINK.PICK_END / board.PICK_STEP, halves = shots.pop(), levels = halves.map((_, lane) => shots.map((shot) => shot[lane]));
+  levels.forEach((mine, lane) => tell(`lane ${lane % 8} of group ${"AB"[lane >> 3]}: ${laneText(lane % 8, mine, samples)}`));
   for (const at of [0, 1]) tell(`group ${"AB"[at]}: ${groupText(levels.slice(8 * at, 8 * at + 8), halves.slice(8 * at, 8 * at + 8))}`);
 }
 
-/* One start of the ADC and its link with this first delay, line by line as the firmware makes it (adc_start.js). A line without its answer ends the start,
+/* One start of the ADC and its link with this first delay, line by line as the firmware makes it (adc_start.js); `setUp`: with the
+   words to the clock chip in front. A line without its answer ends the start,
    else a dead console holds up each of its lines for ANSWER_S. -> {delay, missing: that line}, or {delay, seen: the link was locked at the end of the
    wait, status, groups: the rows of the lane check}. */
-async function startAdc(ask, clock, delay) {
+async function startAdc(ask, clock, {board, delay, setUp}) {
   const row = async (command) => registerValue(await ask(command));
   const write = async ([register, value, pauseMs]) => {        // -> the line, when the app did not take it
     const command = `REG ${register} ${Array.isArray(value) ? value[delay] : value}`;
@@ -297,7 +303,7 @@ async function startAdc(ask, clock, delay) {
     if (pauseMs) await clock.sleep(pauseMs / 1000);
     return null;
   };
-  for (const step of adcStart.BOARDS[LINK.BOARD].STEPS) {
+  for (const step of [...(setUp ? board.CLOCK : []), ...board.STEPS]) {
     const missing = await write(step);
     if (missing !== null) return {delay, missing};
   }
@@ -310,7 +316,7 @@ async function startAdc(ask, clock, delay) {
     if (seen || clock.now() >= end) break;
     await clock.sleep(LINK.LOCK_POLL_S);
   }
-  const missing = await write(adcStart.BOARDS[LINK.BOARD].CHECK), rows = [];
+  const missing = await write(board.CHECK), rows = [];
   if (missing !== null) return {delay, missing};
   for (const register of LINK.STARTED) {
     const value = await row(`REG? ${register}`);
@@ -336,29 +342,41 @@ function checkText(word) {
 }
 
 function startText(start) {
-  const result = startResult(start), {delay, missing, seen, status, groups} = start;
-  if (result === "unknown") return `Delay ${delay}: not known, the start ended at the line ${missing}, which the scope did not take.`;
-  if (result === "unlocked") return `Delay ${delay}: not good, ${seen ? "locked only for a moment" : "not locked"}.`;          // the rows of the lanes read 0 then
+  const result = startResult(start), {delay, missing, seen, status, groups, again} = start;
+  const name = `Delay ${delay}: ${again ? "not locked at first; after the words to the clock chip were sent again: " : ""}`;
+  if (result === "unknown") return `${name}not known, the start ended at the line ${missing}, which the scope did not take.`;
+  if (result === "unlocked") return `${name}not good, ${seen ? "locked only for a moment" : "not locked"}.`;          // the rows of the lanes read 0 then
   const words = ["locked", ...(status & LINK.LOCK_LOST ? ["the lock was lost in between"] : []), ...(status & LINK.SLIP ? ["the crossing to the core clock slipped"] : []),
     ...groups.map((word, at) => `group ${"AB"[at]}: ${checkText(word)}`)];
-  return `Delay ${delay}: ${result === "good" ? "good" : "not good"}, ${words.join("; ")}.`;
+  return `${name}${result === "good" ? "good" : "not good"}, ${words.join("; ")}.`;
 }
 
 /* The start of the ADC once with each first delay, then once more with the first good one, else with the first that locked, so that the lane test finds the
-   test pattern on. -> what the last start came to (startResult). Only while the scope part is off: the firmware leaves the ADC alone then. A stop has nothing
+   test pattern on. The words to the clock chip go out when the firmware sends them (clock_chip.rs in mcu/fpgamap): in the first start and in the one after a
+   start without a lock; a start that had none and does not lock is made again with them (set_up_again). -> what the last start came to (startResult). Only while the scope part is off: the firmware leaves the ADC alone then. A stop has nothing
    to put back: RUN begins with the levels of LINK_CTL and writes every row of the start again (Step::PowerDown in lvds.rs). */
-async function sweepDelays(ask, clock, tell) {
-  const begin = async (delay, words) => { tell(words); return startAdc(ask, clock, delay); };
+async function sweepDelays(ask, clock, tell, board) {
+  let setUp = board.CLOCK.length > 0;                        // whether the next start sends the words to the clock chip
+  const once = async (delay, words) => {
+    tell(`${words}${setUp ? ", with the words to the clock chip" : ""}:`);
+    const start = await startAdc(ask, clock, {board, delay, setUp});
+    if (start.missing === undefined) setUp = board.CLOCK.length > 0 && !start.seen;
+    return start;
+  };
+  const begin = async (delay, words) => {
+    const had = setUp, start = await once(delay, words);
+    return setUp && !had ? {...await once(delay, `${words}, once more`), again: true} : start;
+  };
   tell("The scope part is off, so the ADC is now started with each of the 8 delays of its clock, in the way of the firmware.");
   const starts = [];
-  for (let delay = 0; delay < LINK.DELAYS; delay++) starts.push(await begin(delay, `Start with delay ${delay}:`));
+  for (let delay = 0; delay < LINK.DELAYS; delay++) starts.push(await begin(delay, `Start with delay ${delay}`));
   starts.forEach((start) => tell(startText(start)));
   const having = (result) => starts.filter((start) => startResult(start) === result).map((start) => start.delay), good = having("good"), locked = having("locked");
   const rest = [["Locked, but not good", locked], ["Not locked", having("unlocked")], ["Not known", having("unknown")]].filter(([, delays]) => delays.length);
   tell([["Good delays", good.length ? good : ["none"]], ...rest].map(([name, delays]) => `${name}: ${delays.join(", ")}.`).join(" "));
   const [chosen] = [...good, ...locked];
   if (chosen === undefined) return startResult(starts.at(-1));
-  const last = await begin(chosen, `One more start, with delay ${chosen}, for the test of the lanes:`);
+  const last = await begin(chosen, `One more start, with delay ${chosen}, for the test of the lanes`);
   tell(startText(last));
   return startResult(last);
 }
@@ -381,7 +399,9 @@ async function askLink({transport, clock, onRead, onSignal, check = () => {}}) {
   const checked = {async send(bytes) { check(); await transport.send(bytes); }, async receive(ms) { check(); return transport.receive(ms); }};
   const ask = asker(new ConsoleLines(checked, clock)), undo = asker(new ConsoleLines(transport, clock));
   await ask("FPGA?");
-  if (registerValue(await ask(`REG? ${LINK.BOARD_AT}`)) >> 8 !== LINK.BOARD) return null;
+  const code = registerValue(await ask(`REG? ${LINK.BOARD_AT}`)) >> 8;
+  if (!Object.hasOwn(LINK.BOARDS, code)) return null;
+  const board = {...LINK.BOARDS[code], ...adcStart.BOARDS[code]};
   onRead(LINK.WATCH_S);
   await ask("NOTE?");
   for (const register of LINK.FACTS) await ask(`REG? ${register}`);
@@ -394,7 +414,7 @@ async function askLink({transport, clock, onRead, onSignal, check = () => {}}) {
       if (register === LINK.STATUS) locked &&= value % 2 === 1;
     }
   }
-  try { await snapshot(ask); } finally { await undo(`REG ${LINK.PICK} 0`); }
+  try { await snapshot(ask, board); } finally { await undo(`REG ${LINK.PICK} 0`); }
   const part = await scopePart(ask, locked);
   if (part === "up") {
     const signal = await onSignal();
@@ -402,9 +422,9 @@ async function askLink({transport, clock, onRead, onSignal, check = () => {}}) {
     for (const query of LINK.SCREENS) await ask(query);
   } else if (part === "off") {
     const tell = (line) => { told.push(line); };
-    onRead(LINK.SWEEP_S);
-    const result = await sweepDelays(ask, clock, tell);
-    if (result === "good" || result === "locked") await askLanes(ask, undo, tell);
+    onRead(board.SWEEP_S);
+    const result = await sweepDelays(ask, clock, tell, board);
+    if (result === "good" || result === "locked") await askLanes(ask, undo, tell, board);
     else tell(`The lanes were not tested: ${result === "unlocked" ? "the link is not locked" : "it is not known whether the link is locked"}.`);
   }
   return [`State of the scope part: ${part ?? "not known"}.`, ...told];

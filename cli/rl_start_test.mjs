@@ -255,7 +255,7 @@ function casesOf(RLStart) {
       assert.deepEqual(good.told.slice(0, 4), ["FPGA? -> %FPGA 49 1 30e1 4 1 beef 30e1 4 match 1111 2222 1 fff", "REG? 5 -> %REG 5 100", "NOTE? -> NOTE - -", "REG? 6 -> %REG 6 0"]);
       assert.deepEqual([good.told[9], good.told.at(-4), good.reads], ["REG? 239 -> %REG ef 1ff", "REG 226 0 -> %REG e2 0", [20, "ACQ"]]);
       assert.ok(good.clock.t >= 19.5 && good.clock.t < 21, String(good.clock.t));
-      for (const board of [0, 0x0200]) {
+      for (const board of [0, 0x0300]) {
         const other = await app({regs: {5: board}});
         assert.deepEqual([other.told, other.fake.sent, other.reads], [null, ["FPGA?", "REG? 5"], []]);
       }
