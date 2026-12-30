@@ -257,9 +257,11 @@ impl<'a, D: Device> Engine<'a, D> {
             _ => return Err(refuse(Reason::NotChecked, 0)),
         }
         let equal = self.equal_image(shape, start, length, chunk.total_crc);
-        self.battery_ok()?;
-        if !self.proof_ok {
-            return Err(refuse(Reason::NotReady, 0));
+        if !self.ends_own_copy(shape, length, chunk.total_crc) {
+            self.battery_ok()?;
+            if !self.proof_ok {
+                return Err(refuse(Reason::NotReady, 0));
+            }
         }
         // the CRC unit is free: no stream is open behind a passed CHECK
         if shape == Shape::OriginalApp && self.own_copy().is_some() {

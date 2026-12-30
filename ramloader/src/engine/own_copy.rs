@@ -8,31 +8,26 @@
 
 use super::commit::BootImage;
 use super::stream::erase_tries;
-use super::{Device, Engine, Refuse, Stream, TRIES, refuse};
+use super::{Device, Engine, Refuse, Shape, Stream, TRIES, refuse};
 use crate::app_start::ORIGINAL_APP_BASE;
 use crate::bootwrite::BOOTLOADER_MAX;
-use crate::crc::{self, Crc, CrcUnit};
+use crate::crc::{Crc, CrcUnit};
 use crate::flash::{BootFlash, FlashFault};
 use crate::formats::{ORIGINAL_APP_BYTES, ORIGINAL_APP_CRC};
 use crate::image_header::{LEN, START_CODE_BYTES};
 use crate::layout::{PAGE, Space};
 use crate::protocol::{Area, OwnCopy, Reason};
 
-/// CRC-32 of the start code in front of the image (`toolchain/package/loader_start.py`,
-/// `START_CODE`).
-pub const START_CODE_CRC: u32 = 0x9F52_2B5C;
 /// The pages that can hold the copy: `BOOT_BUFFER` and the free half of the window buffer hold
 /// their new content. `link.x` refuses a longer image.
 pub const HEAD: u32 = BOOTLOADER_MAX + PAGE;
 const _: () = assert!(BOOTLOADER_MAX.is_multiple_of(PAGE) && HEAD < ORIGINAL_APP_BYTES);
 
-/// The flash at the place of the original app holds the start code and the image of this length
-/// and header CRC-32. The header's own CRC word counts as zero.
+/// The flash holds the image of this length and header CRC-32 where an update file of ours puts it:
+/// `START_CODE_BYTES` behind the start of the original app. The header's own CRC word counts as
+/// zero. The start code itself is not judged: with another one the way out must stay open too.
 fn stands(chip: &mut (impl BootFlash + CrcUnit), length: u32, header_crc: u32) -> bool {
     chip.kick();
-    if crc::of_flash(chip, ORIGINAL_APP_BASE, START_CODE_BYTES) != START_CODE_CRC {
-        return false;
-    }
     let image = ORIGINAL_APP_BASE + START_CODE_BYTES;
     let crc_word = LEN as u32 - 4;
     let mut crc = Crc::start(chip);
@@ -43,25 +38,37 @@ fn stands(chip: &mut (impl BootFlash + CrcUnit), length: u32, header_crc: u32) -
     chip.word(image + crc_word) == header_crc && crc.finish(chip) == header_crc
 }
 
+/// The one content that may take the place of the copy; its start follows from the shape.
+fn is_the_app(length: u32, crc: u32) -> bool {
+    (length, crc) == (ORIGINAL_APP_BYTES, ORIGINAL_APP_CRC)
+}
+
 impl<D: Device> Engine<'_, D> {
     /// Whether the original app may replace the loader's copy now, and what stands there. It takes
     /// the CRC unit. Not on our layout, and not while a bootloader write waits for its end: page 0
-    /// may start the copy itself then.
+    /// may start the copy itself then. Not for a copy longer than `HEAD` either: the pages behind
+    /// `HEAD` are written first, and a power cut there would leave no loader that starts.
     pub(super) fn own_copy(&mut self) -> Option<OwnCopy> {
-        if self.ours() || self.boot_begun() {
-            return None;
-        }
         if self.own_copy_begun {
             return Some(OwnCopy::Begun);
         }
         let (length, header_crc) = (self.image.length, self.image.header_crc());
+        if length > HEAD - START_CODE_BYTES || self.ours() || self.boot_begun() {
+            return None;
+        }
         stands(self.device.boot_parts().0, length, header_crc).then_some(OwnCopy::Whole)
+    }
+
+    /// The write that ends a last step a fault stopped. It needs no battery reading and no proof:
+    /// nothing in the flash starts until it is done, so to refuse it costs the scope.
+    pub(super) fn ends_own_copy(&self, shape: Shape, length: u32, crc: u32) -> bool {
+        self.own_copy_begun && shape == Shape::OriginalApp && is_the_app(length, crc)
     }
 
     /// The gate of the write besides the battery and the proof. It asks no flash chip and no SPI1
     /// bus: it touches neither, and a refusal would leave a scope with nothing but this loader.
     pub(super) fn own_copy_gate(&mut self, length: u32, crc: u32) -> Result<(), Refuse> {
-        if (length, crc) != (ORIGINAL_APP_BYTES, ORIGINAL_APP_CRC) {
+        if !is_the_app(length, crc) {
             return Err(refuse(Reason::ReadOnly, 0));
         }
         self.image_intact()
@@ -114,7 +121,7 @@ impl<D: Device> Engine<'_, D> {
     /// The last step, from RAM alone. From its first erase to its last word a power cut leaves
     /// nothing that starts, in any order of the pages. The page with the vectors goes last, its
     /// reset vector last of all: until then the start code switches the scope off, and no half of
-    /// an app runs. After a fault the host repeats the CHECK and the WRITE.
+    /// an app runs. After a fault the host repeats the CHECK and the WRITE (`ends_own_copy`).
     pub(super) fn replace_own_copy(&mut self) -> Result<(), Refuse> {
         self.own_copy_begun = true;
         (0..HEAD).step_by(PAGE as usize).rev().try_for_each(|page| self.head_page(page))

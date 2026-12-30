@@ -1,11 +1,11 @@
 //! The original app over the loader's own copy. The faults it catches leave a scope that no power-on
-//! starts, or one that keeps the loader for ever. The app and the start code are made up: random
-//! bytes with four at the end that give the CRC-32 the loader asks for.
+//! starts, or one that keeps the loader for ever. The app is made up: random bytes with four at the
+//! end that give the CRC-32 the loader asks for. So is the start code, which no rule asks for.
 
 extern crate std;
 
 use super::double::{Fake, OpKind, zlib};
-use super::own_copy::{HEAD, START_CODE_CRC};
+use super::own_copy::HEAD;
 use super::{Engine, LoaderImage};
 use crate::app_start::ORIGINAL_APP_BASE;
 use crate::formats::{
@@ -52,16 +52,20 @@ fn original_app() -> Vec<u8> {
 
 /// The start code and the image as the update leaves them, and the image as it runs.
 fn own_copy() -> (Vec<u8>, LoaderImage) {
-    let mut image = forged(&[0xD244_4C52], IMAGE_BYTES, 0x1234_5678);
+    own_copy_of(IMAGE_BYTES)
+}
+
+fn own_copy_of(length: usize) -> (Vec<u8>, LoaderImage) {
+    let mut image = forged(&[0xD244_4C52], length, 0x1234_5678);
     image[LEN - 4..LEN].fill(0);
     let crc = zlib(&image);
     image[LEN - 4..LEN].copy_from_slice(&crc.to_le_bytes());
     let start = [0x2000_2000, ORIGINAL_APP_BASE + 9];
-    let mut copy = forged(&start, START_CODE_BYTES as usize, START_CODE_CRC);
+    let mut copy = forged(&start, START_CODE_BYTES as usize, 0x9ABC_DEF0);
     copy.extend(&image);
     let read_only = Box::leak(image.into_boxed_slice());
     // the last bytes are `.data`, which the running loader changes
-    (copy, LoaderImage { length: IMAGE_BYTES as u32, read_only: &read_only[..IMAGE_BYTES - 8] })
+    (copy, LoaderImage { length: length as u32, read_only: &read_only[..length - 8] })
 }
 
 /// A scope with a bootloader the loader does not know and these bytes as its app.
@@ -172,7 +176,7 @@ fn only_the_whole_copy_opens_the_app_area_and_only_without_our_layout() {
         other
     };
     let start_code = START_CODE_BYTES as usize;
-    let mut others = std::vec![changed(20), changed(start_code + 4), changed(copy.len() - 1)];
+    let mut others = std::vec![changed(start_code + 4), changed(copy.len() - 1)];
     // an original app of another version beside the loader that runs from RAM
     others.push(forged(&[0x2000_8000, ORIGINAL_APP_BASE + 0x145], 0x9000, 7));
     for other in others {
@@ -185,6 +189,22 @@ fn only_the_whole_copy_opens_the_app_area_and_only_without_our_layout() {
     let mut ours = Fake::new();
     ours.set_up_bytes(Space::Internal, ORIGINAL_APP_BASE, &copy).unwrap();
     assert_eq!(state(&mut start(ours, image)), None);
+}
+
+/// The pages behind `HEAD` go first: a longer copy would lose its end there, and a power cut would
+/// leave a scope that nothing starts.
+#[test]
+fn a_copy_that_does_not_fit_the_last_step_is_not_replaced() {
+    let app = original_app();
+    let longest = (HEAD - START_CODE_BYTES) as usize;
+    let (copy, image) = own_copy_of(longest);
+    assert_eq!(state(&mut start(scope(&copy), image)), Some(OwnCopy::Whole));
+    let (copy, image) = own_copy_of(longest + 4);
+    let mut unit = start(scope(&copy), image);
+    assert_eq!(state(&mut unit), None);
+    prove(&mut unit);
+    assert_eq!(check_and_write(&mut unit, &app), Err((Reason::ReadOnly, 0)));
+    assert!(unit.device_mut().ops.is_empty());
 }
 
 #[test]
@@ -264,6 +284,59 @@ fn a_fault_in_the_last_step_is_repeated_from_the_running_loader() {
         assert!(app_area(&mut unit) == app && state(&mut unit).is_none());
         assert!(unit.may_switch_off_idle());
     }
+}
+
+/// The scope with a stopped last step: nothing in it starts any more.
+fn stopped_in_the_last_step(app: &[u8]) -> Unit {
+    let (copy, image) = own_copy();
+    let mut unit = start(scope(&copy), image);
+    state(&mut unit);
+    prove(&mut unit);
+    unit.device_mut().corrupt_addr = Some(ORIGINAL_APP_BASE + 4 * PAGE + 8);
+    let page = ORIGINAL_APP_BASE + 4 * PAGE;
+    assert_eq!(check_and_write(&mut unit, app), Err((Reason::FlashFault, page)));
+    unit.device_mut().corrupt_addr = None;
+    unit
+}
+
+/// A refusal here costs the scope: the battery sagged in the writes, and the host lost its session
+/// and with it the proof.
+#[test]
+fn the_repeat_of_the_last_step_needs_no_battery_and_no_proof() {
+    let app = original_app();
+    for reading in [Some(3000), None] {
+        let mut unit = stopped_in_the_last_step(&app);
+        unit.device_mut().battery_mv = reading;
+        assert_eq!(state(&mut unit), Some(OwnCopy::Begun));
+        check_and_write(&mut unit, &app).unwrap();
+        assert!(app_area(&mut unit) == app && state(&mut unit).is_none());
+    }
+}
+
+/// Another content would leave a scope that starts nothing, or a program nobody has judged.
+#[test]
+fn every_other_write_keeps_its_gates_after_a_stopped_last_step() {
+    let app = original_app();
+    let mut unit = stopped_in_the_last_step(&app);
+    let mut other = app.clone();
+    other[0x100] ^= 1;
+    let others = [&other[..], &app[..app.len() - 4]];
+    state(&mut unit);
+    let ops = unit.device_mut().ops.len();
+    unit.device_mut().battery_mv = Some(3000);
+    for app in others {
+        assert_eq!(check_and_write(&mut unit, app), Err((Reason::BatteryLow, 3000)));
+    }
+    unit.device_mut().battery_mv = Some(4000);
+    for app in others {
+        assert_eq!(check_and_write(&mut unit, app), Err((Reason::NotReady, 0)));
+    }
+    prove(&mut unit);
+    for app in others {
+        assert_eq!(check_and_write(&mut unit, app), Err((Reason::ReadOnly, 0)));
+    }
+    assert_eq!(unit.device_mut().ops.len(), ops);
+    assert_eq!(state(&mut unit), Some(OwnCopy::Begun));
 }
 
 /// What a power-on does after a cut.

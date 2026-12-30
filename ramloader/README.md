@@ -159,7 +159,7 @@ frame cannot start the write of the bootloader. Its reply is sent, then the load
 **PROOF** carries the CRC-32 the host read over the whole internal flash (512 KB). The loader computes the
 same CRC itself and accepts the proof only when the two are equal (else `CrcMismatch`, detail = the one the
 loader computed); it is the host's proof that it read a backup. No WRITE of any area erases a byte before a
-proof was accepted in this session (`NotReady` otherwise). A session starts at HELLO, which forgets the
+proof was accepted in this session (`NotReady` otherwise), with one exception: the repeat in "Over the loader's own copy". A session starts at HELLO, which forgets the
 proof, a passed CHECK and an open stream; the `unfinished` set stays. A write of the internal flash changes
 its CRC-32, so a session after an APP write needs a new backup. READ, CRC and CHECK do not need it, so a backup
 is always possible first.
@@ -315,20 +315,26 @@ original flag, in this order; each is cut from the backup of that same unit, and
 and this loader to 0x0800C800, in place of the original app. On a bootloader the loader does not know every area is read only, so
 such a scope would keep the loader for ever. One write is open there, and `own_copy` in HELLO says so:
 
-- The rule holds while the flash at 0x0800C800 has the start code (128 B, by its CRC-32) and the very image that runs (length and
-  header CRC-32), the layout is not ours and no bootloader write is begun. Beside an original app it never holds. The rows of
-  HELLO stay as they are: APP is `read only` there, and only this stream passes.
+- The rule holds while the flash at 0x0800C880, 128 bytes behind the start of the original app, has the very image that runs (length
+  and header CRC-32), the image and its start code fit the 24 KB of the last step, the layout is not ours and no bootloader write is
+  begun. The start code itself is not judged, so an update file may bring another one of 128 bytes. Beside an
+  original app the rule never holds. The rows of HELLO stay as they are: APP is `read only` there, and only this stream passes.
 - The stream is stream 2 of the way back: CHECK, then WRITE, with the original flag, area APP, start, length and CRC-32 of
-  `own_copy_app`. Any other content is `ReadOnly`. The backup proof and the battery floor hold as for every WRITE; no flash chip and no
-  SPI1 bus is asked, because none is touched.
+  `own_copy_app`. Any other content is `ReadOnly`. The backup proof and the battery floor hold as for every WRITE, except for the
+  repeat of the last step (below); no flash chip and no SPI1 bus is asked, because none is touched.
 - The first 24 KB wait in RAM (the bootloader buffer and half of the window). Each page behind them is written and read back. Then
   the CRC-32 over RAM and flash must be that of the app, and only then the last step replaces the 12 pages of the copy, from RAM, without
   the host: from the last page to the first, in the first one the reset vector last. Pages behind the app are not touched.
 - A power cut before the last step starts the loader again, and the rule still holds. From the first erase of the last step to its last word
-  (12 erases, at most 6144 words) nothing starts, whatever the order: the copy is broken and the app is not whole. The page of the
-  vectors goes last, so the start code switches the scope off and no half of an app runs.
+  nothing starts, whatever the order: the copy is broken and the app is not whole. The page of the vectors goes last, so the start
+  code switches the scope off and no half of an app runs.
+- The last step is 12 pages with up to 5 tries each; one try is one erase of at most 800 ms and at most 512 words. A page that takes
+  its content needs one try. The loader answers nothing on USB until the step ends, so the host waits that long for the reply to the
+  last piece.
 - After a fault in the last step own_copy is 2 as long as the loader runs, it does not switch the scope off when idle, and the same CHECK and
-  WRITE go again (after a HELLO: PROOF first). Pages that are right already are not written again.
+  WRITE go again. This one stream (area, start, length, CRC-32) then passes without the battery floor and without PROOF, also after a
+  HELLO: nothing in the flash starts until it is done, so a refusal would cost the scope. Every other WRITE keeps both. Pages that are
+  right already are not written again.
 
 What a power cut leaves in the way back:
 
@@ -441,7 +447,7 @@ drivers were replaced in parts built side by side: "alone" is a part on the stat
 | way back, power-off when idle | 21736 | 2840 |
 | FPGA slot B with its jump record, a reason for a busy bus | 22472 | 2104 |
 | install or way back again after a power cut that left our marker and no reset vector, image of `ramloader.pin` | 23104 | 1472 |
-| the original app over the loader's own copy (present) | 24384 | 192 |
+| the original app over the loader's own copy (present) | 24404 | 172 |
 
 The start code of an update file (128 B) and the image must fit the 24 KB the loader replaces as one: a link assert
 refuses an image above 24,448 bytes.

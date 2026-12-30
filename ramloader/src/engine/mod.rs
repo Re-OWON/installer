@@ -30,7 +30,7 @@ mod tests_stream;
 
 pub use device::{BootParts, Device, Environment, FlashFault, Memories};
 pub use image::LoaderImage;
-pub use own_copy::{HEAD, START_CODE_CRC};
+pub use own_copy::HEAD;
 
 use self::commit::BootImage;
 
