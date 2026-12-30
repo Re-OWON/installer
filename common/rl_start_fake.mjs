@@ -35,12 +35,19 @@ const LINK_REFUSALS = {"REG?": "ERR register 0..255", REG: "ERR REG <0..255> <0.
 
 /* The ADC of the board with the link, behind the rows of docs/developer/50-lvds-board.md (branch lvds-mcu), section 5: a word to register 0x70 is the two
    bytes of the test pattern, each sent for 5 samples; bit 9 of row 229 is the half of CH1, bit 8 that of CH2. Group A is sent by the half of CH2 (a GUESS
-   of that page). `lanes` {number: fault}: {bit} another bit arrives, {inverted}, {stuck: level}, {changes: true}: 0 and 1 in turn. */
+   of that page). `lanes` {number: fault}: {bit} another bit arrives, {inverted}, {stuck: level}, {changes: true}: 0 and 1 in turn.
+   `starts`: what a start with each of the 8 delays comes to (STARTS), null: the rows of the link stay as `regs` has them. The delay is in bits 6:4 of the word to
+   register 0x29 (mcu/fpgamap/src/adc_side/lvds/words.rs); the lock comes LOCK_S after the last word. */
+const LOCK_S = 0.3;
+const STARTS = {good: [1, 0x100, 0x100], locked: [1, 0x112, 0], slipped: [5, 0x100, 0x100], unlocked: [0, 0, 0]};      // rows 225, 237 and 238 after the start
 class FakeAdc {
-  constructor(lanes) { this.lanes = lanes; this.bytes = {CH1: 0x827D, CH2: 0x827D}; this.taken = null; }
+  constructor(lanes, starts, clock) { Object.assign(this, {lanes, starts, clock, delay: 0, wordAt: 0}); this.bytes = {CH1: 0x827D, CH2: 0x827D}; this.taken = null; }
 
   write(regs, n, value) {
     if (n === 229 && (value & 0xFF) === 0x70) for (const [half, bit] of [["CH1", 0x200], ["CH2", 0x100]]) if (value & bit) this.bytes[half] = regs[228];
+    if (n === 224) this.wordAt = Infinity;
+    if (n === 229 && this.clock.t < this.wordAt + LOCK_S) this.wordAt = this.clock.t;        // a word to a locked ADC leaves the lock alone
+    if (n === 229 && (value & 0xFF) === 0x29) this.delay = regs[228] >> 4 & 7;
     if (n === 232) this.taken = Array.from({length: 16}, (_, lane) => Array.from({length: 32}, (_sample, at) => this.level(lane, at)));
   }
 
@@ -48,6 +55,9 @@ class FakeAdc {
     const {bit = lane % 8, inverted = false, stuck = null, changes = false} = this.lanes[lane] ?? {}, word = this.bytes[lane < 8 ? "CH2" : "CH1"];
     return stuck ?? (changes ? at % 2 : (word >> bit + (Math.floor(at / 5) % 2 ? 0 : 8) & 1) ^ inverted);
   }
+
+  // One of the rows 225, 237 and 238.
+  link(n) { return this.clock.t < this.wordAt + LOCK_S ? 0 : STARTS[this.starts[this.delay]][[225, 237, 238].indexOf(n)]; }
 
   // One of the rows 233 to 236 with the word that row 226 picks.
   row(regs, n) {
@@ -64,13 +74,14 @@ class FakeAdc {
    `lost` true: the port goes before that answer is read. `whole`: receive waits its whole ms, as in a browser.
    The app also has the lines of askLink: `regs` {number: value} the FPGA registers (REG writes them too; one that is not named reads 0), `mute` the
    lines that get no answer, `cut` a line whose first send throws LinkLost while the port stays, `part` the state of the scope part (PARTS), `lanes` the
-   faults of the lanes from the ADC (FakeAdc). */
+   faults of the lanes from the ADC and `starts` what its starts come to (FakeAdc). `sentAt`: the time of each line of `sent`. */
 export class FakeConsole {
-  constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false, regs = {}, mute = [], cut = null, part = "up", lanes = {}} = {}) {
+  constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false, regs = {}, mute = [], cut = null, part = "up", lanes = {},
+    starts = null} = {}) {
     Object.assign(this, {starter, clock, fault, go, lost, begin, whole, regs: {...regs}, mute, cut, part});
     this.app = starter.name === "app"; this.held = this.app ? "" : "ERR syntax\r\n";
-    this.adc = new FakeAdc(lanes);
-    this.sent = []; this.out = ""; this.taking = this.gone = this.leaving = this.released = false;
+    this.adc = new FakeAdc(lanes, starts, clock);
+    this.sent = []; this.sentAt = []; this.out = ""; this.taking = this.gone = this.leaving = this.released = false;
     this.length = this.last = this.line = 0; this.staged = [];
   }
 
@@ -78,7 +89,7 @@ export class FakeConsole {
     if (this.gone) throw new LinkLost("The serial port refused the data (EIO): check the cable.");
     const command = String.fromCharCode(...bytes);
     assert.match(command, /^[^\n]+\n$/);
-    this.sent.push(command.trimEnd());
+    this.sent.push(command.trimEnd()); this.sentAt.push(this.clock.t);
     if (command.trimEnd() === this.cut) { this.cut = null; throw new LinkLost("The serial port refused the data (EIO): check the cable."); }
     const answer = this.mute.includes(command.trimEnd()) ? null : this.answer(...command.trimEnd().split(" "));
     if (this.gone) throw new LinkLost("The serial port refused the data (EIO): check the cable.");
@@ -117,6 +128,7 @@ export class FakeConsole {
 
   linkRow(word, n, value) {
     if (word === "REG?" && n >= 233 && n <= 236) this.regs[n] = this.adc.row(this.regs, n);
+    if (word === "REG?" && this.adc.starts && [225, 237, 238].includes(n)) this.regs[n] = this.adc.link(n);
     if (word === "REG") this.adc.write(this.regs, n, value);
     return LINK_ROWS[word](this.regs, n, value);
   }

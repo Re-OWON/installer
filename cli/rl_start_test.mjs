@@ -301,6 +301,52 @@ function casesOf(RLStart) {
       assert.ok(!told.some((line) => line.startsWith("lane ")) && fake.adc.bytes.CH1 === 0x827D);
     },
 
+    // The fault: the report says "no lock" of an ADC that runs with another delay, or the lane test runs without the test pattern. A tester sends one report.
+    async "the ADC is started with each delay, and the lane test follows a start with the best one"() {
+      const sweep = async (starts, faults = {}, check) => {
+        const clock = new Clock(), fake = new FakeConsole(STARTERS.app, clock, {regs: {5: 0x0100}, part: "off", starts, ...faults}), all = [];
+        const told = await RLStart.askLink({transport: fake, clock, onRead() {}, onSignal: assert.fail, check: () => check?.(fake)}).catch((err) => err);
+        for (let at = fake.sent.indexOf("REG 224 14"); at >= 0; at = fake.sent.indexOf("REG 224 14", at + 2)) all.push(at);
+        const words = Array.isArray(told) ? told.filter((line) => /^(Delay|Good|One more|The lanes) /.test(line)) : null;
+        // The delay of each start: the word to register 0x29 of the first half.
+        return {fake, told, words, starts: all.map((at) => /^REG 228 (\d+)$/.exec(fake.sent[fake.sent.indexOf("REG 229 297", at) - 1])?.[1] >> 4 & 7), at: all};
+      };
+      const row = (n, start) => Array.from({length: 8}, (_, delay) => (delay === n ? start : "unlocked")), every = [0, 1, 2, 3, 4, 5, 6, 7];
+      const no = (...delays) => delays.map((delay) => `Delay ${delay}: not good, not locked.`);
+
+      const five = "Delay 5: good, locked; group A: all lanes in step, lane 0 changes; group B: all lanes in step, lane 0 changes.";
+      const good = await sweep(row(5, "good").with(3, "locked"));
+      const three = "Delay 3: not good, locked; group A: lanes 1, 4 not in step with lane 0, lane 0 changes; group B: all lanes steady.";
+      assert.deepEqual(good.words, [...no(0, 1, 2), three, ...no(4), five, ...no(6, 7), "Good delays: 5. Locked, but not good: 3. Not locked: 0, 1, 2, 4, 6, 7.",
+        "One more start, with delay 5, for the test of the lanes:", five]);
+      assert.deepEqual(good.starts, [...every, 5]);
+      assert.ok(good.told.includes("lane 7 of group B: bit 7"));
+      // Each line of a start goes out as the firmware writes it, and no earlier after the one before.
+      const steps = [...RLAdcStart.STEPS, null, RLAdcStart.CHECK], first = good.at[5], sent = good.fake.sent.slice(first, good.at[6]), times = good.fake.sentAt.slice(first, good.at[6]);
+      assert.deepEqual(sent.filter((line) => line.startsWith("REG ")), steps.filter(Boolean).map(([register, value]) => `REG ${register} ${[value].flat().at(value.length ? 5 : 0)}`));
+      assert.deepEqual(sent.slice(-5), ["REG 227 0", "REG? 225", "REG? 237", "REG? 238", "REG? 239"]);
+      RLAdcStart.STEPS.forEach(([, , pause], at) => assert.ok(times[at + 1] - times[at] >= pause / 1000 - 1e-9, `the pause after line ${at} of a start`));
+      assert.ok(times.at(-4) - times.at(-5) >= RLAdcStart.CHECK[2] / 1000 - 1e-9);
+
+      const locked = await sweep(row(6, "slipped").with(4, "locked"));
+      assert.deepEqual([locked.starts, locked.words[8]], [[...every, 4], "Good delays: none. Locked, but not good: 4, 6. Not locked: 0, 1, 2, 3, 5, 7."]);
+      assert.ok(locked.words[6].startsWith("Delay 6: not good, locked; the crossing to the core clock slipped; group A: all lanes in step"), locked.words[6]);
+      assert.ok(locked.told.some((line) => line.startsWith("Test of the lanes: ")));
+
+      const never = await sweep(row(0, "unlocked"));
+      assert.deepEqual([never.starts, never.words], [every, [...no(...every), "Good delays: none. Not locked: 0, 1, 2, 3, 4, 5, 6, 7.", "The lanes were not tested: the link is not locked."]]);
+      assert.ok(!never.fake.sent.includes("REG 228 43690"));
+
+      // A line without an answer ends its start, not the sweep.
+      const cut = await sweep(row(5, "good"), {cut: "REG 228 61729"});
+      assert.deepEqual([cut.starts.length, cut.starts.at(-1), cut.words[2]], [9, 5, "Delay 2: not known, the start ended at the line REG 228 61729, which the scope did not take."]);
+      assert.ok(cut.words[8].endsWith(" Not known: 2."), cut.words[8]);
+
+      // A stop in the sweep: no line after it. The start of RUN writes every row again, so nothing is put back.
+      const stop = new Error("stopped"), stopped = await sweep(row(0, "good"), {}, (fake) => { if (fake.sent.includes("REG 228 61729")) throw stop; });
+      assert.deepEqual([stopped.told, stopped.fake.sent.at(-1), stopped.fake.regs[226]], [stop, "REG 228 61729", 0]);
+    },
+
     async "a port that is gone before the refusal is read ends in the bounded wait for the loader"() {
       const {error, clock} = await run(makeImage(), STARTERS.app, {go: "ERR RAMLOADGO busy", lost: true, appears: Infinity});
       assert.ok(error.includes("did not appear within 20 s (none found): switch the scope off and on again"), error);
