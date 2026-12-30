@@ -28,7 +28,6 @@ const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
   restart      end the loader and start the app of the scope again; not with an unfinished bootloader or app
   install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze] [--untested-display]
                [--unknown-original-image] [--dry]
-               not for a scope whose board has no Re:OWON image yet: start and backup work there;
                the first install and every update: the bootloader, the app, the restore image for FPGA slot B and the image
                of FPGA slot A out of the release file; a bootloader that the scope has already is not written again; at
                the end of an update the scope restarts and loads the new FPGA image itself: switch it off and on if the

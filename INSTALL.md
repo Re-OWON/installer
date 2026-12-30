@@ -42,22 +42,24 @@ If the installer says that your kind of display has not been tested, nothing has
 The same holds if it does not know the original FPGA image of your scope: the scope may then have another board, and a wrong FPGA image could
 damage it. You can send us `report.txt` out of the backup as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues) first.
 
-If it says that Re:OWON is not made for the board of your scope, or that the scope names no model tag, nothing has been written and the
+If it says that there is no Re:OWON image for the board of your scope, or that the scope names no model tag, nothing has been written and the
 install stops there: a wrong FPGA image could damage the scope. It also refuses the release file for another board.
 Take the installer and the release file from the same release: it refuses another one.
 
 A release file that you copy to the scope's drive is not installed.
 
-## No Re:OWON image for your board yet
+## Your scope is not in the table above
 
-This is for a scope that is not in the table above. Do steps 1 to 3, then switch the scope off and on: it starts the original firmware.
-Nothing is written to the scope. With the tool, steps 2 and 3 are one command:
-`node cli/reowon.mjs start FILE --backup DIR`. Any of the release files will do: the loader is the same in all of them.
+The installer does not start the loader on it: nothing is written, and there is no backup. We still want to hear of your scope: open an
+[issue on GitHub](https://github.com/Re-OWON/firmware/issues) with the model, the version (System key, System, About) and a photo of the
+circuit board.
 
-The backup comes with `report.txt`: model, version, flash chips, checksums, and why nothing is installed. If the installer does not know the
-bootloader of your scope, `bootloader.bin` comes too: a copy of that bootloader, the first 50 KB of the processor flash. Neither file holds the
-serial number. You can send both to us as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues). Keep the other files for yourself:
-they hold the original firmware and the serial number.
+## What you can send us
+
+The backup of a scope with the original firmware comes with `report.txt`: model, version, flash chips, checksums, and why nothing is installed, if so.
+If the installer does not know the bootloader of your scope, it installs nothing, and `bootloader.bin` comes too: a copy of that bootloader, the
+first 50 KB of the processor flash. Neither file holds the serial number. You can send both to us as an
+[issue on GitHub](https://github.com/Re-OWON/firmware/issues). Keep the other files for yourself: they hold the original firmware and the serial number.
 
 ## What the installer checks
 
