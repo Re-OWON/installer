@@ -597,6 +597,9 @@ const ORIGINAL_IMAGES = {
   "hds2102_ls": ["6B9C037A"],
   "hds2202_ls": ["1A8279E0"]
 };
+/* Board name -> the name of its update file in a release, with the models it is for: release_pack.py writes these files, the page loads the one of its
+   scope. One JSON object, too, with the boards of BOARDS and no other (board_tags.py refuses another list). */
+const RELEASE_FILES = {"parallel": "REOWON-HDS307S-HDS272-HDS242.UPP", "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP"};
 // The only board that an image without a board name (a file of the user's own) is taken for.
 const UNNAMED_BOARD = "parallel";
 // Three texts in internal.bin, in the data that an install only reads: ASCII, ended by a zero. The version is that of the original firmware.
@@ -783,7 +786,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, fpgaUnread, sameChips, wholeBackup, verifyBackup,
-  BOARDS, ORIGINAL_IMAGES, boardOf, hasImage, noImageText, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, ORIGINAL_IMAGES, RELEASE_FILES, boardOf, hasImage, noImageText, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);
