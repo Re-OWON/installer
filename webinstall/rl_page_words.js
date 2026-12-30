@@ -79,6 +79,30 @@ const RESTORE_NEXT = {
   choose: "Choose another folder in step 4: a whole backup that was taken before the first install.",
 };
 
+// The scope runs the loader in the place of its original app (rl_page_rescue.js). `LEFT`: that of rl_rescue.js.
+const RESCUE = {
+  backup: "The scope runs the Re:OWON loader in the place of its original app; OWON's update file puts that app back. First take a backup, or use the folder of an earlier one.",
+  newBackup: "Take a new backup into another folder, then write the original app again.",
+  choose: "Choose OWON's update file for the model of this scope.",
+  chooseToRepeat: "Choose OWON's update file for the model of this scope: the write of the original app must be repeated.",
+  press: "Press Write the original app. Leave the scope on and the cable in until the page says that it is done.",
+  pressAgain: "Press Write the original app: the write is repeated.",
+  connectAgain: "Leave the scope on, wait 3 minutes, check the cable, then press Connect and choose the scope again.",
+  lastStep: "Writing the last part of the original app. This takes up to 3 minutes, and nothing moves here until it ends: it has not stopped.",
+  howOn: (LEFT) => ({[LEFT.LOADER]: "Take a new backup into another folder and write again.", [LEFT.NOTHING_STARTS]: "Write it again now.",
+    [LEFT.NOT_KNOWN]: "Wait 3 minutes, then connect again."}),
+  now: (LEFT) => ({[LEFT.LOADER]: "It runs the loader; the original app is not back.", [LEFT.NOTHING_STARTS]: "It would not start again: leave it on.",
+    [LEFT.NOT_KNOWN]: "Not known: leave it on."}),
+  nothingWritten: "It runs the loader; nothing was written.",
+  send: "Please send us report.txt and bootloader.bin from the backup folder as an issue on GitHub (see INSTALL.md).",
+  sendIfSaved: "If you saved a backup before, please send us report.txt and bootloader.bin from its folder as an issue on GitHub (see INSTALL.md).",
+  noReport: "No report was saved with this write.",
+  onlyThis: "Not possible on this scope before its original app is back.",
+  backupNotNeeded: "Not now: the write of the original app must be repeated first.",
+  notNeeded: "This scope does not need it.",
+  noFile: "Choose OWON's update file first.",
+};
+
 // The end of an install.
 const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
 const END_TEXT = {[ENDS.RESTARTED]: "The scope restarted and runs the Re:OWON firmware. You can unplug it.", [ENDS.RESTARTED_NEW_IMAGE]: NEW_IMAGE_TEXT,
@@ -95,7 +119,7 @@ return {
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, confirmFirst, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
-  RESTORE_NEXT, NO_OWON_FILE, installedText, END_TEXT, BOOT_THERE, NOT_RESTARTED,
+  RESTORE_NEXT, NO_OWON_FILE, installedText, END_TEXT, BOOT_THERE, NOT_RESTARTED, RESCUE,
 };
 })(typeof module === "object" ? require("../common/rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLPageWords;

@@ -98,6 +98,7 @@ footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 <script src="common/rl_wire.js"></script>
 <script src="common/rl_session.js"></script>
 <script src="common/rl_restore.js"></script>
+<script src="common/rl_rescue.js"></script>
 <script src="common/rl_report.js"></script>
 <script src="common/adc_start.js"></script>
 <script src="common/rl_start.js"></script>
@@ -108,6 +109,7 @@ footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 <script src="rl_page_port.js"></script>
 <script src="rl_page_unit.js"></script>
 <script src="rl_page_words.js"></script>
+<script src="rl_page_rescue.js"></script>
 <script src="rl_page_release.js"></script>
 <script src="rl_page_state.js"></script>
 <script>
@@ -135,7 +137,8 @@ const RLPage = (() => {
 
   // The card that holds the next step (a mark on a card, nothing is hidden).
   const CARD_OF = {connect: "connect", chooseRelease: "connect", startLoader: "connect", update: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "connect", switch: "install", fixFiles: "install",
-    chooseBoot: "connect", confirmBoot: "install", confirmQuestion: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore", chooseOriginal: "restore", chooseOwonFile: "restore"};
+    chooseBoot: "connect", confirmBoot: "install", confirmQuestion: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore", chooseOriginal: "restore", chooseOwonFile: "restore",
+    rescueFile: "rescue", rescueWrite: "rescue"};
   const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
     stale: "Out of date: the scope was written after this backup."};
   const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost", app: "Firmware runs", rescue: "Rescue mode", original: "Original firmware", started: "Loader started"};
@@ -315,9 +318,18 @@ const RLPage = (() => {
       el("div", {class: "row"}, button("Write the original firmware", "restore", () => controller.restoreOriginal(), "danger"))));
   }
 
+  // The original app over the loader that stands in its place (rl_page_rescue.js): this card takes the place of Install and of the way back.
+  function buildRescue() {
+    const {url} = RL.UPDATE_GUIDE, input = fileInput("OWON's update file", (chosen) => controller.chooseRescueFile(chosen), "file-rescue");
+    return card("rescue", 3, "Put the original app back", el("div", {},
+      el("p", {}, "The original app is in ", el("a", {href: url, target: "_blank", rel: "noopener"}, "OWON's update file for the model of this scope"), `. The version of the file: ${RLStock.updateVersionsText()}`),
+      el("div", {class: "row"}, el("label", {for: "file-rescue"}, "OWON's update file:"), gated("chooseRescueFile", input, why()), el("span", {class: "name", "data-id": "rescueName"})),
+      el("div", {class: "row"}, button("Write the original app", "rescue", () => controller.rescue(), "danger"))));
+  }
+
   function build(host) {
     ui.rows = {};
-    host.replaceChildren(buildTop(), buildConnect(), buildBackup(), buildInstall(), buildRestore(), el("footer", {},
+    host.replaceChildren(buildTop(), buildConnect(), buildBackup(), buildInstall(), buildRestore(), buildRescue(), el("footer", {},
       el("p", {}, "Opened from the web, this page loads the release file from there.")));
     // the reasons sit beside their controls: move them after the control
     for (const {control, reason} of ui.gated) control.after(reason);
@@ -334,6 +346,8 @@ const RLPage = (() => {
 
   function progressLine(s) {
     const p = s.progress, label = (area) => RL.AREA_LABEL[area] || area;
+    const rescue = p && s.busy === "rescue" && RL.rescueProgress(p);
+    if (rescue) return rescue;
     if (!p) return {line: `The page is ${RL.BUSY_TEXT[s.busy] || "working"}…`, value: null};
     const part = p.total ? ` ${bytes(p.done)} of ${bytes(p.total)} (${Math.floor(100 * p.done / p.total)} %)` : "";
     const lines = {
@@ -436,6 +450,15 @@ const RLPage = (() => {
     ui.restoreConfirm.checked = s.restore.confirmed; ui.restoreConfirm.disabled = !RL.allowedActions(s).setRestoreConfirmed;
   }
 
+  function drawRescue(s) {
+    const {rescue} = s, open = !!rescue && !rescue.done;
+    show(ui.cards.rescue, open); show(ui.cards.install, !rescue); show(ui.cards.restore, !rescue);
+    show(ui.cards.backup, !rescue || !rescue.mustRepeat);
+    show(ui.rows.release.input.closest("ul"), !rescue);
+    set(ui.cards.rescue.querySelector(".step-no"), rescue && rescue.mustRepeat ? "2" : "3");
+    set(text("rescueName", ui.cards.rescue), open && rescue.file ? rescue.file : "");
+  }
+
   // The one filled control is the one that the next step names.
   function drawNext(s) {
     const next = RL.nextControl(s), boxes = {chooseRelease: ui.rows.release.input, confirm: ui.confirm, questionConfirm: ui.questionConfirm, restoreConfirm: ui.restoreConfirm, switch: ui.unfreeze};
@@ -453,7 +476,7 @@ const RLPage = (() => {
       const sentence = allowed[action] || s.busy ? null : RL.blockedBy(s, action);
       set(reason, sentence || "");
     }
-    drawNext(s); drawTop(s); drawConnect(s); drawFiles(s); drawDisplay(s); drawRestore(s);
+    drawNext(s); drawTop(s); drawConnect(s); drawFiles(s); drawDisplay(s); drawRestore(s); drawRescue(s);
     set(text("backup", ui.cards.backup), BACKUP_TEXT[s.backup]);
     show(text("folder", ui.cards.backup), s.folderSupported);
     if (!s.folderSupported || s.backup === "saved") text("nofolder", ui.cards.backup).open = true;
