@@ -184,8 +184,7 @@ const GUIDE = " The file: V8.8.2 update for the HDS307S (https://en.owon.com.cn/
 const OLDER = (version) => `The scope runs the original firmware ${version}. ${ONLY}: update the scope to it first.`;
 const NO_WAY = (version) => `The scope runs the original firmware ${version}. ${ONLY}, and the scope's own update does not lead there: ` +
   "Re:OWON cannot be installed on this scope yet.";
-const UNKNOWN = (reply) => `The scope answered *IDN? with ${JSON.stringify(reply)}, which is not an original firmware this installer can launch ` +
-  "; nothing was sent.";
+const UNKNOWN = (reply) => `The scope answered *IDN? with ${JSON.stringify(reply)}, which is not an original firmware this installer can launch; nothing was sent.`;
 
 test("start original: every *IDN? answer is one case with its sentence, and the launch module comes only for the version of its model", async () => {
   for (const [reply, kind, text] of [
