@@ -10,7 +10,7 @@ import {join} from "node:path";
 import RL from "./rl_page_state.js";
 import RLStart from "../common/rl_start.js";
 import {makeImage} from "../common/rl_start_fake.mjs";
-import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin} from "./ramloader_page_rig.mjs";
+import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin, loaderPackageOf} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome, ...only] = process.argv.slice(2);
 const source = readFileSync(htmlPath, "utf8"), PIN = /^const LOADER_PIN = '(.*)';$/m.exec(source)[1];
@@ -54,9 +54,9 @@ async function stockPage(idn) {
   return p;
 }
 
-// A scope with the original firmware, its backup proven, the release file chosen and the risk confirmed.
-async function firstInstallPage(onState, folder = new MemDir()) {
-  const p = await page(onState, await originalUnit());
+// A scope with the original firmware (`change` as in originalUnit), its backup proven, the release file chosen and the risk confirmed.
+async function firstInstallPage(onState, folder = new MemDir(), change = undefined) {
+  const p = await page(onState, await originalUnit(change));
   await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(folder));
   await p.ok(p.c.chooseRelease(releaseFile()));
   p.c.setBootConfirmed(true);
@@ -73,10 +73,10 @@ async function cutBehindTheBootloader() {
 }
 
 // The way back of a scope the page installed: the loader started again from the app, a new backup proven, the original one chosen and the risk
-// confirmed.
-async function wayBackPage(onState) {
+// confirmed. `change` as in originalUnit.
+async function wayBackPage(onState, change) {
   const original = Object.assign(new MemDir(), {name: "scope-before-reowon"});
-  const p = await firstInstallPage(onState, original), {c, rig, ok} = p;
+  const p = await firstInstallPage(onState, original, change), {c, rig, ok} = p;
   await ok(c.install());
   await unit.call({op: "restart"});
   rig.serial.replug(); rig.startsFrom(RLStart.STARTERS.app);
@@ -206,6 +206,12 @@ const BUILDERS = {
     return p.c.state;
   },
   "19_original_ready": async () => (await wayBackPage()).c.state,
+  "original_needs_the_makers_file": async () => (await wayBackPage(undefined, loaderPackageOf("HDS307S"))).c.state,
+  "loader_on_another_model": async () => {
+    const p = await page(undefined, await originalUnit(loaderPackageOf("HDS272S")));
+    await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir()));
+    return p.c.state;
+  },
   "20_original_running": async () => {
     let shown = null;
     const p = await wayBackPage((s) => {
