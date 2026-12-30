@@ -8,7 +8,7 @@ const {
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
   singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, UNTESTED_DISPLAY, displayKind} = session;
-const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped} = pageStart;
+const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, updateFileText} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {OriginalUnfit, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 
@@ -114,14 +114,14 @@ function gates(s) {
   const starter = [s.link in STARTER_RUNS, s.link === "connected" ? "The loader runs already." : OFFLINE[s.link]];
   return {
     connect: [idle, [s.serialSupported, NO_SERIAL], [s.link !== "connected", "The scope is connected already."]],
-    startLoader: [idle, starter, [!!s.release, "Choose the release file first."]],
+    startLoader: [idle, starter, [!stockStop(s), "Not possible with the firmware on this scope."], [!!s.release, "Choose the release file first."]],
     readState: [idle, online],
     backupFolder: [idle, online, folder],
     backupDownload: [idle, online],
     loadFolder: [idle, online, folder],
     loadFiles: [idle, online],
     chooseFile: [idle], chooseRelease: [idle], loadRelease: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle], setDisplayConfirmed: [idle],
-    chooseOriginal: [idle], setRestoreConfirmed: [idle],
+    chooseOriginal: [idle], setRestoreConfirmed: [idle], checkUpdate: [idle],
     restore: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [!s.afterCommit, BOOT_UNFINISHED],
       [!!s.restore.original, "Choose the folder of the original backup first."],
       [!singleFiles(s).length, "Remove the files chosen in step 3 first: this step writes only the backup."],
@@ -174,16 +174,18 @@ function leaveHeading(s) {
 
 const BUSY_TEXT = {
   connect: "connecting", startLoader: "starting the loader", readState: "reading the state", backupFolder: "taking the backup", backupDownload: "taking the backup",
-  loadFolder: "comparing the backup with the scope", loadFiles: "comparing the backup with the scope", chooseFile: "reading the file",
+  loadFolder: "comparing the backup with the scope", loadFiles: "comparing the backup with the scope", chooseFile: "reading the file", checkUpdate: "reading the file",
   chooseRelease: "reading the file", loadRelease: "loading the release file", install: "installing", chooseOriginal: "reading the original backup", restore: "writing the original firmware",
 };
 
 // The actions that only read files of the PC: one that is refused asks the scope nothing.
-const READS_FILES = ["chooseFile", "chooseRelease", "loadRelease", "chooseOriginal"];
+const READS_FILES = ["checkUpdate", "chooseFile", "chooseRelease", "loadRelease", "chooseOriginal"];
 
-// A scope that runs another program than the loader: [step, text].
+// A scope that runs another program than the loader: [step, text]. stockStop: why the original firmware on it cannot start the loader, or null.
+const stockStop = (s) => (s.link === "original" && s.stock ? stopSentence(s.stock) : null);
 function starterStep(s) {
-  const runs = STARTER_RUNS[s.link];
+  const runs = STARTER_RUNS[s.link], stop = stockStop(s);
+  if (stop) return [s.stock.kind === "older" ? "update" : "stopped", stop];
   return s.release ? ["startLoader", `${runs} Press Start the loader.`] :
     ["chooseRelease", `${runs} Choose the release file REOWON.UPP, then press Start the loader.`];
 }
@@ -262,7 +264,7 @@ function nextStep(s) {
 
 // The control that the text of nextStep(s) names: an action of `gates` with a button, "confirm", "displayConfirm" or "restoreConfirm" (the box of a risk), "switch", or null.
 const CONTROL_OF = {connect: "connect", chooseRelease: "chooseRelease", startLoader: "startLoader", loadFiles: "loadFiles", chooseFiles: "chooseRelease", chooseBoot: "chooseRelease",
-  switch: "switch", confirmBoot: "confirm", confirmDisplay: "displayConfirm", install: "install", restoreConfirm: "restoreConfirm", restore: "restore", chooseOriginal: "chooseOriginal"};
+  switch: "switch", confirmBoot: "confirm", confirmDisplay: "displayConfirm", install: "install", restoreConfirm: "restoreConfirm", restore: "restore", chooseOriginal: "chooseOriginal", update: "checkUpdate"};
 function nextControl(s) {
   const {id} = nextStep(s);
   if (id === "backup" || id === "restoreBackup") return s.folderSupported ? "backupFolder" : "backupDownload";
@@ -329,6 +331,7 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    display (what displayKind says of the last proven backup, or null), displayConfirmed (its question is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
+   stock (the case of rl_stock.js that Connect found on a scope with the original firmware, or null), update ({name, text}: the answer to a file that was checked as the maker's update, or null),
    restore (the way back: original = {name} of the chosen original backup or null, with `unfit` once it was refused as damaged or as none of the original firmware, confirmed = its risk is confirmed, begun = one
    stopped behind its first request and the scope is not known to be whole since,
       bootBegun = the bootloader may not be ours: a way back began to write it since the flash was read, or the flash read so), flash (what readUnitState read last, or null: not read). */
@@ -348,7 +351,7 @@ class Controller {
     this.original = this.present = null;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
       unfreeze: false, bootConfirmed: false, display: null, displayConfirmed: false, files: {}, unit: null, status: null, progress: null, message: null, error: null,
-      written: [], ended: null, fileProblem: null, restore: {original: null, confirmed: false, begun: false, bootBegun: false}, flash: null};
+      written: [], ended: null, fileProblem: null, stock: null, update: null, restore: {original: null, confirmed: false, begun: false, bootBegun: false}, flash: null};
   }
 
   set(patch) {
@@ -490,13 +493,13 @@ class Controller {
   // ---- the unit
   connect() {
     return this.act("connect", async () => {
-      this.set({written: [], ended: null});
+      this.set({written: [], ended: null, stock: null, update: null});
       if (this.state.link in STARTER_RUNS) { await this.closePort(); this.set({link: this.state.afterCommit ? "lost" : "none"}); }
       const port = new WebSerialPort(this.serial, this.clock, this.pin);
       await port.choose();
       this.port = port;
       const program = programOn(port.port);
-      if (program === "original") { await port.openStock(); this.set({link: "original"}); return; }   // sends nothing; the id tells the link
+      if (program === "original") { await port.openStock(); this.set({stock: await stockCase(port), link: "original"}); return; }   // only *IDN? is sent
       await port.open();
       if (program === "loader") await this.greetLoader(); else this.set({link: program});
     });
@@ -691,7 +694,6 @@ class Controller {
   }
 
   removeRelease() { return this.change("removeFile", () => { this.dropRelease(); this.judge(); }); }
-
   removeFile(area) {
     return this.change("removeFile", () => {
       this.dropFile(area);
@@ -701,10 +703,10 @@ class Controller {
     });
   }
 
+  checkUpdate(file) { return this.act("checkUpdate", async () => this.set({update: {name: file.name, text: await updateFileText(await this.readFile(file))}})); }
+
   setUnfreeze(on) { return this.change("setUnfreeze", () => { this.set({unfreeze: !!on}); this.judge(); }); }
-
   setBootConfirmed(on) { return this.change("setBootConfirmed", () => this.set({bootConfirmed: !!on})); }
-
   setDisplayConfirmed(on) { return this.change("setDisplayConfirmed", () => this.set({displayConfirmed: !!on})); }
 
   // What is wrong with the chosen files, as far as the unit is known (its layout, its areas and its app address).
@@ -732,9 +734,7 @@ class Controller {
 
   // ---- the way back to the original firmware: the three streams of rl_restore.js out of the chosen original backup
   setRestore(patch) { this.set({restore: {...this.state.restore, ...patch}}); }
-
   chooseOriginalFolder(dir) { return this.keepOriginal(dir.name, "the folder of the original backup", () => new FolderStore(dir).readAll()); }
-
   chooseOriginalFiles(fileList) { return this.keepOriginal("the chosen files", "the chosen files of the original backup", () => readChosen(fileList)); }
 
   keepOriginal(name, where, read) {

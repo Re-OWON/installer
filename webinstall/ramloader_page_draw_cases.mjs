@@ -48,10 +48,10 @@ function drawnPage(web = {protocol: "file:"}) {
 const CONNECT = [["Connect"], ["card-connect"]], CHOOSER = [["file-release"], ["card-connect"]], START = [["Start the loader"], ["card-connect"]];
 const BACKUP = [["Back up into a folder…"], ["card-backup"]], CONFIRM = [["confirm-boot"], ["card-install"]], INSTALL = [["Install"], ["card-install"]];
 
-test("drawing: outside the backups and the rows drive and FPGA slot B the page has one input of type file", () => {
+test("drawing: outside the backups and the rows drive and FPGA slot B the page has the release file and the check of the maker's update", () => {
   const {app} = drawnPage(), choosers = {};
   for (const node of app.all()) if (node.type === "file") (choosers[app.all().find((n) => n.tag === "section" && node.within(n.id)).id] ??= []).push(node.id);
-  same(choosers, {"card-connect": ["file-release"], "card-backup": ["backup-files"], "card-install": ["file-drive", "file-fpga_b"], "card-restore": ["original-files"]});
+  same(choosers, {"card-connect": ["file-update", "file-release"], "card-backup": ["backup-files"], "card-install": ["file-drive", "file-fpga_b"], "card-restore": ["original-files"]});
 });
 
 test("drawing: the way back names what a power cut in its two short moments leaves, once and before the box of its risk", () => {

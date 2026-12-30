@@ -342,10 +342,11 @@ def test_a_dry_run_names_the_original_firmware_and_opens_nothing():
         assert "Starter: the scope with the original firmware, port %s." % port in run.stdout, run.stdout
 
 
-def test_a_scope_that_is_not_the_original_firmware_is_told_before_any_packet():
+def test_an_older_original_firmware_is_told_the_way_before_any_packet():
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
-        run, stock, _ = run_stock(tmp, loader, idn="OWON,HDS307S,0001,Re:OWON-0.1")
-        one_sentence(run, "Re:OWON-0.1", "not an original firmware", "V8.8.2")
+        run, stock, _ = run_stock(tmp, loader, idn="OWON,HDS307S,0001,V8.5.0")
+        one_sentence(run, "The scope runs the original firmware V8.5.0. The loader starts only from V8.8.2: update the scope to it first. The file: ",
+                     "5. After the update, connect again.")
         assert bytes(stock.received) == b"*IDN?" and stock.idn_queries == 1, stock.received
         assert loader.kinds == [], loader.kinds
 

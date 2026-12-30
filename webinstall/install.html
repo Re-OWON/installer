@@ -75,6 +75,8 @@ progress { width: 100%; height: 1rem; accent-color: var(--accent); }
 table { border-collapse: collapse; width: 100%; font-size: .875rem; }
 th, td { text-align: left; padding: .2rem .5rem .2rem 0; border-top: 1px solid var(--line); }
 details { margin: .5rem 0; }
+ol { margin: .5rem 0; padding-left: 1.4rem; }
+a { color: var(--accent-text); }
 .when-closed { overflow-wrap: anywhere; }
 details[open] + .when-closed { display: none; }
 summary { cursor: pointer; font-weight: 600; color: var(--accent-text); }
@@ -127,7 +129,7 @@ const RLPage = (() => {
   const volts = (mv) => mv === null ? "not read" : `${(mv / 1000).toFixed(2)} V`;
 
   // The card that holds the next step (a mark on a card, nothing is hidden).
-  const CARD_OF = {connect: "connect", chooseRelease: "connect", startLoader: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "connect", switch: "install", fixFiles: "install",
+  const CARD_OF = {connect: "connect", chooseRelease: "connect", startLoader: "connect", update: "connect", stopped: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "connect", switch: "install", fixFiles: "install",
     chooseBoot: "connect", confirmBoot: "install", confirmDisplay: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore"};
   const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
     stale: "Out of date: the scope was written after this backup."};
@@ -186,10 +188,22 @@ const RLPage = (() => {
       el("section", {class: "panel notice", id: "message", role: "status", hidden: ""}, el("p", {"data-id": "message"})));
   }
 
+  // The way to V8.8.2 for the owner of an older original firmware.
+  function buildUpdate() {
+    const {file, url, steps} = RL.UPDATE_GUIDE;
+    const input = fileInput("Check the file before you copy it", (chosen) => controller.checkUpdate(chosen), "file-update");
+    return el("div", {"data-id": "update", hidden: ""},
+      el("p", {}, "From the maker: ", el("a", {href: url, target: "_blank", rel: "noopener"}, file), "."),
+      el("div", {class: "row"}, el("label", {for: "file-update"}, "Check the file before you copy it:"), gated("checkUpdate", input, why())),
+      el("p", {role: "status", "data-id": "updateFile"}),
+      el("ol", {}, ...steps.map((step) => el("li", {}, step))));
+  }
+
   function buildConnect() {
     const body = el("div", {},
       el("p", {}, "Connect the scope with the USB cable; if it is off, switch it on. Press Connect and choose the scope in the list of the browser."),
       el("div", {class: "row"}, el("span", {class: "pill", "data-id": "link"}), button("Connect", "connect", () => controller.connect())),
+      buildUpdate(),
       el("ul", {class: "files"}, fileRow("release", "Release file (REOWON.UPP)", (file) => controller.chooseRelease(file), () => controller.removeRelease())),
       el("div", {class: "row"}, button("Start the loader", "startLoader", () => controller.startLoader())),
       el("div", {class: "row"}, button("Read state", "readState", () => controller.readState())),
@@ -337,6 +351,8 @@ const RLPage = (() => {
     const c = ui.cards.connect;
     const link = text("link", c);
     set(link, LINK_TEXT[s.link]); link.dataset.on = String(s.link === "connected");
+    show(text("update", c), RL.nextStep(s).id === "update" || (s.busy === "checkUpdate"));
+    set(text("updateFile", c), s.update ? `${s.update.name}: ${s.update.text}` : "");
     show(text("unit", c), !!s.unit); show(text("areas", c), !!s.unit);
     if (!s.unit) return;
     set(text("version", c), `version ${s.unit.version}`);

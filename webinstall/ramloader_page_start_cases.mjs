@@ -1,6 +1,8 @@
 // Cases of the page tests: the start of the loader from our app and from the rescue, on the fake console of rl_start_fake.mjs; the loader that
 // then answers is the engine of the loader. Run by ramloader_page_test.mjs.
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {createRequire} from "node:module";
 import RL from "./rl_page_state.js";
 import RLStart from "../common/rl_start.js";
 import RLStock from "../common/rl_stock.js";
@@ -149,7 +151,7 @@ async function stockPage(opts = {}, image = makeImage()) {
       if (progress && progress.what === "loader-wait") waits.push(rig.clock.now()); }});
   ok(await rig.run(c.connect()));
   assert.deepEqual([c.state.link, RL.nextStep(c.state).text], ["original", ORIGINAL_NEXT]);
-  same(stock.sent, []);                                          // P1b: Connect sent nothing to the scope
+  same(stock.sent.splice(0), [IDN()]);                           // Connect asked for the version and sent nothing else
   return {rig, c, stock, image, lines};
 }
 
@@ -176,19 +178,72 @@ test("start original: the page's held writer never commits *IDN? and fails, the 
   await rig.run(RLStock.identifyStock(StockWebTransport(stock, rig.clock)));   // a writer per send, closed: the firmware answers
 });
 
-test("start original: another *IDN? answer and no answer are told, only *IDN? was sent", async () => {
-  for (const [opts, words] of [[{idn: new TextEncoder().encode("Re:OWON,0.1")}, "not an original firmware"],
-      [{idn: null}, "did not answer *IDN?"]]) {
-    const {rig, c, stock, image} = await stockPage(opts);
-    ok(await c.chooseRelease(releaseFile({loader: image})));
-    assert.equal((await rig.run(c.startLoader())).ok, false);
-    assert.ok(c.state.error.text.includes(words), c.state.error.text);
-    assert.deepEqual([c.state.error.now, c.state.error.todo], ["Nothing was written to the flash.", "Press Connect and start the loader again."]);
-    same(stock.sent, [IDN()]);                                   // only *IDN? left the PC
-    assert.deepEqual([c.state.link, c.port], ["none", null]);
-    ok(await rig.run(c.connect()));
-    assert.equal(c.state.link, "original");
+const ONLY = "The loader starts only from V8.8.2";
+const GUIDE = " The file: V8.8.2 update for the HDS307S (https://en.owon.com.cn/download.html). " +
+  "1. Connect the charger. A power loss during the update can leave a scope that needs a repair with a debug probe. " +
+  "2. On the scope: System key, F4, USB: MSC. A drive appears on the PC. 3. Copy the file to the drive as Scope.upp. " +
+  "4. On the scope: System key, System, 1/2, Upgrade. 5. After the update, connect again.";
+const OLDER = (version) => `The scope runs the original firmware ${version}. ${ONLY}: update the scope to it first.`;
+const NO_WAY = (version) => `The scope runs the original firmware ${version}. ${ONLY}, and the scope's own update does not lead there: ` +
+  "Re:OWON cannot be installed on this scope yet.";
+const UNKNOWN = (reply) => `The scope answered *IDN? with ${JSON.stringify(reply)}, which is not an original firmware this installer can launch ` +
+  "(supported: V8.8.2); nothing was sent.";
+
+test("start original: every *IDN? answer is one case with its sentence, and only V8.8.2 gives a launch module", async () => {
+  for (const [reply, kind, text] of [
+    ["OWON,HDS307S,1,V8.8.2", "start", null],
+    ["OWON,HDS307S,1,V8.5.0", "older", OLDER("V8.5.0") + GUIDE],
+    ["OWON,HDS307S,1,V8.8.1", "older", OLDER("V8.8.1") + GUIDE],
+    ["OWON,HDS307S,1,V8.7.9", "older", OLDER("V8.7.9") + GUIDE],
+    ["OWON,HDS307S,1,V8.10.0", "noWay", NO_WAY("V8.10.0")],
+    ["OWON,HDS307S,1,V9.0.0", "noWay", NO_WAY("V9.0.0")],
+    ["OWON,HDS307S,1,V7.9.9", "noWay", NO_WAY("V7.9.9")],
+    ["OWON,HDS272S,1,V8.8.2", "otherModel", "The scope answers as HDS272S. Re:OWON is only for the HDS307S."],
+    ["OWON,HDS307S,1,Re:OWON-0.1", "unknown", UNKNOWN("OWON,HDS307S,1,Re:OWON-0.1")],
+    ["", "silent", "The scope did not answer *IDN? within 1.5 s; it may not be the original firmware, and nothing was sent."]]) {
+    const sent = [], transport = {send: async (b) => sent.push(b), receive: async () => new TextEncoder().encode(reply)};
+    assert.equal(RLStock.classifyIdn(reply).kind, kind, reply);
+    if (text === null) assert.equal(await RLStock.identifyStock(transport), ReowonStockStream);
+    else assert.equal((await raises(RL.Failure, () => RLStock.identifyStock(transport))).message, text);
+    same(sent, [IDN()]);
   }
+});
+
+test("start original: connect on V8.5.0 names the version at once and keeps Start closed; only *IDN? was sent", async () => {
+  const rig = await newUnit(), stock = rig.startsFromStock({idn: new TextEncoder().encode("OWON,HDS307S,1,V8.5.0")}), c = controllerOn(rig);
+  ok(await rig.run(c.connect()));
+  same(RL.nextStep(c.state), {id: "update", text: OLDER("V8.5.0")});
+  ok(await c.chooseRelease(releaseFile()));
+  blockedWith(await c.startLoader(), "Not possible with the firmware on this scope.");
+  assert.equal(RL.nextStep(c.state).id, "update", "a release file that the page loads changes nothing");
+  same(stock.sent, [IDN()]);
+});
+
+// The maker's file is not in the repository: a made-up app in the same layout, with the pin of that app in place of the maker's.
+const requireHere = createRequire(import.meta.url);
+function loadWith(path, changed) {
+  const module = {exports: null}, url = new URL(path, import.meta.url), requireThere = createRequire(url);
+  new Function("module", "require", readFileSync(url, "utf8"))(module, (name) => changed[name] || requireThere(name));
+  return module.exports;
+}
+
+test("start original: a file is named as the maker's update or as another one, and nothing is sent", async () => {
+  const app = Uint8Array.from({length: 500}, (_, i) => i * 7), KEY = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
+  const plain = new Uint8Array(0xC8 + 40 + app.length), fields = new DataView(plain.buffer);
+  [[0x20, 0, 0xC8, 40], [0x60, 1, 0xC8 + 40, app.length]].forEach(([at, ...row]) => row.forEach((value, i) => fields.setUint32(at + 4 * i, value, true)));
+  plain.set(app, 0xC8 + 40);
+  const good = plain.map((byte, i) => byte + KEY[i % 8]), other = good.slice();
+  other[other.length - 1] ^= 1;
+  const stockWith = loadWith("../common/rl_stock.js", {"./rl_restore.js": {MAKER_APP_SHA256: sha256(app)}});
+  const core = loadWith("./rl_page_state.js", {"./rl_page_start.js": {...requireHere("./rl_page_start.js"), updateFileText: stockWith.updateFileText}});
+  const rig = await newUnit(), stock = rig.startsFromStock({idn: new TextEncoder().encode("OWON,HDS307S,1,V8.5.0")}), c = controllerOn(rig, {}, core);
+  ok(await rig.run(c.connect()));
+  const WRONG = "This is not the maker's V8.8.2 update: do not copy it to the scope.";
+  for (const [bytes, text] of [[good, "This is the maker's V8.8.2 update."], [other, WRONG], [new Uint8Array(9), WRONG]]) {
+    ok(await c.checkUpdate(fileOf("Scope.upp", bytes)));
+    same(c.state.update, {name: "Scope.upp", text});
+  }
+  same(stock.sent, [IDN()]);
 });
 
 test("start original: a stream that stops part way shows the switch-off sentence, nothing was written", async () => {

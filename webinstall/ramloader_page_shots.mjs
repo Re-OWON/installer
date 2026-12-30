@@ -45,10 +45,10 @@ async function starterPage(onState) {
   return p;
 }
 
-// A scope on the original firmware V8.8.2 (USB id 5345:1234), connected: no loader runs yet.
-async function stockPage() {
+// A scope on the original firmware (USB id 5345:1234; V8.8.2, or the answer `idn` to *IDN?), connected: no loader runs yet.
+async function stockPage(idn) {
   const rig = await newUnit();
-  rig.startsFromStock();
+  rig.startsFromStock(idn && {idn: new TextEncoder().encode(idn)});
   const p = await page(undefined, rig);
   await p.ok(p.c.connect());
   return p;
@@ -159,6 +159,8 @@ const BUILDERS = {
   },
   "12_second_click": async () => { const p = await starterPage(); await p.ok(p.c.startLoader()); return p.c.state; },
   "13_original_found": async () => { const p = await page(undefined, await originalUnit()); await p.ok(p.c.connect()); return p.c.state; },
+  "original_older": async () => { const p = await stockPage("OWON,HDS307S,1,V8.5.0"); await p.ok(p.c.checkUpdate(fileOf("Scope.upp", new Uint8Array(300)))); return p.c.state; },
+  "original_newer": async () => (await stockPage("OWON,HDS307S,1,V9.0.0")).c.state,
   "24_stock_firmware_connected": async () => (await stockPage()).c.state,
   "27_file_chosen": async () => { const p = await stockPage(); await p.ok(p.c.chooseRelease(releaseFile())); return p.c.state; },
   "28_file_refused": async () => {

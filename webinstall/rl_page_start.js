@@ -4,7 +4,7 @@
 const RLPageStart = ((wire, starter, stock, StockTransport) => {
 const {USB, Failure, reasonOf, parsePin, sha256Hex} = wire;
 const {START, STARTERS, checked, connectLoader, reachLoader, start} = starter;
-const {STOCK_PRODUCT, identifyStock} = stock;
+const {STOCK_PRODUCT, UPDATE_GUIDE, stopSentence, askStock, identifyStock, updateFileText} = stock;
 
 const WRONG_LOADER_FILE = "The loader in this file is not the one of this page: take the page and the file of the same release.";
 
@@ -107,6 +107,9 @@ async function startLoader(port, name, image, {onLine, onWait}) {
   return true;
 }
 
+// The case (classifyIdn of rl_stock.js) of the scope on the original firmware on the open `port`.
+const stockCase = (port) => askStock(StockTransport(port.port, port.clock));
+
 /* Sends `image` to a scope on the original firmware on the open `port` (a WebSerialPort opened by openStock, its reader and writer not taken)
    and starts it through the launch module its *IDN? picks (rl_stock.js): the version is checked first, so only a supported one gets the stream. True/false/Failure as startLoader; the P4
    sentence for a stream that stops differs from the tool's. `onLine(sent, total)` hears the stream's progress, `onWait()` the port wait. */
@@ -131,7 +134,8 @@ async function startLoaderStock(port, image, {onLine, onWait}) {
   return true;
 }
 
-return {WRONG_LOADER_FILE, StreamStopped, SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, fetchRelease, startLoader, startLoaderStock};
+return {WRONG_LOADER_FILE, StreamStopped, SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, fetchRelease, startLoader, startLoaderStock, stockCase,
+  UPDATE_GUIDE, stopSentence, updateFileText};
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_start.js") : RLStart,
   typeof module === "object" ? require("../common/rl_stock.js") : RLStock,
   typeof module === "object" ? require("./stock_web_transport.js") : StockWebTransport);
