@@ -47,7 +47,10 @@ function check(what, layout, files, reasons, names, asked = null) {
   if (!names.length) return "";
   const text = new TextDecoder().decode(stored.at(-1)[1]);
   for (const reason of gate.reasons) assert.ok(text.includes(`Why nothing is installed: ${reason}\n`), what);
-  assert.equal(text.includes("Nothing speaks against an install."), !reasons.length, what);
+  // a report that says "nothing" and then names a question of the install contradicts itself
+  const asks = gate.questions.map((question) => `An install stops once and asks first: ${question.text}.\n`);
+  assert.equal(text.includes("Nothing speaks against an install."), !reasons.length && !asks.length, what);
+  for (const line of asks) assert.equal(text.includes(line), !reasons.length, what);
   return text;
 }
 

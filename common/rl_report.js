@@ -115,7 +115,8 @@ function reportText(files, asked, {reasons, display, questions}) {
     `FPGA flash ID: ${manifest.fpga_id_read === false ? "not read" : manifest.jedec_fpga}`,
     `FPGA image: ${fpga ? `CRC-32 ${crcText(fpga)} of the first ${fpga.length} bytes` : "not saved"}`,
     ...notSaved(files).filter((sentence) => !reasons.some((reason) => reason.startsWith(sentence))),
-    ...(reasons.length ? reasons.map((reason) => `Why nothing is installed: ${reason}`) : ["Nothing speaks against an install.", ...questions.map(({text}) => `An install stops once and asks first: ${text}.`)]),
+    ...(reasons.length ? reasons.map((reason) => `Why nothing is installed: ${reason}`) : questions.length
+      ? questions.map(({text}) => `An install stops once and asks first: ${text}.`) : ["Nothing speaks against an install."]),
     ...(asked?.link ? [LINK_HEADING, ...asked.link] : []),
   ].join("\n") + "\n";
 }
