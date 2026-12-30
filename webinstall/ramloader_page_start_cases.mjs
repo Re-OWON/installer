@@ -235,8 +235,8 @@ test("start original: every *IDN? answer is one case with its sentence, and the 
     ["OWON,HDS242,1,V8.5.0", "older", `${OLDER("V8.5.0")}${GUIDE.replace("HDS307S", "HDS242")}`],
     ["OWON,HDS2102S,1,V3.0.1", "noWay", NOT_YET("it runs the original firmware V3.0.1, and OWON's update does not lead from there to V4.7.1, the only version the loader starts from")],
     ["OWON,HDS2102S,1,V4.6.0", "older", `${OLDER("V4.6.0")}${GUIDE.replace("HDS307S", "HDS2102S")}`.replaceAll("V8.8.2", "V4.7.1")],
-    ["OWON,HDS2202S,1,V2.0.0", "noWay", NOT_YET("there is no image of ours for its board, and OWON's update from V2.0.0 to V2.5.1 does not change that")],
-    ["OWON,HO52,1,V8.8.2", "otherModel", "The scope answers as HO52. Re:OWON is only for the HDS307S, HDS272S, HDS272, HDS242S, HDS242, HDS2102S, HDS2102, HDS310S."],
+    ["OWON,HDS2202S,1,V2.0.0", "older", `${OLDER("V2.0.0")}${GUIDE.replace("HDS307S", "HDS2202S")}`.replaceAll("V8.8.2", "V2.5.1")],
+    ["OWON,HO52,1,V8.8.2", "otherModel", "The scope answers as HO52. Re:OWON is only for the HDS307S, HDS272S, HDS272, HDS242S, HDS242, HDS2102S, HDS2102, HDS310S, HDS2202S, HDS2202, HDS3202S."],
     ...RLStock.MODELS.map(({model, version}) => [`OWON,${model},1,${version}`, "start", null]),
     ["OWON,HDS307S,1,Re:OWON-0.1", "unknown", UNKNOWN("OWON,HDS307S,1,Re:OWON-0.1")],
     ["", "silent", "The scope did not answer *IDN? within 1.5 s; it may not be the original firmware, and nothing was sent."]]) {
