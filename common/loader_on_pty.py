@@ -206,6 +206,10 @@ def internal_flash(layout):
     return flash
 
 
+# the size of the flash in KB, as an HDS307S tells it, then made-up bytes
+OPTION_BYTES = struct.pack("<H", CHIP_BYTES["internal.bin"] >> 10) + random.Random(3).randbytes(CHIP_BYTES["option.bin"] - 2)
+
+
 # ---------------------------------------------------------------- the unit
 class EngineUnit:
     """The chips of a unit in files, and the loader that runs on them: it starts with the first bytes it gets and is gone after `end`
@@ -216,7 +220,7 @@ class EngineUnit:
         self.battery_mv, self.chip_id = 4000, 0x0F300E04
         self.directory = tempfile.TemporaryDirectory(prefix="owon_unit.")
         self.process, self.end, self.changes, self.unfinished = None, None, [], set()
-        contents = {"internal.bin": internal_flash(layout), "option.bin": random.Random(3).randbytes(CHIP_BYTES["option.bin"])}
+        contents = {"internal.bin": internal_flash(layout), "option.bin": OPTION_BYTES}
         for name, size in CHIP_BYTES.items():
             # erased behind the start: the program loads those bytes at once
             data = contents.get(name) or random.Random(size).randbytes(0x30000)

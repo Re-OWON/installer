@@ -116,6 +116,7 @@ class Unit:
         a, gap, b = spi1_slots
         self.memory = {"internal": bytearray(rng.randbytes(INTERNAL_BYTES)), "opt": bytearray(rng.randbytes(OPT_BYTES)),
                        "drive": bytearray(rng.randbytes(drive_bytes)), "spi1": bytearray(rng.randbytes(a + gap + b))}
+        self.set_flash_kb(INTERNAL_BYTES >> 10)
         # area: (memory, base in it, access, start in the loader's address space, length, unit bytes)
         self.areas = {
             "internal": ("internal", 0, W.ACCESS_READ_ONLY, 0x08000000, INTERNAL_BYTES, 4),
@@ -149,6 +150,10 @@ class Unit:
             struct.pack_into("<II", flash, ORIGINAL_APP_AT, RAM_END, flashmap.ORIGINAL_APP_BASE + 0x101)
         else:
             assert layout == "unknown", layout
+
+    def set_flash_kb(self, kb):
+        """The size of its flash that the processor tells in the first half word of OPT."""
+        struct.pack_into("<H", self.memory["opt"], 0, kb)
 
     def layout(self):
         """Decided by the flash alone (formats.rs is_ours, is_original): "ours" = the marker of our

@@ -8,7 +8,8 @@ const {ORIGINAL, identityOf, otherModel} = wayBack, {versionOf} = core;
 
 const REPORT_NAME = "report.txt", BOOTLOADER_NAME = "bootloader.bin";
 const FPGA_IMAGE_BYTES = 742437;                          // the length of an image of the original firmware at the start of fpga.bin
-/* The flash chips that an install writes to (ramloader/src/spi_flash.rs chip_fits): the ids of the drive, and the bytes that the FPGA slots need. The
+/* The flash chips that an install writes to (ramloader/src/spi_flash.rs chip_fits): the ids of the drive, and the bytes that the FPGA slots need, which
+   are also what a backup holds of that chip. The
    third byte of an id is the size as a power of two. */
 const DRIVE_IDS = ["c22017", "c84017"], FPGA_FLASH_BYTES = 0x200000;
 const DRIVE_BYTES = 0x800000;                             // what a backup holds of a drive: ramloader/src/layout.rs, the area DRIVE
@@ -31,14 +32,19 @@ function chipBytes(id) { const power = parseInt(id.slice(4), 16); return power <
 
 const fpgaNotSaved = (manifest, why) => `The FPGA flash was not ${manifest.fpga_id_read === false ? "read" : "saved"}: ${why}.`;
 
-/* What the backup of this manifest does not hold, one sentence each. A manifest of an older loader names nothing: that loader read every area or ended
-   the backup. */
-function notSaved(manifest) {
-  const {jedec_drive: drive, unreadable = []} = manifest, unread = core.fpgaUnread(manifest, unreadable);
+// The flash of the processor in KB, as the chip tells it in its first half word of the option bytes file (0x1FFFF7E0).
+const processorKb = (files) => files["option.bin"][0] | files["option.bin"][1] << 8;
+
+/* What the whole backup `files` (name -> bytes) does not hold of its scope, one sentence each. A manifest of an older loader names nothing: that loader
+   read every area or ended the backup. */
+function notSaved(files) {
+  const manifest = manifestOf(files), {jedec_drive: drive, jedec_fpga: fpga, unreadable = []} = manifest, unread = core.fpgaUnread(manifest, unreadable);
+  const kb = processorKb(files), savedKb = files["internal.bin"].length / 1024;
   return [
+    kb > savedKb ? `This processor has ${kb} KB of flash; the part above ${savedKb} KB was not saved.` : null,
     unreadable.includes("drive") ? `The drive was not saved: its flash chip (ID ${drive}) is too small or does not answer.`
       : chipBytes(drive) > DRIVE_BYTES ? "Only the first 8 MB of the drive were saved." : null,
-    unread && fpgaNotSaved(manifest, unread),
+    unread ? fpgaNotSaved(manifest, unread) : chipBytes(fpga) > FPGA_FLASH_BYTES ? "Only the first 2 MB of the FPGA flash were saved." : null,
   ].filter(Boolean);
 }
 
@@ -87,7 +93,7 @@ function reportText(files, asked, {reasons, display}) {
     `Drive flash ID: ${manifest.jedec_drive}`,
     `FPGA flash ID: ${manifest.fpga_id_read === false ? "not read" : manifest.jedec_fpga}`,
     `FPGA image: ${fpga ? `CRC-32 ${crcText(fpga)} of the first ${fpga.length} bytes` : "not saved"}`,
-    ...notSaved(manifest).filter((sentence) => !reasons.some((reason) => reason.startsWith(sentence))),
+    ...notSaved(files).filter((sentence) => !reasons.some((reason) => reason.startsWith(sentence))),
     ...(reasons.length ? reasons.map((reason) => `Why nothing is installed: ${reason}`) : ["Nothing speaks against an install."]),
     ...(asked?.link ? [LINK_HEADING, ...asked.link] : []),
   ].join("\n") + "\n";

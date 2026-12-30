@@ -82,6 +82,17 @@ def test_a_drive_above_8_mb_is_saved_up_to_there():
         assert set(manifest["files"]) == ALL_FILES and "Only the first 8 MB of the drive were saved." in report.splitlines(), report
 
 
+def test_larger_flash_chips_are_told_and_only_they():
+    larger = scope()
+    larger.set_flash_kb(1024)
+    processor = "This processor has 1024 KB of flash; the part above 512 KB was not saved."
+    fpga = "Only the first 2 MB of the FPGA flash were saved."
+    for unit, told, untold in (larger, processor, fpga), (scope(jedec_fpga=bytes.fromhex("c84016")), fpga, processor):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, report, said, _ = backup(unit, tmp)
+            assert told in report.splitlines() and told in said and untold not in report + said, (report, said)
+
+
 def test_a_silent_fpga_flash_is_left_out():
     with tempfile.TemporaryDirectory() as tmp:
         manifest, report, _, kinds = backup(scope(jedec_fpga=b"\xFF" * 3), tmp)

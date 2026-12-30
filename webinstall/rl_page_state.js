@@ -549,11 +549,11 @@ class Controller {
   // ---- the backup
   backupFolder(dir) {
     return this.act("backupFolder", async () => {
-      const store = new FolderStore(dir), record = await this.session.backup(store), files = await store.readAll(), left = report.notSaved(record);
+      const store = new FolderStore(dir), record = await this.session.backup(store), files = await store.readAll();
       this.record = record.files;
       await this.proveFrom(files, "the folder", record.files);
       await this.keepReport(files, store);
-      this.set({message: ["The backup is saved in the folder, read back from the disk and found equal to what the scope holds.", ...left].join(" ")});
+      this.set({message: ["The backup is saved in the folder, read back from the disk and found equal to what the scope holds.", ...report.notSaved(files)].join(" ")});
     });
   }
 
@@ -564,7 +564,7 @@ class Controller {
       this.record = record.files;
       await this.keepReport(files, store);
       this.set({backup: "saved", message: ["The backup files were handed to the browser for download: choose the saved files now, to compare them with the scope.",
-        ...report.notSaved(record)].join(" ")});
+        ...report.notSaved(files)].join(" ")});
     });
   }
 
@@ -575,15 +575,19 @@ class Controller {
 
   loadFolder(dir) {
     return this.act("loadFolder", async () => {
-      await this.proveFrom(await new FolderStore(dir).readAll(), "the folder", null);
-      this.set({message: "The backup in the folder is whole and is the backup of this scope."});
+      const files = await new FolderStore(dir).readAll();
+      await this.proveFrom(files, "the folder", null);
+      const left = report.notSaved(files);
+      this.set({message: [`The backup in the folder ${left.length ? "" : "is whole and "}is the backup of this scope.`, ...left].join(" ")});
     });
   }
 
   loadFiles(fileList) {
     return this.act("loadFiles", async () => {
-      await this.proveFrom(await readChosen(fileList), "the chosen files", this.state.backup === "saved" ? this.record : null);
-      this.set({message: "The saved backup files are whole and equal to what the scope holds."});
+      const files = await readChosen(fileList);
+      await this.proveFrom(files, "the chosen files", this.state.backup === "saved" ? this.record : null);
+      const left = report.notSaved(files);
+      this.set({message: [`The saved backup files are ${left.length ? "" : "whole and "}equal to what the scope holds.`, ...left].join(" ")});
     });
   }
 

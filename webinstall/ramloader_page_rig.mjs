@@ -71,6 +71,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   unit.chips["internal.bin"][RL.DISPLAY_AT.type1] = 1;             // a display of type 1
   unit.chips["internal.bin"].set(tagField("HDS272SE_1"), RLSession.TAG_AT);                     // an HDS307S: a scope of the board `parallel`
   unit.chips["internal.bin"].set(tagField("V8.8.2"), RLSession.VERSION_AT);
+  unit.chips["option.bin"].set([0x00, 0x02]);                      // a processor with 512 KB of flash
   const originalFpga = Buffer.from(unit.chips["fpga.bin"]);
   withFpgaHeader(unit.chips["fpga.bin"]);            // a unit with our bootloader and app has our image in FPGA slot A, too: our whole firmware
 

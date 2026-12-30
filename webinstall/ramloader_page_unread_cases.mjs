@@ -1,5 +1,5 @@
 // Cases of the page tests: a scope with a flash chip that the loader does not read gets a finished backup and its report, and nothing is offered
-// for writing. The loader is the Python model (ramloader_page_model.py). Run by ramloader_page_test.mjs.
+// for writing; a scope with a chip that is larger than what a backup holds is told so. The loader is the Python model (ramloader_page_model.py). Run by ramloader_page_test.mjs.
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {createInterface} from "node:readline";
@@ -36,8 +36,8 @@ class ModelUnit {
   close() { this.child.stdin.end(); }
 }
 
-// A page on the scope with these chips, before and behind its backup. `look(c)` sees the page before the backup.
-async function backedUp(chips, look) {
+// A page on the scope with these chips, before and behind its backup. `look(c)` sees the page before the backup; `again`: the folder is loaded once more behind it.
+async function backedUp(chips, look, again = false) {
   const unit = new ModelUnit(chips), {pin} = await unit.first, rig = new Rig(unit), c = controllerOn(rig, {pin: releasePin(pin)}), dir = new MemDir();
   try {
     ok(await rig.run(c.connect()));
@@ -45,10 +45,12 @@ async function backedUp(chips, look) {
     ok(await rig.run(c.backupFolder(dir)));
     assert.equal(c.state.backup, "proven");
     const {message} = c.state;
+    if (again) ok(await rig.run(c.loadFolder(dir)));
+    const loaded = c.state.message;
     ok(await c.chooseRelease(releaseFile()));
     blockedWith(await c.install());
     const manifest = JSON.parse(new TextDecoder().decode(dir.files.get("manifest.json")));
-    return {c, rig, message, manifest, names: [...dir.files.keys()].sort(), report: new TextDecoder().decode(dir.files.get("report.txt"))};
+    return {c, rig, message, loaded, manifest, names: [...dir.files.keys()].sort(), report: new TextDecoder().decode(dir.files.get("report.txt"))};
   } finally { unit.close(); }
 }
 
@@ -80,6 +82,17 @@ test("unread: a silent drive: the backup without it, its sentence on the page an
   assert.ok(message.includes(sentence) && report.split("\n").includes(sentence), `${message}\n${report}`);
   assert.equal(RL.nextStep(c.state).id, "refused");
 });
+
+// A page that calls such a backup whole lets the owner lose the rest of the chip.
+const PROCESSOR = "This processor has 1024 KB of flash; the part above 512 KB was not saved.", FPGA = "Only the first 2 MB of the FPGA flash were saved.";
+for (const [name, chips, told, untold] of [["processor", {flash_kb: 1024}, PROCESSOR, FPGA], ["FPGA flash", {jedec_fpga: "c84016"}, FPGA, PROCESSOR]]) {
+  test(`a larger ${name}: the page and the report say what was not saved, also of the folder that is loaded again`, async () => {
+    const {message, loaded, report} = await backedUp(chips, () => {}, true);
+    assert.ok(report.split("\n").includes(told) && !report.includes(untold), report);
+    assert.ok(message.endsWith(`equal to what the scope holds. ${told}`), message);
+    assert.equal(loaded, `The backup in the folder is the backup of this scope. ${told}`);
+  });
+}
 
 test("unread: a board without an image and a busy bus: the page names the board and the bus", async () => {
   await backedUp({names: namesOf("HDS2102_1"), spi1_quiet: false}, ({state}) => {

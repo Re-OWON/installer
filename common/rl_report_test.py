@@ -24,7 +24,7 @@ const GOOD = {jedec_drive: "c22017", jedec_fpga: "c84015"}, SERIAL = [0x7D828, 2
 
 // The areas of a manifest: the access of those in `open`, 0 for the others.
 const areas = (open) => Object.fromEntries(Object.keys(AREAS).map((name) => [name, {access: open[name] ?? 0}]));
-const backup = (internal, open, record = {}) => ({"internal.bin": internal, "fpga.bin": new Uint8Array(1 << 21).fill(0xFF),
+const backup = (internal, open, record = {}) => ({"internal.bin": internal, "option.bin": Uint8Array.of(0, 2), "fpga.bin": new Uint8Array(1 << 21).fill(0xFF),
   "manifest.json": new TextEncoder().encode(JSON.stringify({...GOOD, ...record, areas: areas(open), files: {"fpga.bin": {}}}))});
 function strange(internal) { const other = internal.slice(); other[0x4000] ^= 0xFF; return other; }
 const ALL = {boot: 1, app: 1, fpga_a: 2, drive: 2, fpga_b: 3}, BOOT = {boot: 1}, NONE = {};

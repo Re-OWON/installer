@@ -220,9 +220,9 @@ const COMMANDS = {
   }},
   backup: {operands: 1, options: {}, async run(session, _options, asked, dir) {
     const store = new DiskFolder(dir), record = await session.backup(store);
-    const beside = RLReport.reportFiles(session.layout(), await store.readAll(), asked), names = beside.map(([name]) => name).join(" and ");
+    const files = await store.readAll(), beside = RLReport.reportFiles(session.layout(), files, asked), names = beside.map(([name]) => name).join(" and ");
     for (const [name, bytes] of beside) await store.put(name, bytes);
-    return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.${RLReport.notSaved(record).map((sentence) => ` ${sentence}`).join("")}${names && ` ${names} ${beside.length > 1 ? "are" : "is"} beside them.`}`;
+    return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.${RLReport.notSaved(files).map((sentence) => ` ${sentence}`).join("")}${names && ` ${names} ${beside.length > 1 ? "are" : "is"} beside them.`}`;
   }},
   restart: {operands: 0, options: {}, run: restart},
   install: {operands: 1, options: INSTALL_OPTIONS, input: installInput, log: Writes, run: install},
