@@ -2,11 +2,9 @@
 /* The sentences of the web page that say what the user does next, what blocks a step and what a cut step leaves; rl_page_state.js decides which
    of them holds. Loaded after rl_session.js, before rl_page_state.js. */
 const RLPageWords = ((session) => {
-const {switchOffClause, AREA_LABEL, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, RELEASE_FILES} = session;
+const {switchOffClause, AREA_LABEL, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, releaseFileOf} = session;
 
-// `board`, here and below: the board of the scope, or null while no backup names its model.
-const releaseFileOf = (board) => (board === null ? "the release file for your model" : `the release file ${RELEASE_FILES[board]}`);
-
+// `board`, below: the board of the scope, or null while no backup names its model (releaseFileOf).
 const BUSY = "Another step is still running: wait until it has finished.";
 const NOT_CONNECTED = "The scope is not connected: connect first.";
 const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
@@ -97,7 +95,7 @@ const NOT_RESTARTED = (area, {proven, loads, board}) => `The scope did not resta
   `Next, ${[(proven || !loads) && `choose ${releaseFileOf(board)} in step 1`, !proven && "take a new backup into another folder"].filter(Boolean).join(", ")} and press Install.`;
 
 return {
-  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, releaseFileOf, NO_RELEASE, WEB_RELEASE, NO_FILE, CHOOSE_YOURSELF, ANY_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
+  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, WEB_RELEASE, NO_FILE, CHOOSE_YOURSELF, ANY_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, confirmFirst, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,

@@ -34,7 +34,7 @@ async function askSignal(signal) {
   } finally { terminal.close(); }
 }
 const USAGE = `usage: reowon.mjs [--port PATH] start FILE [--backup DIR] [--console PATH] [--dry]
-  start FILE       take the RAM loader of the release file (REOWON.UPP) to one scope and start it; the starter is found by its USB id:
+  start FILE       take the RAM loader of the release file to one scope and start it; the starter is found by its USB id:
     the app        the scope running the Re:OWON app
     the rescue     the scope in the Re:OWON bootloader's rescue mode
     the original   a scope with the original firmware, started through the launch module its *IDN? picks (rl_stock.js)

@@ -5,13 +5,13 @@
 const RL = ((wire, session, pageStart, pagePort, pageUnit, wayBack, words, report) => {
 const {crc32, reasonOf, Failure, Refused} = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  singleFileBytes, ENDS, restoreModeHint, NotRestarted, boardOf, tagOf} = session;
+  singleFileBytes, ENDS, restoreModeHint, NotRestarted, releaseFileOf, boardOf, tagOf} = session;
 const {programOn, loaderFileFault, WebRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, startNote, updateFileText, updateVersion} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {isLost, isNoAnswer, isBatteryLow, unitReading, describeUnit} = pageUnit;
 const {noImageText, unreadText, OriginalUnfit, needsOwonFile, owonFileText, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 const {
-  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, releaseFileOf, NO_RELEASE, WEB_RELEASE, NO_FILE, CHOOSE_YOURSELF, ANY_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
+  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, WEB_RELEASE, NO_FILE, CHOOSE_YOURSELF, ANY_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, confirmFirst, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,

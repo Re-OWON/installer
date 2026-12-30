@@ -27,7 +27,7 @@ const APP_RECORD = {BYTES: 16, MAGIC: "ReOW", APP_MIN: 8};
 const FPGA_HELD = {AT: 0x180, END: 0x200};
 const RAM = {start: 0x20000000, end: 0x20010000};                    // the stack of an app starts in it
 const FIRST_INSTALL = (missing) => "This scope still has the original firmware: the loader writes only the first install, the bootloader and the app " +
-  `together. Give both files in one step, the app as its own file or in a REOWON.UPP${missing.length ? ` (missing now: ${missing.map((a) => AREA_LABEL[a]).join(", ")})` : ""}.`;
+  `together. Give both files in one step, the app as its own file or in ${releaseFileOf(null)}${missing.length ? ` (missing now: ${missing.map((a) => AREA_LABEL[a]).join(", ")})` : ""}.`;
 const UNKNOWN_FLASH = "The loader finds neither the Re:OWON bootloader nor the original firmware in this scope's flash (it is erased, half written or another " +
   "version), so it writes nothing: this program cannot repair that state yet. Leave the scope on USB power, take a backup to keep what is there, " +
   "and ask for help with that folder and the backup you took before the install.";
@@ -47,7 +47,6 @@ const STARTS_WITHOUT = {app: "the Re:OWON bootloader, which finds no app and wai
 // Whether the unit may be switched off while `area` is not whole, as a clause.
 const switchOffClause = (area) => area === "boot" ? "do not switch the scope off, it may not start again"
   : `the scope may be switched off${area in STARTS_WITHOUT ? ` (it then starts ${STARTS_WITHOUT[area]})` : ""}`;
-
 
 /* How the loader ended an update; NO_ANSWER: the link was lost at the last request, which the loader may have executed or not. A restart of the main chip leaves the FPGA image running that was there before. When that is one of ours, the
    app finds the new image in slot A at its start and loads it; from the image of the original firmware only a power-on leads to slot A. */
@@ -606,6 +605,8 @@ const RELEASE_FILES = {
   "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP",
   "hds2202_ls": "REOWON-HDS2202-HDS3202S.UPP"
 };
+/* The release file in a sentence for the user of the page or the tool. `board`: the board of the scope, or null while no backup names its model. */
+const releaseFileOf = (board) => (board === null ? "the release file for your model" : `the release file ${RELEASE_FILES[board]}`);
 // The only board that an image without a board name (a file of the user's own) is taken for.
 const UNNAMED_BOARD = "parallel";
 // Three texts in internal.bin, in the data that an install only reads: ASCII, ended by a zero. The version is that of the original firmware.
@@ -640,7 +641,7 @@ function boardRefusal(internal, boards) {
     return `This scope came with the original firmware ${version}, and Re:OWON is made only for the board with V${BOARDS[own][tag]}: nothing was written.`;
   }
   if (boards.some((board) => board !== null && board !== own)) {
-    return `This scope has the model tag ${tag}, and the release file is for another board: nothing was written. Use the file ${RELEASE_FILES[own]}.`;
+    return `This scope has the model tag ${tag}, and the release file is for another board: nothing was written. Use ${releaseFileOf(own)}.`;
   }
   if (own !== UNNAMED_BOARD && boards.includes(null)) {
     return `A file of your own does not say which board it is for: nothing was written. Use only the release file on a scope with the model tag ${tag}.`;
@@ -714,7 +715,7 @@ async function readChosen(fileList) {
   return files;
 }
 
-// ---------------------------------------------------------------- REOWON.UPP (the reader; the layout is defined in toolchain/package/update_file.py)
+// ---------------------------------------------------------------- the release file (the reader; the layout is defined in toolchain/package/update_file.py)
 // offsets: the header CRC-32, the first part, the length/CRC-32 pairs, the load address, the board name (ASCII, filled with zeros)
 const UPP = {FIELDS: 96, HEADER: 100, VERSION: 4, PARTS: 32, LOAD_ADDRESS: 72, BOARD: 80, BOARD_BYTES: 16};
 
@@ -743,39 +744,39 @@ const UPP_WHY = {[`no update file of version ${UPP.VERSION}`]: "it is of another
   "header CRC": "the checksum of its header is wrong", "image CRC": "the checksum of an image is wrong",
   "empty part": "one of its images is empty"};
 
-// The parts (parseUpdateFile) of the REOWON.UPP `name`; a Failure for a file that is none, is of another version or is damaged.
+// The parts (parseUpdateFile) of the release file `name`; a Failure for a file that is none, is of another version or is damaged.
 function releaseParts(name, blob) {
   if (!isUpdateFile(blob)) {
-    throw new Failure(`${name} is no update file (REOWON.UPP) for this program: it does not begin with ${TOOL.PACKAGE_MAGIC}, and a REOWON.UPP of an old version does not either.`);
+    throw new Failure(`${name} is no release file for this program: it does not begin with ${TOOL.PACKAGE_MAGIC}, and a release file of an old version does not either.`);
   }
-  try { return parseUpdateFile(blob); } catch (err) { throw new Failure(`${name} is no good update file (${UPP_WHY[err.message] || err.message}).`); }
+  try { return parseUpdateFile(blob); } catch (err) { throw new Failure(`${name} is no good release file (${UPP_WHY[err.message] || err.message}).`); }
 }
 
-/* The bytes for `area` out of the file `name`: a REOWON.UPP gives its app or one of its two FPGA images, any other file is the image itself. */
+/* The bytes for `area` out of the file `name`: a release file gives its app or one of its two FPGA images, any other file is the image itself. */
 function sourceBytes(name, blob, area) {
   if (!isUpdateFile(blob)) return {data: blob, loadAddress: null};
   const parts = releaseParts(name, blob);
   if (area === "app") return {data: parts.app, loadAddress: parts.loadAddress};
   if (area === "fpga_a") return {data: parts.fpga.image, loadAddress: null};
   if (area === "fpga_b") return {data: parts.restore, loadAddress: null};
-  throw new Failure(`${name}: only the app and the FPGA images of an update file are used here, nothing for ${AREA_LABEL[area]}.`);
+  throw new Failure(`${name}: only the app and the FPGA images of a release file are used here, nothing for ${AREA_LABEL[area]}.`);
 }
 
 // The bytes of a file that the user gives for `area` alone: the image itself. The image of a release file is written without this step.
 function singleFileBytes(name, blob, area) {
   if (!isUpdateFile(blob)) return blob;
   releaseParts(name, blob);
-  throw new Failure(`${name} is an update file (REOWON.UPP): a file of its own for ${AREA_LABEL[area]} must be the image itself.`);
+  throw new Failure(`${name} is a release file: a file of its own for ${AREA_LABEL[area]} must be the image itself.`);
 }
 
-// The areas a REOWON.UPP fills here; a Failure for a file that is none.
+// The areas a release file fills here; a Failure for a file that is none.
 function updateFileAreas(name, blob) {
   releaseParts(name, blob);
   return ["app", "fpga_b", "fpga_a"];
 }
 
 /* The rules for a file for the app area `row`: linked for its start, and a raw file must begin like an app (a stack in the RAM, a start
-   address inside the file). Without the second one a REOWON.UPP of an old version would be sent as an image. */
+   address inside the file). Without the second one a release file of an old version would be sent as an image. */
 function checkAppFile(name, data, loadAddress, row) {
   if (loadAddress !== null) {
     if (loadAddress === row.start) return;
@@ -784,15 +785,15 @@ function checkAppFile(name, data, loadAddress, row) {
   const [stack, start] = data.length < 8 ? [0, 0] : [view(data).getUint32(0, true), view(data).getUint32(4, true)];
   const good = stack > RAM.start && stack <= RAM.end && stack % 4 === 0 && start % 2 === 1 && start >= row.start + 8 && start < row.start + data.length;
   if (!good) {
-    throw new Failure(`${name} is no app for this scope: it has neither the ${TOOL.PACKAGE_MAGIC} header of an update file nor the start of an app image. ` +
-      "A REOWON.UPP of an old version looks like this: get the current file.");
+    throw new Failure(`${name} is no app for this scope: it has neither the ${TOOL.PACKAGE_MAGIC} header of a release file nor the start of an app image. ` +
+      "A release file of an old version looks like this: get the current file.");
   }
 }
 
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, fpgaUnread, sameChips, wholeBackup, verifyBackup,
-  BOARDS, ORIGINAL_IMAGES, RELEASE_FILES, boardOf, hasImage, noImageText, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, ORIGINAL_IMAGES, RELEASE_FILES, releaseFileOf, boardOf, hasImage, noImageText, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

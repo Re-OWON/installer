@@ -36,7 +36,7 @@ const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
   restore ORIGINAL_DIR --backup DIR [--owon-file FILE]
                back to the original firmware: the bootloader, the app and FPGA slot A out of ORIGINAL_DIR, the backup
                taken before the first install of this scope; switch the scope off and on after it
-FILE           the release file REOWON.UPP; its loader must be the one that ramloader.pin beside this program names
+FILE           ${RLSession.releaseFileOf(null)}; its loader must be the one that ramloader.pin beside this program names
 --port PATH    the loader's serial port (default: the one with the loader's USB id)
 --record DIR   write what the run did to steps.json in DIR (not of start)
 --backup DIR   a backup of this scope as it is now, taken with the backup command

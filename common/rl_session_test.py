@@ -225,11 +225,11 @@ def test_every_file_is_judged_before_the_first_write():
         bad = save(tmp, empty=b"", large=made_up(0x20000), cal=made_up(100))
         before = Counter(core.port.executed)
         for change, words in (({"boot": upp}, "nothing for the bootloader"), ({"drive": upp}, "nothing for the drive"),
-                              ({"app": wrong}, "is linked for the address"), ({"app": broken}, "no good update file"), ({"drive": bad["empty"]}, "is empty"),
+                              ({"app": wrong}, "is linked for the address"), ({"app": broken}, "no good release file"), ({"drive": bad["empty"]}, "is empty"),
                               ({"drive": bad["large"]}, "do not fit"), ({"boot": bad["empty"]}, "does not fit"), ({"boot": bad["large"]}, "does not fit"),
                               ({"cal": bad["cal"]}, "read only")):
             refused(lambda change=change: core.plan(good | change, False), words)
-        refused(lambda: core.uppAreas(broken), "no good update file")
+        refused(lambda: core.uppAreas(broken), "no good release file")
         assert core.port.executed == before, core.port.executed
 
 
@@ -241,7 +241,7 @@ def test_a_file_without_the_header_of_an_update_file_is_refused():
             f.write(b"OLDFORM1" + made_up_app(3000, 72))
         files = {"boot": save(tmp, boot=made_up_bootloader(5000, 73))["boot"], "app": old}
         before = Counter(core.port.executed)
-        refused(lambda: core.uppAreas(old), "REOWON.UPP is no update file", "does not begin with " + update_file.MAGIC.decode(), "old version")
+        refused(lambda: core.uppAreas(old), "REOWON.UPP is no release file", "does not begin with " + update_file.MAGIC.decode(), "old version")
         refused(lambda: core.plan(files, False), "REOWON.UPP is no app for this scope", update_file.MAGIC.decode(), "old version")
         assert core.port.executed == before, core.port.executed
 

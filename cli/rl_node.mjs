@@ -23,7 +23,7 @@ export async function readPin() {
   return text;
 }
 
-/** The release file (REOWON.UPP) at `path`: {blob, parts, pin}; `parts` as RLSession.parseUpdateFile gives them. A Failure when it is no
+/** The release file at `path`: {blob, parts, pin}; `parts` as RLSession.parseUpdateFile gives them. A Failure when it is no
  *  whole release file or its loader is not the one of the pin. */
 export async function readRelease(path) {
   const pin = await readPin(), blob = await fileBytes(path), parts = RLSession.releaseParts(path, blob);

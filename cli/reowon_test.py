@@ -450,11 +450,11 @@ BOARD_CASES = [   # the tag and the version of the scope, the board of the relea
     (b"HDS2102S_LS", b"V3.0.1", "hds2102_ls", False,
      "This scope came with the original firmware V3.0.1, and Re:OWON is made only for the board with V4: nothing was written."),
     (b"HDS2102S_LS", b"V4.7.1", "parallel", False,
-     "This scope has the model tag HDS2102S_LS, and the release file is for another board: nothing was written. Use the file REOWON-HDS2102-HDS310S.UPP."),
+     "This scope has the model tag HDS2102S_LS, and the release file is for another board: nothing was written. Use the release file REOWON-HDS2102-HDS310S.UPP."),
     (b"HDS2102S_LS", b"V4.7.1", "hds2102_ls", True, "A file of your own does not say which board it is for: nothing was written. "
      "Use only the release file on a scope with the model tag HDS2102S_LS."),
     (b"HDS272SE_1", b"V8.8.2", "hds2102_ls", False,
-     "This scope has the model tag HDS272SE_1, and the release file is for another board: nothing was written. Use the file REOWON-HDS307S-HDS272-HDS242.UPP."),
+     "This scope has the model tag HDS272SE_1, and the release file is for another board: nothing was written. Use the release file REOWON-HDS307S-HDS272-HDS242.UPP."),
     (b"HDS272SE_1", b"V8.8.2", "parallel", True, None),
     (b"HDS272SE_1", b"", "parallel", False,
      "This scope does not name the version of its original firmware, so its board is not known: nothing was written."),
@@ -686,10 +686,10 @@ def test_a_file_that_is_no_whole_release_file_sends_nothing():
             (upp, parts), backup = release(tmp), new_backup(loader, tmp)
             with open(upp, "rb") as f:
                 good = f.read()
-            for content, words in ((good[:8] + (1).to_bytes(4, "little") + good[12:], ("is no", "update file")),
-                                   (good[:-1] + bytes([good[-1] ^ 1]), ("is no good update file", "checksum of an image")),
-                                   (good[:40] + bytes([good[40] ^ 1]) + good[41:], ("is no good update file", "checksum of its header")),
-                                   (good[:-1], ("is no good update file",)), (parts["app"], ("is no update file",)), (b"", ("is no update file",))):
+            for content, words in ((good[:8] + (1).to_bytes(4, "little") + good[12:], ("is no", "release file")),
+                                   (good[:-1] + bytes([good[-1] ^ 1]), ("is no good release file", "checksum of an image")),
+                                   (good[:40] + bytes([good[40] ^ 1]) + good[41:], ("is no good release file", "checksum of its header")),
+                                   (good[:-1], ("is no good release file",)), (parts["app"], ("is no release file",)), (b"", ("is no release file",))):
                 path = os.path.join(tmp, "file")
                 with open(path, "wb") as f:
                     f.write(content)

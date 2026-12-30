@@ -46,7 +46,7 @@ test("controller: a file for the drive or FPGA slot B that cannot be read or is 
     assert.ok(!r.ok && plain(r.text).includes(words), r.text);
     const damaged = Uint8Array.from(UPP_GOOD()); damaged[damaged.length - 1] ^= 1;
     r = await c.chooseFile(area, fileOf("bad.upp", damaged));
-    assert.ok(!r.ok && plain(r.text).includes("no good update file"), r.text);
+    assert.ok(!r.ok && plain(r.text).includes("no good release file"), r.text);
   }
   assert.deepEqual([c.state.files, c.state.busy], [{}, null]);
   assert.deepEqual(await asked(rig), sent);
@@ -126,7 +126,7 @@ test("web release: a file chosen by hand wins and is refused for another board; 
   const {c, server} = await webPage(await hds2102(), undefined, async (page) => ok(await page.chooseRelease(fileOf("own.upp", own))));
   same([c.state.release.name, askedFor(server)], ["own.upp", ["manifest.json", RELEASE]]);
   assert.equal(RL.nextStep(c.state).text, "This scope has the model tag HDS2102_LS, and the release file is for another board: nothing was written. " +
-    `Use the file ${LS_FILE}.`);
+    `Use the release file ${LS_FILE}.`);
   assert.ok((await c.install()).blocked);
   ok(await c.removeRelease());
   same([c.state.release.name, boardsOf(c), c.state.gate.stop, c.state.message], [LS_FILE, [LS, LS, LS], null, null]);
