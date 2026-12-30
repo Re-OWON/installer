@@ -9,6 +9,7 @@ members = [".", "host"]   # host: the engine as a program of the PC, never in th
 [package]
 name = "ramloader"
 version = "0.1.0"
+license = "GPL-3.0-or-later"
 edition = "2021"
 publish = false
 description = "RAM loader of the HDS307S: the serial protocol (frame codec, commands, sequence rules), its own flash map, formats, CRC and write rules; no_std, no hardware"

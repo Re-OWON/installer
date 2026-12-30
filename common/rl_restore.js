@@ -13,6 +13,10 @@ const ORDER = ["fpga_a", "app", "boot"];                  // the loader takes th
 
 const NOT_ORIGINAL = (where, why) => `The backup in ${where} does not hold the original firmware (${why}): name the backup taken before the ` +
   "first install of this scope.";
+// What helps where a file of the original backup is missing or damaged.
+const OTHER_COPY = "use another copy of the backup taken before the first install, a new one does not hold the original firmware";
+// The folder of the original backup cannot be used: only another folder helps.
+class OriginalUnfit extends Failure {}
 const NOT_PRESENT = (where, how) => `The backup in ${where} is not this scope's flash as it is now: ${how}.`;
 // How the user of the command line tool gives a new backup; a page gives its own words for both.
 const TOOL_NEW_BACKUP = "take a new backup into another folder and name it with --backup";
@@ -22,13 +26,14 @@ const RECORD_NOTE = (kept) => `The last ${ORIGINAL.recordBytes} bytes of the app
 
 // What can be judged without the scope: both backups whole, of one unit, and the first one with the original firmware in it.
 async function checkFiles(original, originalWhere, now, nowWhere) {
-  const first = await wholeBackup(original, originalWhere), second = await wholeBackup(now, nowWhere);
+  const first = await wholeBackup(original, originalWhere, null, OTHER_COPY).catch((err) => { throw err instanceof Failure ? new OriginalUnfit(err.message) : err; });
+  const second = await wholeBackup(now, nowWhere);
   for (const id of ["chip_id", "jedec_drive", "jedec_fpga"]) {
     if (first[id] !== second[id]) throw new Failure(`The backups in ${originalWhere} and ${nowWhere} are of two different scopes: nothing is written.`);
   }
   const internal = original["internal.bin"];
-  if (internal.length < ORIGINAL.recordAt + ORIGINAL.recordBytes) throw new Failure(NOT_ORIGINAL(originalWhere, "its internal flash file is too short"));
-  if (crc32(internal.subarray(0, ORIGINAL.codeBytes)) !== ORIGINAL.codeCrc) throw new Failure(NOT_ORIGINAL(originalWhere, "its bootloader is another one"));
+  if (internal.length < ORIGINAL.recordAt + ORIGINAL.recordBytes) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its internal flash file is too short"));
+  if (crc32(internal.subarray(0, ORIGINAL.codeBytes)) !== ORIGINAL.codeCrc) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its bootloader is another one"));
 }
 
 /* The three streams [{area, start, data}] in the order of the loader, cut from the files of the original backup by the rows of HELLO. */
@@ -54,10 +59,10 @@ function startsApp(vectors, base, length) {
    not the unit's, without its full stop. */
 async function planRestore(session, original, originalWhere, now, nowWhere, newBackup = TOOL_NEW_BACKUP) {
   const hello = session.hello;
-  await verifyBackup(original, hello, originalWhere);
+  await verifyBackup(original, hello, originalWhere, null, OTHER_COPY);
   const proof = await verifyBackup(now, hello, nowWhere);
   const streams = streamsOf(original, hello), app = streams.find((stream) => stream.area === "app"), base = hello.row("app").start + app.start;
-  if (!startsApp(app.data, base, app.data.length)) throw new Failure(NOT_ORIGINAL(originalWhere, `no app begins at 0x${hex8(base).toUpperCase()}`));
+  if (!startsApp(app.data, base, app.data.length)) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, `no app begins at 0x${hex8(base).toUpperCase()}`));
   const {batteryMv} = await session.status();
   if (batteryMv < BATTERY_FLOOR_MV) throw batteryStop(batteryMv);
   await session.link.requirePinnedImage();
@@ -147,7 +152,7 @@ const stateNotRead = (again) => `The state of the scope was not read: do not swi
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
 
-return {ORIGINAL_FLAG, ORIGINAL, BATTERY_FLOOR_MV, ORDER, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
+return {ORIGINAL_FLAG, ORIGINAL, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
   wholeFirmware, stateSentence, readUnitState, stateNotRead, longestPieceS};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;

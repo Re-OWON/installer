@@ -179,12 +179,17 @@ def test_a_missing_or_changed_file_is_refused_before_the_port_is_opened():
             data[ORIGINAL_APP_AT + 100] ^= 1
             with open(path, "wb") as f:
                 f.write(data)
-            one_sentence(restore(loader, paths), "is damaged: internal.bin", paths[backup])
+            damaged = restore(loader, paths)
+            one_sentence(damaged, "is damaged: internal.bin", paths[backup])
+            # no new backup holds the original firmware
+            assert ("another copy" in damaged.stderr, "take a new backup" in damaged.stderr) == (backup == "original", backup == "now"), damaged.stderr
             data[ORIGINAL_APP_AT + 100] ^= 1
             with open(path, "wb") as f:
                 f.write(data)
             os.rename(os.path.join(paths[backup], "fpga.bin"), os.path.join(paths["tmp"], "away.bin"))
-            one_sentence(restore(loader, paths), "No finished backup in " + paths[backup])
+            missing = restore(loader, paths)
+            one_sentence(missing, "No finished backup in " + paths[backup])
+            assert ("another copy" in missing.stderr, "take a backup first" in missing.stderr) == (backup == "original", backup == "now"), missing.stderr
             assert loader.kinds == [], loader.kinds
 
 

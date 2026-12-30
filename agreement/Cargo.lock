@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dmm",
  "fpgamap",
@@ -81,7 +81,7 @@ dependencies = [
 
 [[package]]
 name = "crc32"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "critical-section"
@@ -91,14 +91,14 @@ checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
 name = "dmm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "scope-core",
 ]
 
 [[package]]
 name = "drivers"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cortex-m",
  "crc32",
@@ -152,7 +152,7 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "fat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crc32",
 ]
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "fpgamap"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regs",
  "scope-core",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "hds307s-boot"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cortex-m",
  "drivers",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "memloops"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "micromath"
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "regs"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "rustc_version"
@@ -321,7 +321,7 @@ dependencies = [
 
 [[package]]
 name = "scope-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crc32",
  "libm",
@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "scpi"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "semver"
@@ -349,7 +349,7 @@ checksum = "388a1df253eca08550bef6c72392cfe7c30914bf41df5269b68cbd6ff8f570a3"
 
 [[package]]
 name = "settings"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crc32",
  "fat",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dmm",
  "embedded-graphics",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "usbd"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "critical-section",
  "usb-device",

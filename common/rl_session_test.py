@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "flash"))
 sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "bitstream"))
+sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "package"))
 import flashmap  # noqa: E402
 from heavy_guard import heavy_guard  # noqa: E402
 import loader_on_pty as L  # noqa: E402
@@ -362,7 +363,7 @@ def test_link_cut_in_an_update_is_picked_up_or_told():
                         assert core.port.reopened == 1 and core.ran("HELLO", "PROOF", "RESET") == [2, 2, 1]
                     else:
                         refused(lambda core=core: core.update(files, False), "link to the loader was lost while writing FPGA slot A",
-                                "of 150000 bytes", "Start the same step again", kind="Interrupted")
+                                "of 150000 bytes", "start the same step again", kind="Interrupted")
                         # the scope cannot load what is there: the held bytes come last
                         assert core.port.reopened == 0 and unit.unfinished == {"fpga_a"} and unit.bytes_of("fpga_a", 0x180, 0x80) == b"\xFF" * 0x80
                 if not comes_back:                                         # the same command again: a new port on the loader that still runs
@@ -372,6 +373,29 @@ def test_link_cut_in_an_update_is_picked_up_or_told():
                         core.update(files, False)
                 assert erased(unit, "fpga") == [at * FPGA_BLOCK for at in (0, 1, 0, 1, 2)] and not unit.unfinished, erased(unit, "fpga")
                 assert all(unit.bytes_of(area, 0, os.path.getsize(path)) == content(path) for area, path in files.items())
+
+
+def test_a_cable_lost_for_good_in_an_update_of_our_scope_names_the_backup_that_the_next_run_takes():
+    """In the app and in the FPGA image behind it the internal flash is another one: the same step with the old backup is refused, with a new one it runs."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = save(tmp, boot=made_up_bootloader(5000, 60), app=made_up_app(9000, 61), fpga_a=made_up_fpga(150000, 62))
+        for given, at in (("boot", "app"), 3000), (("boot", "app", "fpga_a"), HALF):
+            some, old, new = {area: files[area] for area in given}, os.path.join(tmp, "old-" + given[-1]), os.path.join(tmp, "new-" + given[-1])
+            with contextlib.closing(L.EngineUnit()) as unit:
+                unit.put("boot", 0, content(files["boot"]))                # the scope has the bootloader of the file already
+                with Core(unit, keep_unit=True) as core:
+                    core.backup(old)
+                    core.prove(old)
+                    cut_in_write(core.port, at)
+                    core.port.reopen_fails = True
+                    told = str(refused(lambda core=core, some=some: core.update(some, False), "link to the loader was lost", kind="Interrupted"))
+                    assert "new backup" in told and "same step" not in told and "written and confirmed" not in told, told
+                with Core(unit, keep_unit=True) as core:
+                    refused(lambda core=core, old=old: core.prove(old), "take a new one", kind="Refused")
+                    core.backup(new)
+                    core.prove(new)
+                    core.update(some, False)
+                assert all(unit.bytes_of(area, 0, os.path.getsize(path)) == content(path) for area, path in some.items())
 
 
 def test_link_cut_after_the_internal_flash_changed_asks_for_a_new_backup():

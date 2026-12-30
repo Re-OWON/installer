@@ -115,11 +115,13 @@ class Hello {
 function isoDate() { return new Date().toISOString().slice(0, 19) + "+00:00"; }
 
 /* How the user goes on after a step that `resumable` could not finish: behind a link that did not come back, and behind a backup proof that
-   the step itself made old. A caller that says how to go on itself passes TOLD_BY_CALLER. */
+   the step itself made old. GO_ON_NEW_BACKUP: the app was being written or is written, so the loader takes the old backup no more. A caller
+   that says how to go on itself passes TOLD_BY_CALLER. */
 const GO_ON = {
-  linkLost: " Start the same step again: the loader keeps what it has and writes only what is missing.",
+  linkLost: " Check the cable, then start the same step again: the loader keeps what it has and writes only what is missing.",
   proofOld: " Take a new backup into another folder, then start the step again.",
 };
+const GO_ON_NEW_BACKUP = {...GO_ON, linkLost: " Check the cable, take a new backup into another folder, then start the step again with it."};
 const TOLD_BY_CALLER = {linkLost: "", proofOld: ""};
 
 /* One connection: HELLO done, requests one at a time. `progress({what, area, done, total})` tells how far a long step is. */
@@ -170,7 +172,8 @@ class Session {
       try { return await step(); } catch (err) {
         if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
         if (attempt === TOOL.RECONNECTS || !(await this.reconnected(goOn))) {
-          const [done, total] = this.at, then = goOn.linkLost && ` ${err.message}${goOn.linkLost}`;     // the text of `err` says how to go on, too
+          // only the fact of a lost link: its own advice is to start again, which is not always the way on
+          const [done, total] = this.at, then = goOn.linkLost && ` ${err instanceof LinkLost ? `${err.fact}.` : err.message}${goOn.linkLost}`;
           throw new Interrupted(`The link to the loader was lost while ${what} at ${done} of ${total} bytes.${then}`, {cause: err});
         }
       }
@@ -396,7 +399,10 @@ class Session {
           bootWritten = true;
           done.push({area, offset: 0, length: item.data.length, crc32: fileCrc});
           if (this.proofCrc === null) throw new Failure("the loader forgot the backup proof when the link was lost (the flash changed since the backup).");
-        } else done.push(await this.writeArea(area, item.data, 0, item.unfreeze, bootWritten ? TOLD_BY_CALLER : GO_ON));
+        } else {
+          const proofOld = area === "app" || done.some((item) => item.area === "app");
+          done.push(await this.writeArea(area, item.data, 0, item.unfreeze, bootWritten ? TOLD_BY_CALLER : proofOld ? GO_ON_NEW_BACKUP : GO_ON));
+        }
       } catch (err) {
         if (!bootWritten || !(err instanceof Failure)) throw err;
         throw new Failure(AFTER_BOOT_FAILED(err, area === "boot" ? "app" : area), {cause: err});
@@ -513,8 +519,8 @@ async function sequence(steps) {
 }
 
 // ---------------------------------------------------------------- backup files from the disk
-const NO_BACKUP_FILES = (where) => `No finished backup in ${where} (manifest.json or a file is missing or unreadable): take a backup first, ` +
-  "or choose the files of an earlier one.";
+const NO_BACKUP_FILES = (where, helps) => `No finished backup in ${where} (manifest.json or a file is missing or unreadable): ` +
+  `${helps ?? "take a backup first, or choose the files of an earlier one"}.`;
 
 async function describeFile(data) { return {length: data.length, crc32: hex8(crc32(data)), sha256: await sha256Hex(data)}; }
 
@@ -532,23 +538,25 @@ const isOfUnit = (manifest, hello) => manifest.chip_id === hex8(hello.chipId) &&
   manifest.jedec_fpga === toHex(hello.jedecFpga);
 
 /* `files`: name -> bytes READ FROM THE DISK. Checks them against manifest.json (length, CRC-32, SHA-256) and against `expected` (the
-   record of a backup taken in this session, when there is one); needs no unit. Returns the manifest. */
-async function wholeBackup(files, where, expected = null) {
+   record of a backup taken in this session, when there is one); needs no unit. Returns the manifest. `helps`: what to do about a missing or
+   damaged file, as a clause, for a backup that cannot be taken again. */
+async function wholeBackup(files, where, expected = null, helps = null) {
   const manifest = files["manifest.json"] ? readManifest(files["manifest.json"]) : null;
-  if (manifest === null) throw new Failure(NO_BACKUP_FILES(where));
+  if (manifest === null) throw new Failure(NO_BACKUP_FILES(where, helps));
   for (const [name] of TOOL.BACKUP_FILES) {
     const data = files[name], want = manifest.files[name];
-    if (!data || !want) throw new Failure(NO_BACKUP_FILES(where));
+    if (!data || !want) throw new Failure(NO_BACKUP_FILES(where, helps));
     const got = await describeFile(data);
-    if (!sameFile(got, want)) throw new Failure(`The backup in ${where} is damaged: ${name} differs from its manifest. Take a new backup.`);
+    if (!sameFile(got, want)) throw new Failure(`The backup in ${where} is damaged: ${name} differs from its manifest; ${helps ?? "take a new backup"}.`);
     if (expected && !sameFile(got, expected[name])) throw new Failure(`The saved file ${name} is not the one just read from the scope: save the backup again.`);
   }
   return manifest;
 }
 
-/* A whole backup against this unit; returns the CRC-32 of its internal flash file, which is what the loader is shown as proof. */
-async function verifyBackup(files, hello, where, expected = null) {
-  const manifest = await wholeBackup(files, where, expected);
+/* A whole backup against this unit; returns the CRC-32 of its internal flash file, which is what the loader is shown as proof. `helps` as
+   in wholeBackup. */
+async function verifyBackup(files, hello, where, expected = null, helps = null) {
+  const manifest = await wholeBackup(files, where, expected, helps);
   if (!isOfUnit(manifest, hello)) throw new Failure(`The backup in ${where} is of another scope: its chip and flash ids differ from this one's.`);
   if (manifest.files["internal.bin"].length !== hello.row("internal").length) {
     throw new Failure(`The backup in ${where} has another internal flash size than the loader reports.`);
@@ -622,7 +630,7 @@ async function readChosen(fileList) {
   return files;
 }
 
-// ---------------------------------------------------------------- REOWON.UPP (the reader; the layout is defined in installer/common/update_file.py)
+// ---------------------------------------------------------------- REOWON.UPP (the reader; the layout is defined in toolchain/package/update_file.py)
 const UPP = {FIELDS: 80, HEADER: 84, VERSION: 3, PARTS: 32, LOAD_ADDRESS: 72};       // offsets: the header CRC-32, the first part, the length/CRC-32 pairs, the load address
 
 function parseUpdateFile(blob) {

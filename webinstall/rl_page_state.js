@@ -10,7 +10,7 @@ const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup,
   singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, UNTESTED_DISPLAY, displayKind} = session;
 const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
-const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
+const {OriginalUnfit, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 
 // ---------------------------------------------------------------- what the page allows
 /* The state of the page (the object of Controller, below) -> what may be done now. `gates` is the one table: per action the
@@ -90,6 +90,7 @@ const RESTORE_NEXT = {
   confirm: "Confirm the risk of writing the bootloader, then press Write the original firmware.",
   press: "Press Write the original firmware: the rest is written.",
   start: "Press Write the original firmware.",
+  choose: "Choose another folder in step 4: a whole backup that was taken before the first install.",
 };
 // What the flash holds as it was read last (`s.flash`): a part of a firmware; then also a bootloader that may not start.
 const partOnly = (s) => !!s.flash && s.flash.boot !== "unknown" && wholeFirmware(s.flash) === null;
@@ -102,6 +103,8 @@ const isSingle = (s, area) => !!s.files[area] && !s.files[area].release;
 const singleFiles = (s) => SINGLE_AREAS.filter((area) => isSingle(s, area));
 // The way back is what the user does next: its original backup is chosen, and no file that it does not write.
 const restoreChosen = (s) => !!s.restore.original && !singleFiles(s).length;
+// The last steps of the way back, once the backup is proven: another folder for one that was refused, the risk, the button (`press` = its text).
+const pressStep = (s, press) => s.restore.original?.unfit ? {id: "chooseOriginal", text: RESTORE_NEXT.choose} : s.restore.confirmed ? {id: "restore", text: press} : {id: "restoreConfirm", text: RESTORE_NEXT.confirm};
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
 
 function gates(s) {
@@ -141,8 +144,7 @@ function blockedBy(s, action) {
   return blocking ? blocking[1] : null;
 }
 
-/* What leaving the page (closing the tab, reloading) would cost, or null when nothing is at stake. A write that runs stands before what an
-   earlier step left: that may say that the scope may be switched off. */
+// What leaving the page would cost, or null. A write that runs stands before what an earlier step left: that may say that the scope may be switched off.
 function leaveWarning(s) {
   const installs = s.busy === "install" && Object.keys(s.files).length > 0;
   if (s.busy === "restore") return RESTORE_RUNNING;
@@ -186,8 +188,7 @@ function starterStep(s) {
     ["chooseRelease", `${runs} Choose the release file REOWON.UPP, then press Start the loader.`];
 }
 
-// The next thing while the way back is begun and not ended. A state that was not read may be a bootloader that is half written,
-// unless the way back did not reach the bootloader.
+// The next thing while the way back is begun and not ended. A state that was not read may be a half-written bootloader, if the way back reached it.
 function restoreStep(s) {
   const bootWhole = s.flash ? s.flash.boot === "ours" : wayBackBeforeBoot(s);
   let prefix = !bootWhole ? "The way back is not finished: do not switch the scope off." : "The way back is not finished.";
@@ -197,7 +198,8 @@ function restoreStep(s) {
   if (s.link !== "connected") return step("connect", wayBackBeforeBoot(s) ? RESTORE_LOST_BEFORE_BOOT : RESTORE_LINK_LOST);
   if (s.batteryLow) prefix += ` ${CHARGE_FIRST}`;
   if (s.backup !== "proven") return step("restoreBackup", RESTORE_NEXT.backup);
-  return s.restore.confirmed ? step("restore", RESTORE_NEXT.press) : step("restoreConfirm", RESTORE_NEXT.confirm);
+  const {id, text} = pressStep(s, RESTORE_NEXT.press);
+  return step(id, text);
 }
 
 // What is missing for the install once the backup is proven: {id, text}. `s.fileProblem` names what the chosen files lack.
@@ -225,16 +227,14 @@ function loaderStep(s) {
   if (s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
   if (s.backup !== "proven") {
     if (s.afterCommit) return step("backup", "Take a new backup of the scope, or load the folder of an earlier one, then write the bootloader again.");
-    if (s.batteryLow && s.backup === "stale") {
+    if (s.batteryLow && (s.backup === "stale" || restoreChosen(s))) {
       return step("backup", `Take a new backup into another folder, then press ${restoreChosen(s) ? "Write the original firmware" : "Install again"}.`);
     }
     return step("backup", s.unwritten ? NEW_BACKUP_THEN_REST : partOnly(s) ? EITHER_BACKUP : s.backup === "stale" ? BACKUP_SENTENCE.stale :
       "Take a backup of the scope, or load the folder of an earlier one.");
   }
   if (s.afterCommit && !s.files.boot) return step("chooseBoot", "Choose the release file REOWON.UPP again in step 1, then write the bootloader again.");
-  if (restoreChosen(s)) {                                          // a release file that is chosen started the loader
-    return s.restore.confirmed ? step("restore", RESTORE_NEXT.start) : step("restoreConfirm", RESTORE_NEXT.confirm);
-  }
+  if (restoreChosen(s)) return pressStep(s, RESTORE_NEXT.start);   // a release file that is chosen started the loader
   return installStep(s);
 }
 
@@ -262,7 +262,7 @@ function nextStep(s) {
 
 // The control that the text of nextStep(s) names: an action of `gates` with a button, "confirm", "displayConfirm" or "restoreConfirm" (the box of a risk), "switch", or null.
 const CONTROL_OF = {connect: "connect", chooseRelease: "chooseRelease", startLoader: "startLoader", loadFiles: "loadFiles", chooseFiles: "chooseRelease", chooseBoot: "chooseRelease",
-  switch: "switch", confirmBoot: "confirm", confirmDisplay: "displayConfirm", install: "install", restoreConfirm: "restoreConfirm", restore: "restore"};
+  switch: "switch", confirmBoot: "confirm", confirmDisplay: "displayConfirm", install: "install", restoreConfirm: "restoreConfirm", restore: "restore", chooseOriginal: "chooseOriginal"};
 function nextControl(s) {
   const {id} = nextStep(s);
   if (id === "backup" || id === "restoreBackup") return s.folderSupported ? "backupFolder" : "backupDownload";
@@ -329,7 +329,7 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    display (what displayKind says of the last proven backup, or null), displayConfirmed (its question is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
-   restore (the way back: original = {name} of the chosen original backup or null, confirmed = its risk is confirmed, begun = one
+   restore (the way back: original = {name} of the chosen original backup or null, with `unfit` once it was refused as damaged or as none of the original firmware, confirmed = its risk is confirmed, begun = one
    stopped behind its first request and the scope is not known to be whole since,
       bootBegun = the bootloader may not be ours: a way back began to write it since the flash was read, or the flash read so), flash (what readUnitState read last, or null: not read). */
 class Controller {
@@ -391,8 +391,7 @@ class Controller {
     return {ok: true};
   }
 
-  /* The battery and the unfinished areas after a failure on an open link (the loader may have refused because of a reading that is newer
-     than the one shown) and after an install. An error here is not told: the user needs the first one, or the end of the install. False: the link was lost. */
+  /* The battery and the unfinished areas after a failure on an open link (the loader may have a newer reading than the page) and after an install. An error here is not told: the user needs the first one, or the end of the install. False: the link was lost. */
   async readUnitAgain() {
     if (!this.session) return true;                   // the app or the rescue is on the port: no loader to ask
     try { this.showStatus(await this.session.status()); } catch (err) {
@@ -467,8 +466,7 @@ class Controller {
     else this.set({progress: {what: e.what, area: e.area, done: e.done, total: e.total}});
   }
 
-  /* The bootloader was written and is the file's. This runs at the confirmation and not at the end of the step: a step that fails right
-     after it must find the state so. */
+  // The bootloader was written and is the file's. This runs at the confirmation, not at the end: a step that fails right after it must find the state so.
   bootConfirmedOnUnit() {
     const {length, crc} = this.pendingBoot;
     this.bootIsTheFiles(this.pendingBoot);
@@ -761,7 +759,8 @@ class Controller {
         const text = await restore(this.session, plan).catch((err) => this.readAfterStop(err));
         this.dropRelease();
         this.set({ended: text, restore: {...this.state.restore, begun: false}});
-      } finally { this.setRestore({confirmed: false}); }
+      } catch (err) { if (err instanceof OriginalUnfit) this.setRestore({original: {...this.state.restore.original, unfit: true}}); throw err; }
+      finally { this.setRestore({confirmed: false}); }
     });
   }
 
@@ -771,7 +770,9 @@ class Controller {
     this.setRestore({begun: true});
     if (!isLost(err)) {
       await ignoringErrors(async () => { await this.session.sayHello(longestPieceS(this.session.hello)); await this.readFlash(); });
-      if (this.state.flash && wholeFirmware(this.state.flash) === "original") this.set({message: ORIGINAL_FIRMWARE});
+      const whole = this.state.flash && wholeFirmware(this.state.flash);
+      if (whole === "original") this.set({message: ORIGINAL_FIRMWARE});
+      if (whole === "ours") this.set({backup: "none"});            // nothing was written: the backup is still the scope's, only the HELLO ended its proof
     }
     throw err;
   }

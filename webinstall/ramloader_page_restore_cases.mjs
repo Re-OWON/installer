@@ -303,13 +303,13 @@ CASES["restore: a piece of the original bootloader has the time of three pages, 
 const batteryFallsBefore = (area) => (progress) => {
   if (progress && progress.what === "check" && progress.area === area && progress.done === progress.total) unit.call({op: "unit", set: {battery_mv: 3000}});
 };
-async function batteryRefusal(area, core) {
+async function batteryRefusal(area, core, backup = "stale") {
   const page = await readyPage(core), {rig, c} = page;
   c.atProgress = batteryFallsBefore(area);
   const {text} = await rig.run(c.restoreOriginal());
   c.atProgress = null;
   assert.equal(text, TOO_LOW);
-  same([c.state.link, c.state.backup, c.state.batteryLow, c.state.error.todo], ["connected", "stale", true, banner(c)]);
+  same([c.state.link, c.state.backup, c.state.batteryLow, c.state.error.todo], ["connected", backup, true, banner(c)]);
   return page;
 }
 // Charged, a new backup, the press: the sentence of the battery goes at the press.
@@ -332,10 +332,36 @@ CASES[LOW_BEGUN] = async (core) => {
 
 const LOW_FIRST = "restore: the loader refuses the first write of the way back for a low battery: the next step names the button of the way back, not Install";
 CASES[LOW_FIRST] = async (core) => {
-  const page = await batteryRefusal("fpga_a", core), {c} = page;
+  const page = await batteryRefusal("fpga_a", core, "none"), {c} = page;
   same([c.state.restore.begun, c.state.error.now], [false, NOTHING_WRITTEN]);
   assert.equal(banner(c), `${CHARGE} Take a new backup into another folder, then press ${BUTTON}.`);
   await chargedAgain(page);
+};
+
+CASES["restore: a refusal before the first write, not for a low battery: the page does not say that the scope was written, and takes the same backup again"] = async (core) => {
+  const {rig, c, start, present} = await readyPage(core);
+  c.atProgress = (progress) => { if (progress && progress.what === "check" && progress.done === progress.total) unit.call({op: "unit", set: {battery_mv: 0}}); };
+  assert.equal((await rig.run(c.restoreOriginal())).ok, false);
+  c.atProgress = null;
+  same([c.state.link, c.state.error.now, c.state.error.todo], ["connected", NOTHING_WRITTEN, banner(c)]);
+  assert.ok(!banner(c).includes("was written after"), banner(c));
+  await unit.call({op: "unit", set: {battery_mv: 4000}});
+  ok(await rig.run(c.loadFolder(present)));
+  ok(c.setRestoreConfirmed(true));
+  ok(await rig.run(c.restoreOriginal()));
+  endedAt(c, start);
+};
+
+CASES["restore: a damaged folder of the original backup: the text and the next step ask for another folder, never for a new backup"] = async (core) => {
+  const {rig, c, original} = await readyPage(core), files = await new RL.FolderStore(original).readAll();
+  const damaged = Object.entries(files).map(([name, data]) => fileOf(name, name === "internal.bin" ? data.with(0x20000, data[0x20000] ^ 1) : data));
+  ok(await rig.run(c.chooseOriginalFiles(damaged)));
+  ok(c.setRestoreConfirmed(true));
+  const {text} = await rig.run(c.restoreOriginal());
+  assert.ok(text.includes("damaged") && text.includes("another copy") && !text.toLowerCase().includes("take a new backup"), text);
+  same([RL.nextStep(c.state).id, RL.nextControl(c.state), c.state.error.todo, writes(rig)], ["chooseOriginal", "chooseOriginal", banner(c), 0]);
+  ok(await rig.run(c.chooseOriginalFolder(original)));
+  assert.equal(RL.nextStep(c.state).id, "restoreConfirm");
 };
 
 // ---- the reasons beside the button, the first that fails: the page sends nothing

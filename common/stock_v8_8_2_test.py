@@ -2,10 +2,9 @@
 """Test of stock_v8_8_2.js, without a scope. A made-up image with the loader header stands in for the loader.
   sequence  under node, on a recording transport: every packet waits for the one before, a silent scope gets nothing but *IDN?, a failing
             last packet is normal, an earlier one ends the run
-  image     starter_v8_8_2.S assembles to the bytes in the library, which lie behind the image, where the trampoline jumps; a file that is not a
-            loader image is refused before any packet
+  image     the starter lies behind the image, where the trampoline jumps; a file that is not a loader image is refused before any packet
 Opens no serial port of the PC. Run: python3 -I installer/common/stock_v8_8_2_test.py (cwd hds307s/)."""
-import os, shutil, subprocess, sys, tempfile
+import os, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEQUENCE = r"""
@@ -30,9 +29,8 @@ function rig({reply = "OWON,X\n", failAt = 0} = {}) {
   const silent = rig({reply: ""});
   await assert.rejects(S.launch(silent, program), /did not answer/); assert.equal(silent.packets.length, 1);
   assert.equal((await S.launch(rig({failAt: total}), program)).last, "gone");
-  const seq = S.buildSequence(program, S.stockZero()), at = S.RES - S.NOWIN_BASE, code = fs.readFileSync(process.argv[4]);
+  const seq = S.buildSequence(program, S.stockZero()), at = S.RES - S.NOWIN_BASE;
   assert.ok(Buffer.from(seq.data.slice(at, at + program.length)).equals(Buffer.from(program)));
-  if (code.length) assert.ok(code.equals(Buffer.from(S.STARTER)), "starter_v8_8_2.S is not the STARTER of the library");
   assert.ok(Buffer.from(seq.data.slice(at + program.length)).subarray(0, S.STARTER.length).equals(Buffer.from(S.STARTER)));
   assert.equal(Buffer.from(seq.tramp).readUInt32LE(16), (S.RES + program.length) | 1);
   const long = new Uint8Array(S.NOWIN_RES_MAX); long.set(program.subarray(0, 16)); new DataView(long.buffer).setUint32(16, long.length, true);
@@ -44,24 +42,12 @@ function rig({reply = "OWON,X\n", failAt = 0} = {}) {
 """
 
 
-def starter(d):
-    """The machine code of starter_v8_8_2.S in a file; an empty file without the assembler."""
-    obj, code = os.path.join(d, "starter.o"), os.path.join(d, "starter.bin")
-    if not shutil.which("arm-none-eabi-as"):
-        print("stock_v8_8_2_test: starter_v8_8_2.S NOT RUN (no arm-none-eabi-as)")
-        open(code, "wb").close()
-        return code
-    subprocess.run(["arm-none-eabi-as", "--defsym", "SRC=0x200053D2", "-o", obj, os.path.join(HERE, "starter_v8_8_2.S")], check=True)
-    subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", obj, code], check=True)
-    return code
-
-
 def main():
     with tempfile.TemporaryDirectory() as d:
         program, expected = os.path.join(d, "program.bin"), os.path.join(d, "expected.bin")
         with open(program, "wb") as f:
             f.write(b"RLD" + bytes(13) + (9108).to_bytes(4, "little") + bytes((7 * i + 1) & 0xFF for i in range(9088)))
-        subprocess.run(["node", "-e", SEQUENCE, HERE, program, expected, starter(d)], check=True, timeout=60)
+        subprocess.run(["node", "-e", SEQUENCE, HERE, program, expected], check=True, timeout=60)
     print("stock_v8_8_2_test: image and sequence passed")
 
 

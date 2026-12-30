@@ -20,6 +20,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "common"))
+sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "package"))
 sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "flash"))
 sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "bitstream"))
 import flashmap  # noqa: E402

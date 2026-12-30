@@ -13,6 +13,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "common"))
+sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "package"))
 import ramloader_header as H  # noqa: E402
 import ramloader_header_test as HT  # noqa: E402
 import ramloader_pin as P  # noqa: E402

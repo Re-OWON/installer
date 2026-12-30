@@ -25,7 +25,7 @@
   var PATCH2_HEX= "05490020c8800138088040f25067c2f20007024b184700bf4ae8002041020308";
   // trampoline TEMPLATE (20 B, assembled from the owner's tramp source); word[16:20] = the address of the starter
   var TRAMP_TEMPLATE_HEX = "002002490860024b184700bf3c050020d3530020";
-  // starter (108 B, machine code of starter_v8_8_2.S): copies the loader image to its link address 0x20002000 and enters it
+  // starter (108 B): stops interrupts and DMA, copies the loader image from RES to its link address 0x20002000 and enters it
   var STARTER_HEX = "72b641f21400c4f20200016841f003010160002140f20800c4f20200072201601430013afbd140f20840c4f20200052201601430013afbd145f2d230c2f20000" +
     "42f20001c2f20001026902f1030222f0030210f8013b01f8013b013af9d142f20000c2f20000c16808440047";
   var TXT_CMD_STR = ":DOWNload:TXT ON"; // stock command that starts the TXT handler

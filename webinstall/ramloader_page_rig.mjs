@@ -290,7 +290,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     try { return await newUnit(); } finally { Object.assign(unit.chips, ours); }
   }
 
-  // A release file: the header of installer/common/update_file.py over five parts.
+  // A release file: the header of toolchain/package/update_file.py over five parts.
   function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94), restore = fpgaBlob(15000, 95)} = {}, loadAddress = 0x08006000) {
     const parts = [loader, boot, app, fpga_a, restore], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
     head.set(new TextEncoder().encode(ORACLE.upp.magic)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(RL.UPP.LOAD_ADDRESS, loadAddress, true);

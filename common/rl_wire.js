@@ -6,7 +6,7 @@
 const RLWire = (() => {
 // ---------------------------------------------------------------- constants
 // The loader has these numbers too (ramloader/src/protocol/): installer/agreement/tests/agreement/client_constants.rs compares them, and
-// installer/agreement/tests/cdc/main.rs USB. The waits, the resends, the piece size and TOOL (but PACKAGE_MAGIC: installer/common/update_file.py)
+// installer/agreement/tests/cdc/main.rs USB. The waits, the resends, the piece size and TOOL (but PACKAGE_MAGIC: toolchain/package/update_file.py)
 // are of this program alone.
 const SYNC = [0xD5, 0xA5, 0x52, 0x4C];
 const WIRE = {

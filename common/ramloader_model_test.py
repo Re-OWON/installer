@@ -182,7 +182,7 @@ def test_constants_and_areas_are_those_of_the_loader_source():
 def test_slot_b_of_the_loader_is_the_one_of_the_fpga():
     """The fault: a restore image written where the FPGA does not look for it, so a scope with a broken slot A stays dark."""
     sys.path.insert(0, os.path.join(HERE, "..", "firmware", "fpga"))
-    from hds307s.flash_map import RELOAD_SLOTS
+    from common.flash_map import RELOAD_SLOTS
     assert Source("fpga_image.rs").SLOT_B == RELOAD_SLOTS["B"][1] << 16
 
 

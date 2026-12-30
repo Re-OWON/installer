@@ -14,7 +14,7 @@ import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 INSTALLER = os.path.dirname(HERE)
-sys.path[:0] = [HERE, os.path.join(HERE, "..", "firmware", "toolchain", "flash")]
+sys.path[:0] = [HERE] + [os.path.join(HERE, "..", "firmware", "toolchain", tool) for tool in ("flash", "package")]
 import flashmap  # noqa: E402
 import loader_on_pty as L  # noqa: E402
 import update_file  # noqa: E402
