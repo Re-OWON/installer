@@ -93,7 +93,7 @@ test("controller: no write before a proven backup; a saved backup is proven only
   const {rig, c} = await connectedPage(), image = appBlob(3000, 41);
   ok(await choosePart(c, "app", image));
   const before = await asked(rig);
-  blockedWith(await c.install(), "Nothing is written before a backup");
+  blockedWith(await c.install(), "Take a backup first");
   assert.deepEqual(await asked(rig), before);
   ok(await rig.run(c.backupDownload()));
   assert.equal(c.state.backup, "saved");
@@ -112,5 +112,5 @@ test("controller: no write before a proven backup; a saved backup is proven only
   const none = await newUnit(), other = controllerOn(none);
   ok(await none.run(other.connect()));
   await choosePart(other, "app", image);
-  blockedWith(await other.install(), "Nothing is written before a backup");
+  blockedWith(await other.install(), "Take a backup first");
 });

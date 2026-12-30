@@ -46,9 +46,9 @@ const REST_NOT_CHOSEN = "The scope does not have every file of the install yet: 
 const NEW_BACKUP_THEN_REST = "Take a new backup into another folder, then press Install: the rest is written.";
 const CHARGE_FIRST = "The battery was too low to write flash: leave the scope connected until it is charged.";
 const BACKUP_SENTENCE = {
-  none: "Nothing is written before a backup of the scope has been read back from the disk and found equal: take a backup first, or load the folder of an earlier one.",
+  none: "Take a backup first, or load the folder of an earlier one.",
   saved: "The backup files are saved but not compared with the scope yet: choose the saved files again.",
-  stale: "The scope was written after this backup, so the backup no longer shows the scope as it is: take a new backup first.",
+  stale: "The scope was written after this backup: take a new backup first.",
 };
 const CONFIRM_RISK = "Confirm first that you know the risk of writing the bootloader.";
 // `questions`: as installGate of rl_report.js gives them.

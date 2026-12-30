@@ -207,7 +207,7 @@ const RLPage = (() => {
 
   function buildConnect() {
     const body = el("div", {},
-      el("p", {}, "Connect the scope with the USB cable; if it is off, switch it on. Press Connect and choose the scope in the list of the browser."),
+      el("p", {}, "Press Connect and choose the scope in the list of the browser."),
       el("div", {class: "row"}, el("span", {class: "pill", "data-id": "link"}), button("Connect", "connect", () => controller.connect())),
       buildUpdate(),
       el("ul", {class: "files"}, fileRow("release", "Release file (REOWON.UPP)", (file) => controller.chooseRelease(file), () => controller.removeRelease())),
@@ -273,12 +273,12 @@ const RLPage = (() => {
       el("p", {"data-id": "display", hidden: ""}),
       el("div", {"data-id": "question", hidden: ""},
         el("p", {"data-id": "questionText"}),
-        el("label", {class: "check"}, questionConfirm, el("span", {}, "Yes, install on this scope all the same."))),
+        el("label", {class: "check"}, questionConfirm, el("span", {}, "Install on this scope all the same."))),
       el("div", {"data-id": "risk", hidden: ""},
         el("p", {}, "The bootloader starts everything else. If the cable or the battery fails while it is written, the scope may not start again."),
         el("label", {class: "check"}, confirm, el("span", {}, RISK_UNDERSTOOD))),
       el("div", {class: "row"}, install),
-      el("p", {class: "muted small"}, "Calibration data and option bytes are only read, never written.")));
+      el("p", {class: "muted small"}, "Calibration data and option bytes are never written.")));
   }
 
   // The app for an original backup that was taken after the update by our Scope.upp.
@@ -300,16 +300,15 @@ const RLPage = (() => {
     remove.setAttribute("aria-label", "Remove: the original backup");
     ui.restoreConfirm = confirm;
     return card("restore", 4, "Back to the original firmware", el("div", {},
-      el("p", {}, "This writes the original firmware back from the backup taken before the first install on this scope: FPGA slot A, the app, then the bootloader. " +
-        "The Re:OWON firmware is gone after it. The drive and FPGA slot B are not written."),
-      el("p", {}, "It needs two backups: the one from before the first install, chosen here, and a new one of the scope as it is now, taken in step 2 into another folder."),
+      el("p", {}, "This writes the original firmware back: FPGA slot A, the app, then the bootloader. The drive and FPGA slot B are not written."),
+      el("p", {}, "It needs two backups: the one from before the first install on this scope, chosen here, and a new one, taken in step 2 into another folder."),
       el("div", {class: "row", "data-id": "originalFolder"},
         button("Choose the folder of the original backup…", "chooseOriginal", () => pickFolder("read", (dir) => controller.chooseOriginalFolder(dir)))),
       el("ul", {class: "files"},
         el("li", {"data-id": "originalFiles"}, el("label", {for: "original-files"}, "Files of the original backup"), el("span", {class: "chosen"}, gated("chooseOriginal", files, why()))),
         el("li", {"data-id": "originalChosen", hidden: ""}, el("span", {}, "Original backup"), el("span", {class: "chosen"}, el("span", {class: "name", "data-id": "originalName"}), remove))),
       buildOwonFile(),
-      el("p", {}, "The bootloader is written last. If the cable or the battery fails while it is written, the scope may not start again. " +
+      el("p", {}, "If the cable or the battery fails while the bootloader is written, the scope may not start again. " +
         "In two short moments of that write a power cut leaves a scope that does not start at all; it then needs the opened case and a debug probe."),
       el("label", {class: "check"}, confirm, el("span", {}, RISK_UNDERSTOOD)),
       el("div", {class: "row"}, button("Write the original firmware", "restore", () => controller.restoreOriginal(), "danger"))));
@@ -318,8 +317,7 @@ const RLPage = (() => {
   function build(host) {
     ui.rows = {};
     host.replaceChildren(buildTop(), buildConnect(), buildBackup(), buildInstall(), buildRestore(), el("footer", {},
-      el("p", {}, "This page runs on your computer and sends nothing anywhere. Opened from the web, it loads the release file from there."),
-      el("p", {}, "Backups and files stay on your disk. Close this page when you are done.")));
+      el("p", {}, "Opened from the web, this page loads the release file from there.")));
     // the reasons sit beside their controls: move them after the control
     for (const {control, reason} of ui.gated) control.after(reason);
   }
@@ -341,7 +339,7 @@ const RLPage = (() => {
       loader: `Sending the loader to the scope: ${p.done} of ${p.total} lines.`,
       link: `Reading the link to the ADC for report.txt. This takes about ${p.seconds} seconds.`,
       signal: RLStart.SIGNAL_QUESTION, curves: "Reading the curves of CH1 and CH2 for report.txt. This takes up to two minutes.",
-      "loader-wait": "The loader is sent. The page waits until it runs on the scope.", read: `Reading ${p.area}:${part}`, check: `Checking ${label(p.area)} in the loader before writing:${part}`,
+      "loader-wait": "The page waits until the loader runs on the scope.", read: `Reading ${p.area}:${part}`, check: `Checking ${label(p.area)} in the loader before writing:${part}`,
       write: `Writing ${label(p.area)}:${part}`, boot: `Sending the bootloader to the loader:${part}`,
       commit: `The loader writes the bootloader by itself. This takes up to ${Math.round(p.deadlineS || 0)} seconds.`,
     };
@@ -422,7 +420,7 @@ const RLPage = (() => {
     const card = ui.cards.install, known = s.backup === "proven" && !!s.gate && !s.gate.stop;
     show(text("display", card), known); set(text("display", card), known ? s.gate.display.text : "");
     const ask = known && RL.questionAsked(s);
-    show(text("question", card), ask); set(text("questionText", card), ask ? `${RL.askedText(s.gate.questions, ".")} Do you want to go on?` : "");
+    show(text("question", card), ask); set(text("questionText", card), ask ? RL.askedText(s.gate.questions, ".") : "");
     ui.questionConfirm.checked = s.questionConfirmed; ui.questionConfirm.disabled = !RL.allowedActions(s).setQuestionConfirmed;
   }
 

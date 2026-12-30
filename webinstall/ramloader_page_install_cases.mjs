@@ -138,7 +138,7 @@ test("controller: after the restart a new backup is asked for; the old one is no
   await connectAgain();
   assert.equal((await rig.run(c.loadFolder(first))).ok, false);
   await c.chooseFile("drive", fileOf("d.bin", blob(100, 50)));
-  blockedWith(await c.install(), "no longer shows the scope");
+  blockedWith(await c.install(), "The scope was written after this backup");
   assert.equal(RL.nextStep(c.state).id, "backup");
   const dir = new MemDir();
   ok(await rig.run(c.backupFolder(dir)));
@@ -324,7 +324,7 @@ test("battery: any failed action on an open link reads it again; an action that 
   assert.ok(c.state.error.text.includes("No finished backup"), c.state.error.text);
   assert.equal(c.state.unit.batteryMv, 3100);
   const sent = rig.written.length;
-  blockedWith(await c.install(), "Nothing is written before a backup");
+  blockedWith(await c.install(), "Take a backup first");
   assert.equal(rig.written.length, sent);
 });
 
