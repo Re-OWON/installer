@@ -3,7 +3,7 @@
    chosen loader file is the one of the page, and rl_start.js run over a Web Serial port. Loaded after rl_wire.js, rl_session.js and rl_start.js, before rl_page_port.js and rl_page_state.js. */
 const RLPageStart = ((wire, starter, stock, StockTransport) => {
 const {USB, Failure, reasonOf, parsePin, sha256Hex} = wire;
-const {START, STARTERS, checked, connectLoader, reachLoader, start} = starter;
+const {START, STARTERS, checked, askLink, connectLoader, reachLoader, start} = starter;
 const {STOCK_PRODUCT, UPDATE_GUIDE, updateFileName, stopSentence, startNote, askStock, identifyStock, updateFileText} = stock;
 
 const WRONG_LOADER_FILE = "The loader in this file is not the one of this page: take the page and the file of the same release.";
@@ -84,9 +84,11 @@ async function listedLoader(port) {
 
 /* Sends `image` to the program `name` ("app" or "rescue") on the open `port` (a WebSerialPort) and starts it. True: the loader's port was
    listed, it is open and has said HELLO. False: it is not listed, the user must choose it. A Failure says why nothing was started.
-   `onLine(done, total)` hears every line that is sent, `onWait()` that the port of the loader is waited for. */
-async function startLoader(port, name, image, {onLine, onWait}) {
+   `onLine(done, total)` hears every line that is sent, `onWait()` that the port of the loader is waited for, `onLink(seconds)` that the link to
+   the ADC is read and how long that takes, `onAsked({link})` what the app said about it, for report.txt. */
+async function startLoader(port, name, image, {onLine, onWait, onLink, onAsked}) {
   const total = checked(image).length;
+  if (name === "app") onAsked({link: await askLink({transport: port.transport, clock: port, onRead: onLink})});
   const transport = {
     receive: (ms) => port.transport.receive(ms),
     send: (bytes) => {

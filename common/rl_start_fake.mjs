@@ -15,15 +15,25 @@ export function makeImage(length = 300, link = 0x20002000) {
 }
 export const uncheckedImage = () => { const image = makeImage(); image.fill(0, 28, 32); return image; };
 
+// The answers to the lines of askLink: `fpga` of mcu/console/src/reply/screen.rs (the line of its test), `note` of keys.rs, `reg` of bus.rs.
+const LINK_ROWS = {
+  "FPGA?": () => "%FPGA 49 1 30e1 4 1 beef 30e1 4 match 1111 2222 1 fff",
+  "NOTE?": () => "NOTE - -",
+  "REG?": (regs, n) => `%REG ${n.toString(16)} ${(regs[n] ?? 0).toString(16)}`,
+  REG: (regs, n, value) => { regs[n] = value; return `%REG ${n.toString(16)} ${value.toString(16)}`; },
+};
+
 /* The console of a starter as a {send, receive} transport. The app (console_ram_loader and take_pass of
    mcu/fw/src/console_cmd/ram_loader.rs) names the row in its refusals, drops a take after 5 s and restarts after an ended take: the port goes
    once the answer is read. The rescue (mcu/boot/src/load.rs) names no row, has no time-out, and first gives a held answer to the line of a
    modem probe. `fault` {kind, line}: double (line n is taken twice), silent (no answer to line n), stall (before line n: 6 s for the app, a
    USB suspend for the rescue), gone (the port goes at line n), dropping (the take is gone before every line). `go`: the answer to RAMLOADGO,
-   `lost` true: the port goes before that answer is read. `whole`: receive waits its whole ms, as in a browser. */
+   `lost` true: the port goes before that answer is read. `whole`: receive waits its whole ms, as in a browser.
+   The app also has the lines of askLink: `regs` {number: value} the FPGA registers (REG writes them too; one that is not named reads 0), `mute` the
+   lines that get no answer, `cut` a line whose first send throws LinkLost while the port stays. */
 export class FakeConsole {
-  constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false} = {}) {
-    Object.assign(this, {starter, clock, fault, go, lost, begin, whole});
+  constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false, regs = {}, mute = [], cut = null} = {}) {
+    Object.assign(this, {starter, clock, fault, go, lost, begin, whole, regs: {...regs}, mute, cut});
     this.app = starter.name === "app"; this.held = this.app ? "" : "ERR syntax\r\n";
     this.sent = []; this.out = ""; this.taking = this.gone = this.leaving = this.released = false;
     this.length = this.last = this.line = 0; this.staged = [];
@@ -34,7 +44,8 @@ export class FakeConsole {
     const command = String.fromCharCode(...bytes);
     assert.match(command, /^[^\n]+\n$/);
     this.sent.push(command.trimEnd());
-    const answer = this.answer(...command.trimEnd().split(" "));
+    if (command.trimEnd() === this.cut) { this.cut = null; throw new LinkLost("The serial port refused the data (EIO): check the cable."); }
+    const answer = this.mute.includes(command.trimEnd()) ? null : this.answer(...command.trimEnd().split(" "));
     if (this.gone) throw new LinkLost("The serial port refused the data (EIO): check the cable.");
     if (answer !== null) this.out += `${this.held}${answer}\r\n`;
     this.held = "";
@@ -54,6 +65,7 @@ export class FakeConsole {
   answer(word, ...args) {
     if (word === "RAMLOADW") this.lineFault();
     if (this.app && this.taking && this.clock.t - this.last >= TAKE_TIMEOUT_S) this.taking = false;
+    if (this.app && Object.hasOwn(LINK_ROWS, word)) return LINK_ROWS[word](this.regs, ...args.map(Number));
     switch (word) {
       case "RAMLOAD": return this.beginTake(Number(args[0]));
       case "RAMLOADW": return this.write(parseInt(args[0], 16), Buffer.from(args[1], "hex"));

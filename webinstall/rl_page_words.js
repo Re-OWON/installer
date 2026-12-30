@@ -2,7 +2,7 @@
 /* The sentences of the web page that say what the user does next, what blocks a step and what a cut step leaves; rl_page_state.js decides which
    of them holds. Loaded after rl_session.js, before rl_page_state.js. */
 const RLPageWords = ((session) => {
-const {switchOffClause, UNTESTED_DISPLAY} = session;
+const {switchOffClause, UNTESTED_DISPLAY, AREA_LABEL, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT} = session;
 
 const BUSY = "Another step is still running: wait until it has finished.";
 const NOT_CONNECTED = "The scope is not connected: connect first.";
@@ -76,12 +76,22 @@ const RESTORE_NEXT = {
   choose: "Choose another folder in step 4: a whole backup that was taken before the first install.",
 };
 
+// The end of an install.
+const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
+const END_TEXT = {[ENDS.RESTARTED]: "The scope restarted and runs the Re:OWON firmware. You can unplug it.", [ENDS.RESTARTED_NEW_IMAGE]: NEW_IMAGE_TEXT,
+  [ENDS.SWITCHED_OFF]: SWITCHED_OFF_TEXT, [ENDS.NO_ANSWER]: NO_ANSWER_TEXT};
+const BOOT_THERE = "The bootloader of this file was in the scope already and was not written again.";
+/* The end of an install behind which the scope would start no app: `area` ("app" or "boot") is not whole, so nothing was restarted.
+   `proven`: the backup is still the scope's, so the next Install asks for no new one. */
+const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AREA_LABEL[area]} is not whole: ${switchOffClause(area)}. ` +
+  `Next, choose the release file REOWON.UPP in step 1${proven ? "" : ", take a new backup into another folder"} and press Install.`;
+
 return {
   BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, CONFIRM_DISPLAY, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
-  RESTORE_NEXT, NO_OWON_FILE,
+  RESTORE_NEXT, NO_OWON_FILE, installedText, END_TEXT, BOOT_THERE, NOT_RESTARTED,
 };
 })(typeof module === "object" ? require("../common/rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLPageWords;

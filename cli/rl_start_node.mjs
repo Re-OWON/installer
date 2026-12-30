@@ -19,6 +19,7 @@ const STOCK_BAUD = 115200;        // the original firmware's USB-CDC rate
 // A real clock for the loader wait, in seconds; the console starters use their NodeSerialPort for this.
 const clock = {now: () => performance.now() / 1000, sleep: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000))};
 
+const readsLink = (seconds) => `Reading the link to the ADC for report.txt. This takes about ${seconds} seconds.`;
 const USAGE = `usage: reowon.mjs [--port PATH] start FILE [--backup DIR] [--console PATH] [--dry]
   start FILE       take the RAM loader of the release file (REOWON.UPP) to one scope and start it; the starter is found by its USB id:
     the app        the scope running the Re:OWON app
@@ -126,7 +127,7 @@ function commandLine(argv) {
   return good ? {file: parsed.positionals[1], backup, console: named, port, dry: only} : null;
 }
 
-// Gives the answers of the original firmware for report.txt, or null: our own firmware started the loader, or nothing was started.
+// Gives the answers for report.txt: of the original firmware, or {link} of our app for a backup that follows; null: none was asked.
 async function run(line, binding, say) {
   if (line.backup !== null && await new DiskFolder(line.backup).manifest() !== null) {
     throw new Failure(`The folder ${line.backup} already holds a backup: nothing was started, choose another folder.`);
@@ -151,8 +152,10 @@ async function run(line, binding, say) {
         : access(line.port).then(() => [{path: line.port}], () => [])),
       connect: (port) => { loaderPort = new NodeSerialPort(binding, port.path); return RLStart.connectLoader(loaderPort); },
     };
+    const asked = chosen.starter === STARTERS.app && line.backup !== null
+      ? {link: await RLStart.askLink({transport: starterPort, clock: starterPort, onRead: (seconds) => say(readsLink(seconds))})} : null;
     await RLStart.start(image, chosen.starter, {transport: starterPort, clock: starterPort, say, loader});
-    return null;
+    return asked;
   } finally {
     await starterPort.close();
     if (loaderPort) await loaderPort.close();

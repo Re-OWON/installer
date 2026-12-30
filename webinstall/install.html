@@ -329,6 +329,7 @@ const RLPage = (() => {
     const part = p.total ? ` ${bytes(p.done)} of ${bytes(p.total)} (${Math.floor(100 * p.done / p.total)} %)` : "";
     const lines = {
       loader: `Sending the loader to the scope: ${p.done} of ${p.total} lines.`,
+      link: `Reading the link to the ADC for report.txt. This takes about ${p.seconds} seconds.`,
       "loader-wait": "The loader is sent. The page waits until it runs on the scope.", read: `Reading ${p.area}:${part}`, check: `Checking ${label(p.area)} in the loader before writing:${part}`,
       write: `Writing ${label(p.area)}:${part}`, boot: `Sending the bootloader to the loader:${part}`,
       commit: `The loader writes the bootloader by itself. This takes up to ${Math.round(p.deadlineS || 0)} seconds.`,

@@ -20,6 +20,14 @@ const START = {
 // The header of a loader image, ramloader/src/image_header.rs (its lengths: LOADER_LIMITS of rl_wire.js).
 const IMAGE_HEADER = {MAGIC: 0xD2444C52, FORMAT: 1, LINK_ADDR: 0x20002000, CRC_AT: 28};
 const REPLY_PREFIXES = ["RAMLOAD", "ERR"];
+/* What askLink reads: registers of the FPGA in decimal (fpga/scope/regmap_v3.py); the board code is bits 15:8 of BOARD_AT. */
+const LINK = {
+  BOARD_AT: 5, BOARD: 1,             // the board of the HDS2102 and the HDS310S
+  FACTS: [6, 73, 74, 225, 237, 238, 239],
+  WATCHED: [225, 239], WATCH_S: 20, EVERY_S: 0.5,
+  SNAP: 232, PICK: 226, PICKS: 8, PICK_STEP: 16, LANES: [233, 234, 235, 236],
+  SECOND_LINE_S: 0.2,                // FPGA? has a second line when only a power-on loads slot A
+};
 // The rescue's answers to a line that is not ours, e.g. the AT text of a program that looks for modems.
 const STRAY = ["ERR syntax", "ERR too long"];
 const SWITCH_OFF_ON = "switch the scope off and on again, it then starts as usual";
@@ -112,26 +120,68 @@ class ConsoleLines {
     }
   }
 
-  async answer(end) {
+  async answer(end, prefixes) {
     for (;;) {
       const line = await this.next(end);
-      if (line === null || REPLY_PREFIXES.some((prefix) => line.startsWith(prefix))) return line;
+      if (line === null || prefixes.some((prefix) => line.startsWith(prefix))) return line;
     }
   }
 
   // One command and its answer, null for none within ANSWER_S. What arrived before is dropped; a held answer to a line of somebody else
   // comes first and is passed over, ours then has ANSWER_S again.
-  async ask(command) {
+  async ask(command, prefixes = REPLY_PREFIXES) {
     this.text = "";
     while ((await this.transport.receive(0)).length) { /* dropped */ }
     const end = this.clock.now() + START.ANSWER_S;
     await this.send(command);
-    let line = await this.answer(end);
+    let line = await this.answer(end, prefixes);
     if (!STRAY.includes(line)) return line;
     const again = this.clock.now() + START.ANSWER_S;
-    while (STRAY.includes(line)) line = await this.answer(again);
+    while (STRAY.includes(line)) line = await this.answer(again, prefixes);
     return line;
   }
+}
+
+// ---------------------------------------------------------------- the link to the ADC
+// The start of the answer to a line of askLink. A register is named in it, so an answer that comes late is not taken for the one of the next line.
+function linkAnswers(command) {
+  const [word, register] = command.split(" ");
+  return [register === undefined ? {"FPGA?": "%FPGA ", "NOTE?": "NOTE "}[word] : `%REG ${Number(register).toString(16)} `, "ERR"];
+}
+
+/** What our app says about the link between the ADC and the FPGA, for report.txt: each line that was sent with its answer, unchanged; null on a
+ *  board without that link. Asked before the take: the loader restarts the processor. transport, clock: as start; onRead(seconds): the
+ *  reading begins and takes about so long. */
+async function askLink({transport, clock, onRead}) {
+  const lines = new ConsoleLines(transport, clock), told = [];
+  const ask = async (command) => {
+    let answer = null, second = null;
+    try {
+      answer = await lines.ask(command, linkAnswers(command));
+      if (command === "FPGA?" && answer !== null) second = await lines.next(clock.now() + LINK.SECOND_LINE_S);
+    } catch (err) { if (!(err instanceof LinkLost)) throw err; }
+    told.push(`${command} -> ${answer ?? "no answer"}`, ...(second ? [second] : []));
+    return answer;
+  };
+  await ask("FPGA?");
+  const board = /^%REG \w+ ([0-9a-f]+)$/.exec(await ask(`REG? ${LINK.BOARD_AT}`));
+  if (board === null || parseInt(board[1], 16) >> 8 !== LINK.BOARD) return null;
+  onRead(LINK.WATCH_S);
+  await ask("NOTE?");
+  for (const register of LINK.FACTS) await ask(`REG? ${register}`);
+  const begin = clock.now();
+  for (let at = 0; at < LINK.WATCH_S && clock.now() < begin + LINK.WATCH_S; at += LINK.EVERY_S) {
+    await clock.sleep(Math.max(0, begin + at - clock.now()));
+    for (const register of LINK.WATCHED) await ask(`REG? ${register}`);
+  }
+  try {
+    await ask(`REG ${LINK.SNAP} 0`);
+    for (let n = 0; n < LINK.PICKS; n++) {
+      await ask(`REG ${LINK.PICK} ${n * LINK.PICK_STEP}`);
+      for (const register of LINK.LANES) await ask(`REG? ${register}`);
+    }
+  } finally { await ask(`REG ${LINK.PICK} 0`); }
+  return told;
 }
 
 // ---------------------------------------------------------------- the take
@@ -255,6 +305,6 @@ async function start(image, starter, {transport, clock, say, loader}) {
   return reachLoader({clock, say, loader});
 }
 
-return {START, IMAGE_HEADER, STARTERS, RESCUE_REFUSALS, checked, waitLoader, connectLoader, reachLoader, start};
+return {START, IMAGE_HEADER, STARTERS, RESCUE_REFUSALS, checked, askLink, waitLoader, connectLoader, reachLoader, start};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLStart;

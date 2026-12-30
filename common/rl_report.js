@@ -14,6 +14,7 @@ const DRIVE_IDS = ["c22017", "c84017"], FPGA_FLASH_BYTES = 0x200000;
 const DRIVE_BYTES = 0x800000;                             // what a backup holds of a drive: ramloader/src/layout.rs, the area DRIVE
 const SEND_REPORT = "nothing was written. You can send us report.txt: see INSTALL.md.";
 const NOT_ASKED = "not asked in this run";
+const LINK_HEADING = "ADC link: each line that was sent and the answer of the scope. The numbers behind %REG are hexadecimal.";
 
 const crcText = (bytes) => hex8(crc32(bytes)).toUpperCase();
 const hexText = (n, digits) => n.toString(16).toUpperCase().padStart(digits, "0");
@@ -67,16 +68,16 @@ function usedLength(bytes) {
 }
 
 /* `files`: name -> bytes of a whole backup. `asked`: {idn, tag, version} of identifyStock, or null when this run did not start the loader from the
-   original firmware (a page that was loaded again, a backup of its own). `gate`: installGate of the files. */
+   original firmware (a page that was loaded again, a backup of its own), or {link} of our app: askLink of rl_start.js. `gate`: installGate of the files. */
 function reportText(files, asked, {reasons, display}) {
   const internal = files["internal.bin"], {model, tag} = identityOf(internal), manifest = manifestOf(files);
   const fpga = manifest.files["fpga.bin"] ? files["fpga.bin"].subarray(0, FPGA_IMAGE_BYTES) : null;       // a folder may hold a file of a broken backup
   const code = internal.subarray(0, ORIGINAL.codeBytes), known = !bootloaderUnknown(internal, manifest.areas);
   return [
     "Report of a scope, made with its backup. It does not hold the serial number.",
-    `*IDN?: ${asked ? asked.idn : NOT_ASKED}`,
-    `:MODel?: ${asked && asked.tag !== null ? asked.tag : NOT_ASKED}`,
-    `Version: ${asked ? asked.version : NOT_ASKED}`,
+    `*IDN?: ${asked?.idn ?? NOT_ASKED}`,
+    `:MODel?: ${asked?.tag ?? NOT_ASKED}`,
+    `Version: ${asked?.version ?? NOT_ASKED}`,
     `Model tag: ${tag ?? "not readable"}`,
     `Model text: ${model ?? "not readable"}`,
     `Version text: ${versionOf(internal) ?? "not readable"}`,
@@ -88,14 +89,16 @@ function reportText(files, asked, {reasons, display}) {
     `FPGA image: ${fpga ? `CRC-32 ${crcText(fpga)} of the first ${fpga.length} bytes` : "not saved"}`,
     ...notSaved(manifest).filter((sentence) => !reasons.some((reason) => reason.startsWith(sentence))),
     ...(reasons.length ? reasons.map((reason) => `Why nothing is installed: ${reason}`) : ["Nothing speaks against an install."]),
+    ...(asked?.link ? [LINK_HEADING, ...asked.link] : []),
   ].join("\n") + "\n";
 }
 
-/* What is stored beside the backup, as [name, bytes], report.txt last; nothing for a scope with our firmware that an install may write to.
+/* What is stored beside the backup, as [name, bytes], report.txt last; nothing for a scope with our firmware that an install may write to
+   and that said nothing about its ADC link.
    `layout` is Session.layout(). */
 function reportFiles(layout, files, asked) {
   const internal = files["internal.bin"], gate = installGate(files, []);
-  if (layout === "ours" && !gate.reasons.length) return [];
+  if (layout === "ours" && !gate.reasons.length && !asked?.link) return [];
   const bootloader = bootloaderUnknown(internal, manifestOf(files).areas) ? [[BOOTLOADER_NAME, internal.slice(0, ORIGINAL.appAt)]] : [];
   return [...bootloader, [REPORT_NAME, new TextEncoder().encode(reportText(files, asked, gate))]];
 }

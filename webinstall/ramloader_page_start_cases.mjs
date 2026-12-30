@@ -48,6 +48,21 @@ test("start: a loader port that the browser lists says HELLO with no further cli
   }
 });
 
+// The fault: the first tester of the board with the ADC link sends a report that does not say what is wrong with it.
+test("start: on the board with the ADC link the app is asked about it before the take, the page says so, and report.txt holds the answers", async () => {
+  const {rig, c, console, image} = await starterPage(STARTERS.app, {regs: {5: 0x0100}}), dir = new MemDir(), told = [], {onChange} = c;
+  c.onChange = (state) => { onChange(state); if (state.progress && state.progress.what === "link") told.push(state.progress.seconds); };
+  rig.serial.known = true;
+  ok(await c.chooseRelease(releaseFile({loader: image})));
+  ok(await rig.run(c.startLoader()));
+  assert.equal(told[0], 20);
+  const {sent} = console.fake, take = sent.findIndex((line) => line.startsWith("RAMLOAD "));
+  same([sent[take - 1], sent.slice(take).some((line) => line.startsWith("REG"))], ["REG 226 0", false]);
+  ok(await rig.run(c.backupFolder(dir)));
+  const section = new TextDecoder().decode(dir.files.get("report.txt")).split("\nADC link: ")[1].trimEnd().split("\n").slice(1);
+  same(section.map((line) => line.split(" -> ")[0]), sent.slice(0, take));
+});
+
 test("start: a loader port that the browser lists 1 s after the old one vanished says HELLO with no further click", async () => {
   for (const starter of Object.values(STARTERS)) {
     const {rig, c, console, image, waits} = await starterPage(starter);
@@ -137,6 +152,7 @@ test("sentences: the card Connect and the progress of the start", () => {
   for (const sentence of ["Connect the scope with the USB cable; if it is off, switch it on. Press Connect and choose the scope in the list of the browser.",
     "Original firmware",
     "Sending the loader to the scope: ${p.done} of ${p.total} lines.",
+    "Reading the link to the ADC for report.txt. This takes about ${p.seconds} seconds.",
     "The loader is sent. The page waits until it runs on the scope."]) assert.equal(html.split(sentence).length, 2, sentence);
 });
 

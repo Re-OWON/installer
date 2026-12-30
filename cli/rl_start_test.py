@@ -90,10 +90,11 @@ def oracle():
 class PtyStarter:
     """The console rows of a starter on a pseudo terminal. `rescue`: its answers name no row (mcu/boot/src/load.rs), else the app's
     (console_ram_loader of mcu/fw/src/console_cmd/ram_loader.rs). RAMLOADGO: `refusal` is answered, else `started()` is called; both
-    times the terminal goes, as the port of a scope that restarts or runs the loader."""
+    times the terminal goes, as the port of a scope that restarts or runs the loader. `registers` {number: value}: those of `REG? <n>`, others
+    read 0 (`reg` of mcu/console/src/reply/bus.rs)."""
 
-    def __init__(self, started, rescue=False, refusal=None):
-        self.started, self.rescue, self.refusal = started, rescue, refusal
+    def __init__(self, started, rescue=False, refusal=None, registers=None):
+        self.started, self.rescue, self.refusal, self.registers = started, rescue, refusal, registers
         self.staged, self.length, self.commands, self.error = bytearray(), None, [], None
         self.master, self.slave = pty.openpty()
         tty.setraw(self.slave)
@@ -153,6 +154,8 @@ class PtyStarter:
             assert len(self.staged) == self.length
             self.unplug()
             self.started()
+        elif word == "REG?" and self.registers is not None:
+            self.say("%%REG %x %x" % (int(rest), self.registers.get(int(rest), 0)))
         else:
             self.say("ERR syntax")
 
@@ -387,6 +390,19 @@ def test_a_start_with_a_backup_leaves_a_report_without_the_serial_number():
             assert "\nBootloader: CRC-32 " in report and "\nFPGA image: CRC-32 " in report, report
             assert serial not in report, report
             assert f'*IDN? reply: "OWON,{model},(serial number removed),{version}"' in run.stdout and serial not in run.stdout + run.stderr, run.stdout
+
+
+def test_a_start_with_a_backup_on_the_board_with_the_adc_link_reports_the_link():
+    """The fault: the owner of a scope with a broken ADC link sends a report that does not say what the link does. Runs for the 20 s of the reading."""
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(running_unit()) as loader:
+        port, folder = os.path.join(tmp, "loader"), os.path.join(tmp, "backup")
+        with PtyStarter(lambda: os.symlink(loader.path, port), registers={5: 0x0100, 225: 5}) as starter:
+            run = whole_tool(tmp, [[starter.path, "5345", "1235"], [port, "5345", "1236"]], "--backup", folder)
+        assert run.returncode == 0, run.stderr
+        assert "Reading the link to the ADC for report.txt. This takes about 20 seconds." in run.stdout, run.stdout
+        with open(os.path.join(folder, "report.txt")) as f:
+            section = f.read().split("\nADC link: ")[1]
+        assert "\nREG? 5 -> %REG 5 100\n" in section and section.count("\nREG? 225 -> %REG e1 5") == 41, section
 
 
 def test_an_older_original_firmware_is_told_the_way_before_any_packet():

@@ -7,7 +7,7 @@ const {
   AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas} = session;
+  singleFileBytes, ENDS, restoreModeHint, NotRestarted, unfinishedAreas} = session;
 const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, startNote, updateFileText} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {noImageText, unreadText, OriginalUnfit, needsOwonFile, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
@@ -16,7 +16,7 @@ const {
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, CONFIRM_DISPLAY, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
-  RESTORE_NEXT, NO_OWON_FILE,
+  RESTORE_NEXT, NO_OWON_FILE, installedText, END_TEXT, BOOT_THERE, NOT_RESTARTED,
 } = words;
 
 // ---------------------------------------------------------------- what the page allows
@@ -273,15 +273,6 @@ function describeUnit(session) {
       unitBytes: r.unitBytes, access: session.access(AREA_NAMES[r.code])}))};
 }
 
-const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
-const END_TEXT = {[ENDS.RESTARTED]: "The scope restarted and runs the Re:OWON firmware. You can unplug it.", [ENDS.RESTARTED_NEW_IMAGE]: NEW_IMAGE_TEXT,
-  [ENDS.SWITCHED_OFF]: SWITCHED_OFF_TEXT, [ENDS.NO_ANSWER]: NO_ANSWER_TEXT};
-const BOOT_THERE = "The bootloader of this file was in the scope already and was not written again.";
-/* The end of an install behind which the scope would start no app: `area` ("app" or "boot") is not whole, so nothing was restarted.
-   `proven`: the backup is still the scope's, so the next Install asks for no new one. */
-const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AREA_LABEL[area]} is not whole: ${switchOffClause(area)}. ` +
-  `Next, choose the release file REOWON.UPP in step 1${proven ? "" : ", take a new backup into another folder"} and press Install.`;
-
 /* Everything the page keeps, and the only way to a write: every method goes through the gates (blockedBy) in this class, sets `busy`
    before its first await and never rejects; it answers {ok: true} or {ok: false, text, blocked?}. `blocked` = refused by the gates, nothing
    was sent and the state is unchanged; otherwise the text is also in state.error. `onChange(state)` runs after every change.
@@ -291,7 +282,7 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that, or after a way back that was cut in its bootloader, got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed,
    gate (what installGate says of the last proven backup and the chosen files, or null), displayConfirmed (the question about its display is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
-   unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
+   unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for; "link": the link to the ADC is read), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    stock (the case of rl_stock.js that Connect found on a scope with the original firmware, or null), update ({name, text}: the answer to a file that was checked as OWON's update, or null),
    restore (the way back: original = {name} of the chosen original backup or null, with `unfit` once it was refused as damaged or as none of the original firmware,
@@ -310,7 +301,7 @@ class Controller {
     this.slotAWrittenOn = null;
     // The chip id of the unit that this page met with the original firmware and that was not switched off by the loader since; null: none.
     this.originalOn = null;
-    // The answers of the original firmware from which this page started the loader (identifyStock), for report.txt; null: none.
+    // The answers of the program from which this page started the loader (identifyStock, or {link} of askLink), for report.txt; null: none.
     this.asked = null;
     // The way back: the files of both backups ({files, where}), beside the original one OWON's file (`owonFile` {name, blob}, or null).
     this.original = this.present = null;
@@ -513,9 +504,10 @@ class Controller {
     return this.act("startLoader", async () => {
       const onLine = (done, total) => this.set({progress: {what: "loader", area: null, done, total}});
       const onWait = () => this.set({progress: {what: "loader-wait", area: null, done: 0, total: 0}});
+      const onLink = (seconds) => this.set({progress: {what: "link", area: null, done: 0, total: 0, seconds}}), onAsked = (asked) => { this.asked = asked; };
       const started = this.state.link === "original"
-        ? startLoaderStock(this.port, this.loaderImage, {onLine, onWait, onAsked: (asked) => { this.asked = asked; }})
-        : startLoader(this.port, this.state.link, this.loaderImage, {onLine, onWait});
+        ? startLoaderStock(this.port, this.loaderImage, {onLine, onWait, onAsked})
+        : startLoader(this.port, this.state.link, this.loaderImage, {onLine, onWait, onLink, onAsked});
       if (await started) return this.greetLoader();
       await this.closePort();
       this.set({link: "started"});

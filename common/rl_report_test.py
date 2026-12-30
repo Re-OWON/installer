@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test of rl_report.js, without a scope: installGate and reportFiles on made-up backups.
   gate      an unknown bootloader, a begun install, our own bootloader, an unknown drive, a small and a silent FPGA flash: the reasons of
-            each, and which files lie beside the backup. A wrong answer writes to a scope that nobody knows, or stops a good install
+            each, which files lie beside the backup, and the ADC link in the report. A wrong answer writes to a scope that nobody knows, or stops a good install
   serial    neither file holds the serial number of the scope. Also on the flash dump of a real scope, work/hds-re/dump/cpu.bin of the
             main checkout, where there is one; nothing of its serial number is printed
 Reads those files, writes a temporary directory. Opens no serial port. Run: python3 -I installer/common/rl_report_test.py (cwd hds307s/)."""
@@ -37,8 +37,8 @@ function holdsNoSerial(files, internal) {
 }
 
 // `reasons`: a pattern for each reason in its order; `names`: the files beside the backup.
-function check(what, layout, files, reasons, names) {
-  const gate = installGate(files, []), stored = reportFiles(layout, files, null);
+function check(what, layout, files, reasons, names, asked = null) {
+  const gate = installGate(files, []), stored = reportFiles(layout, files, asked);
   assert.equal(gate.reasons.length, reasons.length, `${what}: ${gate.reasons.join(" | ")}`);
   reasons.forEach((pattern, i) => assert.match(gate.reasons[i], pattern, what));
   assert.equal(gate.stop === null, !reasons.length, what);
@@ -58,6 +58,9 @@ assert.match(check("unknown bootloader", "unknown", unknown, [BOOTLOADER], BOTH)
 assert.deepEqual(Buffer.from(reportFiles("unknown", unknown, null)[0][1]), Buffer.from(unknown["internal.bin"].subarray(0, 0xC800)));
 check("begun install", "original", backup(strange(original), BOOT), [], REPORT);
 check("our own bootloader", "ours", backup(ours, ALL), [], []);
+check("our firmware on a board without the ADC link", "ours", backup(ours, ALL), [], [], {link: null});
+const LINK = {link: ["REG? 5 -> %REG 5 100", "REG? 6 -> no answer"]};
+assert.ok(check("our firmware with the ADC link", "ours", backup(ours, ALL), [], REPORT, LINK).split("\nADC link: ")[1].endsWith(`\n${LINK.link.join("\n")}\n`));
 check("unknown drive", "original", backup(original, BOOT, {jedec_drive: "ef4017"}), [/drive flash of this scope \(ID ef4017\)/], REPORT);
 check("unknown drive behind our firmware", "ours", backup(ours, ALL, {jedec_drive: "ef4017"}), [/ID ef4017/], REPORT);
 for (const id of ["c84014", "ffffff"]) {

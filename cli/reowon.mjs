@@ -18,7 +18,8 @@ const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
   start FILE [--backup DIR] [--console PATH] [--dry]
                take the RAM loader of the release file to one scope and start it; the starter is found by its USB id:
                the running app, the scope in rescue mode, or a scope with an original firmware that takes the loader;
-               --backup DIR: then the backup command with DIR, whose report.txt has the answers of that firmware
+               --backup DIR: then the backup command with DIR, whose report.txt has the answers of that firmware,
+               and of a running app on the board of the HDS2102 and the HDS310S what it says about the link to the ADC
   status       what the loader says about itself and the scope
   backup DIR   every memory of the scope as files in DIR, manifest.json last; for a scope without the Re:OWON firmware,
                or one that nothing can be installed on, also report.txt, and bootloader.bin when the bootloader is not
