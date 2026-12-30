@@ -297,7 +297,7 @@ async function startAdc(ask, clock, delay) {
     if (pauseMs) await clock.sleep(pauseMs / 1000);
     return null;
   };
-  for (const step of adcStart.STEPS) {
+  for (const step of adcStart.BOARDS[LINK.BOARD].STEPS) {
     const missing = await write(step);
     if (missing !== null) return {delay, missing};
   }
@@ -310,7 +310,7 @@ async function startAdc(ask, clock, delay) {
     if (seen || clock.now() >= end) break;
     await clock.sleep(LINK.LOCK_POLL_S);
   }
-  const missing = await write(adcStart.CHECK), rows = [];
+  const missing = await write(adcStart.BOARDS[LINK.BOARD].CHECK), rows = [];
   if (missing !== null) return {delay, missing};
   for (const register of LINK.STARTED) {
     const value = await row(`REG? ${register}`);

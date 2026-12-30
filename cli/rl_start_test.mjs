@@ -323,11 +323,11 @@ function casesOf(RLStart) {
       assert.deepEqual(good.starts, [...every, 5]);
       assert.ok(good.told.includes("lane 7 of group B: bit 7"));
       // Each line of a start goes out as the firmware writes it, and no earlier after the one before.
-      const steps = [...RLAdcStart.STEPS, null, RLAdcStart.CHECK], first = good.at[5], sent = good.fake.sent.slice(first, good.at[6]), times = good.fake.sentAt.slice(first, good.at[6]);
+      const steps = [...RLAdcStart.BOARDS[1].STEPS, null, RLAdcStart.BOARDS[1].CHECK], first = good.at[5], sent = good.fake.sent.slice(first, good.at[6]), times = good.fake.sentAt.slice(first, good.at[6]);
       assert.deepEqual(sent.filter((line) => line.startsWith("REG ")), steps.filter(Boolean).map(([register, value]) => `REG ${register} ${[value].flat().at(value.length ? 5 : 0)}`));
       assert.deepEqual(sent.slice(-5), ["REG 227 0", "REG? 225", "REG? 237", "REG? 238", "REG? 239"]);
-      RLAdcStart.STEPS.forEach(([, , pause], at) => assert.ok(times[at + 1] - times[at] >= pause / 1000 - 1e-9, `the pause after line ${at} of a start`));
-      assert.ok(times.at(-4) - times.at(-5) >= RLAdcStart.CHECK[2] / 1000 - 1e-9);
+      RLAdcStart.BOARDS[1].STEPS.forEach(([, , pause], at) => assert.ok(times[at + 1] - times[at] >= pause / 1000 - 1e-9, `the pause after line ${at} of a start`));
+      assert.ok(times.at(-4) - times.at(-5) >= RLAdcStart.BOARDS[1].CHECK[2] / 1000 - 1e-9);
 
       const locked = await sweep(row(6, "slipped").with(4, "locked"));
       assert.deepEqual([locked.starts, locked.words[8]], [[...every, 4], "Good delays: none. Locked, but not good: 4, 6. Not locked: 0, 1, 2, 3, 5, 7."]);
