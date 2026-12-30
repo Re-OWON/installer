@@ -61,7 +61,8 @@ they hold the original firmware and the serial number.
 
 ## What the installer checks
 
-When you start the loader from the Re:OWON firmware, the installer may first read the link to the ADC for `report.txt`. This takes about 20 seconds.
+When you start the loader from the Re:OWON firmware on an HDS2102S, HDS2102, HDS310S, HDS2202S, HDS2202 or HDS3202S, the installer first reads the link
+to the ADC for `report.txt`; the tool does so with `--backup`. This takes about 20 seconds, and up to a minute more when the ADC did not start.
 It may ask for a signal on CH1: the probe on the 1 kHz output of the scope is enough, and you can go on without a signal.
 
 **An HDS2102S, HDS2102 or HDS310S with an original firmware older than V4, such as V2 or V3:** Re:OWON cannot be installed on it over USB. The
