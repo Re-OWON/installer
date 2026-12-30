@@ -454,6 +454,15 @@ def test_an_older_original_firmware_is_told_the_way_before_any_packet():
         assert loader.kinds == [], loader.kinds
 
 
+# The fault: the owner of a scope that the loader cannot start on is left without the way to tell us of it.
+def test_an_original_firmware_without_a_way_is_told_before_any_packet():
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
+        run, stock, _ = run_stock(tmp, loader, idn="OWON,HDS2102S,0001,V3.0.1")
+        one_sentence(run, "The scope runs the original firmware V3.0.1. The loader starts only from V4.7.1, and there is no way to start it from this version: ",
+                     "Please open an issue at https://github.com/Re-OWON/firmware/issues with the model, the version and a photo of the circuit board.")
+        assert bytes(stock.received) == b"*IDN?" and loader.kinds == [], stock.received
+
+
 def test_a_scope_that_does_not_answer_idn_is_told_before_any_packet():
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         run, stock, _ = run_stock(tmp, loader, idn=None)

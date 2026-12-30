@@ -325,6 +325,12 @@ const RLPage = (() => {
   }
 
   const set = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+  // The same for a text that may name one web address: it is drawn as a link.
+  const setLinked = (node, value) => {
+    if (node.textContent === value) return;
+    const [before, url, after] = value.split(/(https:\/\/\S+)/);
+    node.replaceChildren(before, ...(url ? [el("a", {href: url, target: "_blank", rel: "noopener"}, url), after] : []));
+  };
   const show = (node, on) => { node.hidden = !on; };
 
   function progressLine(s) {
@@ -345,7 +351,7 @@ const RLPage = (() => {
   function drawTop(s) {
     const step = RL.nextStep(s), warning = RL.leaveWarning(s);
     set(text("nextHeading", ui.top), RL.nextHeading(s));
-    set(text("next", ui.top), step.text);
+    setLinked(text("next", ui.top), step.text);
     for (const [id, node] of Object.entries(ui.cards)) node.dataset.next = String(CARD_OF[step.id] === id);
     show(text("leave", ui.top).parentElement, !!warning);
     set(text("leave", ui.top), warning || "");

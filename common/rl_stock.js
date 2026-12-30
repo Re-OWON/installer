@@ -31,6 +31,7 @@ const MODELS = [
 const rowOf = (model) => MODELS.find((row) => row.model === model) ?? null;
 const installs = (row) => core.hasImage(row.tag);
 
+const ISSUES_URL = "https://github.com/Re-OWON/firmware/issues";
 const UNTRIED = (model) => `This installer has not been tried on a real ${model} yet.`;
 const NO_IMAGE = (model) => `${wayBack.noImageText(model)} The report helps us and does not hold the serial number. ` +
   "Keep the backup for yourself: it holds the original firmware and the serial number.";
@@ -74,7 +75,8 @@ function stopSentence({kind, model, version, row}) {
   if (kind !== "older" && kind !== "noWay") return null;
   const runs = `The scope runs the original firmware ${version}. The loader starts only from ${row.version}`;
   if (kind === "older") return `${runs}: update the scope to it first.`;
-  return `${runs}${updateLeads(version, row.version) ? "" : ", and the scope's own update does not lead there"}: Re:OWON cannot be installed on this scope yet.`;
+  return `${runs}, and there is no way to start it from this version: Re:OWON cannot be installed on this scope yet. ` +
+    `Please open an issue at ${ISSUES_URL} with the model, the version and a photo of the circuit board.`;
 }
 
 // What the owner is told before the start on a scope of the case "start", as one text; empty for a model that was tried.

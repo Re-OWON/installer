@@ -170,6 +170,7 @@ const BUILDERS = {
   "13_original_found": async () => { const p = await page(undefined, await originalUnit()); await p.ok(p.c.connect()); return p.c.state; },
   "original_older": async () => { const p = await stockPage("OWON,HDS307S,1,V8.5.0"); await p.ok(p.c.checkUpdate(fileOf("Scope.upp", new Uint8Array(300)))); return p.c.state; },
   "original_newer": async () => (await stockPage("OWON,HDS307S,1,V9.0.0")).c.state,
+  "original_without_a_way": async () => (await stockPage("OWON,HDS2102S,1,V3.0.1")).c.state,
   "no_image_before_the_start": async () => (await stockPage("OWON,HDS2102S,1,V4.7.1")).c.state,
   "no_image_before_the_backup": async () => (await noImagePage()).c.state,
   "no_image_backup_saved": async () => { const p = await noImagePage(); await p.ok(p.c.backupFolder(new MemDir())); return p.c.state; },
@@ -186,6 +187,7 @@ const BUILDERS = {
     await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir())); await p.ok(p.c.chooseRelease(releaseFile()));
     return p.c.state;
   },
+  "original_image_not_known": async () => (await firstInstallPage(undefined, undefined, (_, fpga) => { fpga[5000] ^= 1; })).c.state,
   "15_writing_bootloader": async () => {
     let shown = null;
     const p = await firstInstallPage((s) => { if (!shown && s.progress && s.progress.what === "commit") shown = snapshot(s); });
