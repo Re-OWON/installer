@@ -8,7 +8,7 @@ import RL from "./rl_page_state.js";
 import RLRestore from "../common/rl_restore.js";
 import RLSession from "../common/rl_session.js";
 import RLStart from "../common/rl_start.js";
-import {blob, fpgaBlob, hds2102Of, hex, setOriginalImage, tagField, withoutImage} from "./ramloader_page_rig.mjs";
+import {blob, fpgaBlob, hds2102Of, hex, setOriginalImage, tagField} from "./ramloader_page_rig.mjs";
 import {SLOT_A, bytesOf, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
   bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore, owonCore, loaderPackageOf} from "./ramloader_page_harness.mjs";
 
@@ -480,10 +480,10 @@ CASES["restore: the release file is dropped behind the way back"] = async () => 
 /* The fault: our FPGA image on a scope with another board, which drives pins of that board from the next power-on. The release file holds
    the product image and the restore image; the last press is with a restore image of the user's own and no release file. */
 const OTHER_BOARD = "install: a scope with the model tag of another board, or with none, gets no image; the tag of an HDS307S passes";
-CASES[OTHER_BOARD] = withoutImage(async (core) => {
-  const other = "There is no Re:OWON image for the board of this scope yet.";
+CASES[OTHER_BOARD] = async (core) => {
+  const other = (tag) => `There is no Re:OWON image for the board of the ${tag}: nothing was written. You can send us report.txt: see INSTALL.md.`;
   const none = "This scope does not name its model tag, so its board is not known: nothing was written.";
-  for (const [tag, stop] of [["HDS272SE_1", null], ["HDS2202_LS", other], ["HDS2202S_LS", other], ["", none]]) {
+  for (const [tag, stop] of [["HDS272SE_1", null], ["HDS2102_1", other("HDS2102_1")], ["HDS2102S_1", other("HDS2102S_1")], ["", none]]) {
     const rig = await originalUnit((internal) => internal.set(tagField(tag), RLSession.TAG_AT)), start = chips(), c = pageOn(rig, core), now = folder("now");
     ok(await rig.run(c.connect()));
     ok(await rig.run(c.backupFolder(now)));
@@ -491,8 +491,8 @@ CASES[OTHER_BOARD] = withoutImage(async (core) => {
     if (!stop) { same([c.state.gate.reasons, core.nextStep(c.state).id === "refused"], [[], false]); continue; }
     const refused = async () => {
       const sent = rig.written.length;
-      same([core.blockedBy(c.state, "install"), banner(c)], [stop, stop === none ? none : core.nextStep(c.state).text]);
-      same(core.nextStep(c.state).id, stop === none ? "refused" : "noImage");
+      same([core.blockedBy(c.state, "install"), banner(c)], [stop, stop]);
+      same(core.nextStep(c.state).id, "refused");
       same(await rig.run(c.install()), {ok: false, blocked: true, text: stop});
       same([writes(rig), rig.written.length], [0, sent]);
     };
@@ -507,7 +507,7 @@ CASES[OTHER_BOARD] = withoutImage(async (core) => {
     same([core.blockedBy(c.state, "restore"), core.blockedBy(c.state, "install")], [null, stop]);
     same(chips(), start);
   }
-});
+};
 
 for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));
 
@@ -591,12 +591,13 @@ test("connect: a loader that runs from the flash in the place of the app is not 
 });
 
 // The fault: the install or the way back goes onto another model, or the right one is refused, on a scope that has no firmware left to tell its model.
-test("behind the update by our Scope.upp the backup tells the model: one with another board gets no install and no way back", withoutImage(async () => {
+test("behind the update by our Scope.upp the backup tells the model: one with another board gets no install and no way back", async () => {
   const left = "The scope holds only the loader now.";
-  for (const [model, stop] of [["HDS307S", null], ["HDS2202S", `There is no Re:OWON image for the board of the HDS2202S yet, so nothing is written to the scope. Take a backup: report.txt comes with it. ${left}`],
-    ["", `This scope does not name its model tag, so its board is not known: nothing was written. ${left}`]]) {
+  for (const [model, tag, stop] of [["HDS307S", "HDS272SE_1", null], ["HDS2102S", "HDS2102S_1", `There is no Re:OWON image for the board of the HDS2102S: nothing was written. You can send us report.txt: see INSTALL.md. ${left}`],
+    ["", "", `This scope does not name its model tag, so its board is not known: nothing was written. ${left}`]]) {
     const rig = await originalUnit((internal) => {
       loaderPackageOf(model)(internal);
+      internal.set(tagField(tag), RLSession.TAG_AT);
       internal.set([0, 1], RL.DISPLAY_AT.type1);                  // an untested display: another model is not asked about it
     }), c = pageOn(rig, RL);
     ok(await rig.run(c.connect()));
@@ -611,7 +612,7 @@ test("behind the update by our Scope.upp the backup tells the model: one with an
       await refusedBy(rig, c, stop);
     } else assert.equal(RL.nextStep(c.state).id, "confirmQuestion");
   }
-}));
+});
 
 // The faults: the way back stops for good because the app of OWON cannot be given, or it writes the loader or another file as the app.
 test("restore: behind an install over our Scope.upp card 4 asks for OWON's update file, refuses another one and writes the app of the right one", async () => {

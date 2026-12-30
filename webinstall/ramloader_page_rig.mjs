@@ -47,7 +47,6 @@ export const RELEASE = RLSession.RELEASE_FILES.parallel;
 export const LOADER = makeImage();
 export const releasePin = (pagePin) => JSON.stringify({...JSON.parse(pagePin), sha256: sha256(LOADER)});
 
-
 const ORIGINAL = {bytes: RLRestore.ORIGINAL.codeBytes, crc: RLRestore.ORIGINAL.codeCrcs[0], erasedTo: 0x7D000};   // its app: ORACLE.original_app_at
 
 // The 20 bytes of the model tag `tag` in internal.bin (rl_session.js TAG_AT), or of its version or model; "" = a scope that names none.
@@ -57,13 +56,6 @@ export const tagField = (tag) => Uint8Array.from({length: 20}, (_, i) => tag.cha
 export const otherBoardOf = (model, tag) => (internal) => {
   internal.set(tagField(tag), RLSession.TAG_AT);
   internal.set(tagField(model), RLRestore.MODEL_AT);
-};
-
-// The case `run` while there is no image for the board of the HDS2202S: what the owner of a model without one is told. Every model of rl_stock.js has one.
-export const withoutImage = (run) => async (...given) => {
-  const {hds2202_ls: tags} = RLSession.BOARDS;
-  delete RLSession.BOARDS.hds2202_ls;
-  try { return await run(...given); } finally { RLSession.BOARDS.hds2202_ls = tags; }
 };
 
 // For originalUnit: the unit as our Scope.upp leaves it, the loader in the place of the app (toolchain/package/loader_start.py START_CODE_BYTES).

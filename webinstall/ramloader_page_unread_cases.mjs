@@ -112,10 +112,3 @@ for (const [name, chips, told, untold] of [["processor", {flash_kb: 1024}, PROCE
     assert.equal(loaded, `The backup in the folder is the backup of this scope. ${told}`);
   });
 }
-
-test("unread: a board without an image and a busy bus: the page names the board and the bus", async () => {
-  await backedUp({names: namesOf("HDS2102_1"), spi1_quiet: false}, ({state}) => {
-    assert.ok(state.flash.noImage && state.message.includes("the FPGA was using its lines"), JSON.stringify(state.flash));
-    assert.ok(RL.nextStep(state).text.includes("no Re:OWON image"), RL.nextStep(state).text);
-  });
-});

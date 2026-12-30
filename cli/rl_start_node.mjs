@@ -111,7 +111,7 @@ async function stockStart(image, path, line, binding, say) {      // gives the a
   const transport = stockTransport(port);
   let loaderPort = null;
   try {
-    const {stream, asked} = await identifyStock(transport, say);
+    const {stream, asked} = await identifyStock(transport);
     try { await stream.launch(transport, image, {log: (line) => say(RLStock.withoutSerial(line))}); } catch (err) {
       throw new Failure(`The scope stopped taking the loader stream (${reasonOf(err)}): switch the scope off and on again, then run start again.`);
     }

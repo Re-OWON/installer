@@ -618,11 +618,8 @@ function textAt(file, at, bytes) {
   const field = file.subarray(at, at + bytes), end = field.indexOf(0);
   return end > 0 && field.subarray(0, end).every((byte) => byte > 0x20 && byte < 0x7F) ? String.fromCharCode(...field.subarray(0, end)) : null;
 }
-// The board of the scopes with this model tag, or null: there is no Re:OWON image for them.
+// The board of the scopes with this model tag, or null: another scope, with no Re:OWON image for its board.
 const boardOf = (tag) => Object.keys(BOARDS).find((board) => Object.hasOwn(BOARDS[board], tag)) ?? null;
-const hasImage = (tag) => boardOf(tag) !== null;
-// What the owner of a scope without one is told; `model`: its name, else its tag.
-const noImageText = (model) => `There is no Re:OWON image for the board of the ${model} yet, so nothing is written to the scope. Take a backup: report.txt comes with it.`;
 // The model tag that internal.bin names, or null; the version text likewise.
 const tagOf = (internal) => textAt(internal, TAG_AT, TAG_BYTES);
 const versionOf = (internal) => textAt(internal, VERSION_AT, VERSION_BYTES);
@@ -635,7 +632,9 @@ function boardRefusal(internal, boards) {
   const unknown = boards.find((board) => board !== null && !Object.hasOwn(BOARDS, board));
   if (unknown !== undefined) return `The release file is for the board '${unknown}', which this installer does not know: nothing was written.`;
   const own = boardOf(tag);
-  if (own === null) return noImageText(textAt(internal, MODEL_AT, MODEL_BYTES) ?? tag);
+  if (own === null) {
+    return `There is no Re:OWON image for the board of the ${textAt(internal, MODEL_AT, MODEL_BYTES) ?? tag}: nothing was written. You can send us report.txt: see INSTALL.md.`;
+  }
   if (first === null) return "This scope does not name the version of its original firmware, so its board is not known: nothing was written.";
   if (Number(first[1]) !== BOARDS[own][tag]) {
     return `This scope came with the original firmware ${version}, and Re:OWON is made only for the board with V${BOARDS[own][tag]}: nothing was written.`;
@@ -793,7 +792,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, fpgaUnread, sameChips, wholeBackup, verifyBackup,
-  BOARDS, ORIGINAL_IMAGES, RELEASE_FILES, releaseFileOf, boardOf, hasImage, noImageText, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, ORIGINAL_IMAGES, RELEASE_FILES, releaseFileOf, boardOf, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

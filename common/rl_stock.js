@@ -3,10 +3,10 @@
    launch module in installer/common/ holds addresses that belong to one app; OWON ships the same app in the files of V8.8.2, V4.7.1 and
    V2.5.1. classifyIdn says what an *IDN? answer means (no other file reads a version), stopSentence what the owner of another scope is told.
    The command line tool (rl_start_node.mjs) and the web page (rl_page_start.js) ask identifyStock for the launch module before any loader byte.
-   Whether Re:OWON is installed on a model is not said here: its tag has a board in BOARDS (rl_session.js), or it has none.
+   Every tag here has its board in BOARDS (rl_session.js).
    Another app: write installer/common/stock_vV.js (its own addresses, like stock_v8_8_2.js, setting its own browser global), add its
    {module, global} and the rows of its models, and add its <script> tag to installer/webinstall/install.html. */
-const RLStock = ((wire, core, wayBack) => {
+const RLStock = ((wire, wayBack) => {
 const {Failure, reasonOf, LinkLost} = wire;
 
 const STOCK_PRODUCT = 0x1234;     // the USB product id of a scope on the original firmware, seen on V8.8.2 only
@@ -29,16 +29,13 @@ const MODELS = [
   {model: "HDS3202S", tag: "HDS2202SE_LS", version: "V2.5.1", tried: false, app: APP_V8_8_2},
 ];
 const rowOf = (model) => MODELS.find((row) => row.model === model) ?? null;
-const installs = (row) => core.hasImage(row.tag);
 // The version of OWON's update file for the scope with this model tag, or null: no row names it.
 const updateVersion = (tag) => MODELS.find((row) => row.tag === tag)?.version ?? null;
-// The same of every model that Re:OWON is installed on, as "V1.2.3 for the MODEL, MODEL; V4.5.6 for the MODEL".
-const updateVersionsText = () => [...new Set(MODELS.filter(installs).map((row) => row.version))]
-  .map((version) => `${version} for the ${MODELS.filter((row) => installs(row) && row.version === version).map((row) => row.model).join(", ")}`).join("; ");
+// The same of every model, as "V1.2.3 for the MODEL, MODEL; V4.5.6 for the MODEL".
+const updateVersionsText = () => [...new Set(MODELS.map((row) => row.version))]
+  .map((version) => `${version} for the ${MODELS.filter((row) => row.version === version).map((row) => row.model).join(", ")}`).join("; ");
 
 const ISSUES_URL = "https://github.com/Re-OWON/firmware/issues";
-const NO_IMAGE = (model) => `${wayBack.noImageText(model)} The report helps us and does not hold the serial number. ` +
-  "Keep the backup for yourself: it holds the original firmware and the serial number.";
 
 // What the owner of an older version does: where the file is, the steps on the scope (key labels of the user manual).
 const UPDATE_GUIDE = {
@@ -56,14 +53,14 @@ const updateFileName = (model) => `${rowOf(model).version} update for the ${mode
 
 /* An *IDN? answer -> {kind, model, version, row}. kind: "start" (the loader starts from it), "older" (Re:OWON is made for the model and the
    scope's own update, which takes a file with the same first number that is not older, leads to the version of the row), "noWay" (another
-   version, or no Re:OWON for the model: stopSentence says which), "otherModel" (no row: `row` is null), "unknown" (an answer of another form), "silent". */
+   version: stopSentence says which), "otherModel" (no row: `row` is null), "unknown" (an answer of another form), "silent". */
 function classifyIdn(reply) {
   const none = {model: null, version: null, row: null};
   if (!reply) return {kind: "silent", ...none};
   const found = /^OWON,([^,]+),[^,]*,(V\d+\.\d+\.\d+)$/.exec(reply);
   if (!found) return {kind: "unknown", ...none};
   const [, model, version] = found, row = rowOf(model);
-  const kind = row === null ? "otherModel" : version === row.version ? "start" : updateLeads(version, row.version) && installs(row) ? "older" : "noWay";
+  const kind = row === null ? "otherModel" : version === row.version ? "start" : updateLeads(version, row.version) ? "older" : "noWay";
   return {kind, model, version, row};
 }
 
@@ -77,20 +74,15 @@ const updateLeads = (from, to) => numbersOf(from)[0] === numbersOf(to)[0] && isO
 
 // Why the loader cannot be started on a scope of this case, or null: it can, or the scope gave no answer that names a version.
 function stopSentence({kind, model, version, row}) {
-  if (kind === "otherModel") return `The scope answers as ${model}. Re:OWON is only for the ${MODELS.filter(installs).map((known) => known.model).join(", ")}.`;
+  if (kind === "otherModel") return `The scope answers as ${model}. Re:OWON is only for the ${MODELS.map((known) => known.model).join(", ")}.`;
   if (kind !== "older" && kind !== "noWay") return null;
   if (kind === "older") return `The scope runs the original firmware ${version}. The loader starts only from ${row.version}: update the scope to it first.`;
-  const why = updateLeads(version, row.version)
-    ? `there is no image of ours for its board, and OWON's update from ${version} to ${row.version} does not change that`
-    : isOlder(version, row.version)
-      ? `it runs the original firmware ${version}, and OWON's update does not lead from there to ${row.version}, the only version the loader starts from`
-      : `we do not know its original firmware ${version}, which is newer than the ${row.version} the loader is made for, and OWON's update does not go back`;
+  const why = isOlder(version, row.version)
+    ? `it runs the original firmware ${version}, and OWON's update does not lead from there to ${row.version}, the only version the loader starts from`
+    : `we do not know its original firmware ${version}, which is newer than the ${row.version} the loader is made for, and OWON's update does not go back`;
   return `Re:OWON cannot be installed on this scope yet: ${why}. ` +
     `Please open an issue at ${ISSUES_URL} with the model, the version and a photo of the circuit board.`;
 }
-
-// What the owner is told before the start on a scope of the case "start"; empty for a model that Re:OWON is installed on.
-const startNote = ({kind, model, row}) => (kind === "start" && !installs(row) ? NO_IMAGE(model) : "");
 
 // The guide for "older" in one line, for a caller that has no page to draw it on.
 const guideLine = (model) => `The file: ${updateFileName(model)} (${UPDATE_GUIDE.url}). ${UPDATE_GUIDE.steps.map((step, i) => `${i + 1}. ${step}`).join(" ")}`;
@@ -125,11 +117,10 @@ async function askTag(transport) {
 
 /* Send *IDN? and return {stream, asked} for the original firmware that answered, before any packet; a Failure in one line otherwise. stream: its
    launch module; asked: what report.txt (rl_report.js) takes of the answers, {idn without the serial number, tag, version}, tag null for a model
-   that was tried: it is not asked. `say` hears startNote before the start. */
-async function identifyStock(transport, say = () => {}) {
+   that was tried: it is not asked. */
+async function identifyStock(transport) {
   const reply = await ask(transport, "*IDN?"), found = classifyIdn(reply);
   if (found.kind === "start") {
-    if (startNote(found)) say(startNote(found));
     const {version, row} = found, tag = row.tried ? null : await askTag(transport);
     return {stream: launchModule(row), asked: {idn: withoutSerial(reply), tag, version}};
   }
@@ -150,7 +141,6 @@ async function updateFileText(blob, model) {
   return `This is OWON's ${version} update for the ${model}.`;
 }
 
-return {STOCK_PRODUCT, STOCK_IDN_MS, MODELS, installs, updateVersion, updateVersionsText, UPDATE_GUIDE, updateFileName, classifyIdn, stopSentence, startNote, askStock, identifyStock, withoutSerial, updateFileText};
-})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
-  typeof module === "object" ? require("./rl_restore.js") : RLRestore);
+return {STOCK_PRODUCT, STOCK_IDN_MS, MODELS, updateVersion, updateVersionsText, UPDATE_GUIDE, updateFileName, classifyIdn, stopSentence, askStock, identifyStock, withoutSerial, updateFileText};
+})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_restore.js") : RLRestore);
 if (typeof module === "object") module.exports = RLStock;

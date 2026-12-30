@@ -379,7 +379,7 @@ def test_install_stops_on_another_model_that_holds_only_the_loader():
 
 
 NO_TAG = "This scope does not name its model tag, so its board is not known: nothing was written."
-OTHER_BOARD = "There is no Re:OWON image for the board of the %s yet, so nothing is written to the scope. Take a backup: report.txt comes with it."
+OTHER_BOARD = "There is no Re:OWON image for the board of the %s: nothing was written. You can send us report.txt: see INSTALL.md."
 
 
 def flash_of(unit):

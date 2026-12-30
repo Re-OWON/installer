@@ -4,7 +4,7 @@
 const RLPageStart = ((wire, session, starter, stock, StockTransport) => {
 const {USB, Failure, reasonOf, parsePin, sha256Hex} = wire;
 const {START, STARTERS, checked, askLink, connectLoader, reachLoader, start} = starter;
-const {STOCK_PRODUCT, UPDATE_GUIDE, updateFileName, stopSentence, startNote, askStock, identifyStock, updateFileText} = stock;
+const {STOCK_PRODUCT, UPDATE_GUIDE, updateFileName, stopSentence, askStock, identifyStock, updateFileText} = stock;
 
 const WRONG_LOADER_FILE = "The loader in this file is not the one of this page: take the page and the file of the same release.";
 
@@ -156,7 +156,7 @@ async function startLoaderStock(port, image, {onLine, onWait, onAsked}) {
 }
 
 return {WRONG_LOADER_FILE, StreamStopped, SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, WebRelease, startLoader, startLoaderStock, stockCase,
-  UPDATE_GUIDE, updateFileName, updateVersion: stock.updateVersion, stopSentence, startNote, updateFileText};
+  UPDATE_GUIDE, updateFileName, updateVersion: stock.updateVersion, stopSentence, updateFileText};
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
   typeof module === "object" ? require("../common/rl_start.js") : RLStart,
   typeof module === "object" ? require("../common/rl_stock.js") : RLStock,

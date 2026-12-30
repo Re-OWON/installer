@@ -9,7 +9,7 @@ import StockWebTransport from "./stock_web_transport.js";
 import ReowonStockStream from "../common/stock_v8_8_2.js";
 import {makeImage, uncheckedImage} from "../common/rl_start_fake.mjs";
 import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, raises, test, same, html, releaseFile, owonCore, originalUnit, MemDir} from "./ramloader_page_harness.mjs";
-import {STOCK_IDN_REPLY, otherBoardOf, withoutImage} from "./ramloader_page_rig.mjs";
+import {STOCK_IDN_REPLY} from "./ramloader_page_rig.mjs";
 
 const {STARTERS, RESCUE_REFUSALS} = RLStart;
 const NEXT = {
@@ -291,10 +291,7 @@ test("start original: a loader port the browser does not list asks for a second 
   assert.equal(c.state.link, "connected");
 });
 
-// ---- a scope whose board has no Re:OWON image yet, and report.txt with the answers of the original firmware
-const NO_IMAGE = "There is no Re:OWON image for the board of the HDS2202S yet, so nothing is written to the scope. Take a backup: report.txt comes with it.";
-const SAVED = "The backup is saved. Nothing was written to the scope: switch it off and on, it then starts the original firmware. " +
-  "You can send us report.txt: see INSTALL.md.";
+// ---- report.txt with the answers of the original firmware
 const SERIAL = "12345678";
 
 // The page behind the start from the original firmware and the second Connect.
@@ -310,30 +307,6 @@ async function startedAgain(rig, opts, image = makeImage()) {
   return {c, told};
 }
 const linesOf = (bytes) => { const text = new TextDecoder().decode(bytes); assert.ok(!text.includes(SERIAL), text); return text.split("\n"); };
-
-for (const [bootloader, crc] of [["the bootloader of the LVDS boards", RLRestore.ORIGINAL.codeCrcs[1]], ["a bootloader that the loader does not know", 0x0BADB007]]) {
-test(`start original: a scope whose board has no image yet, with ${bootloader}, is told to take a backup, gets report.txt and is switched off; nothing is written`, withoutImage(async () => {
-  const rig = await originalUnit(otherBoardOf("HDS2202S", "HDS2202S_LS"), crc), before = await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000});
-  const {c, told} = await startedAgain(rig, {idn: new TextEncoder().encode(`OWON,HDS2202S,${SERIAL},V2.5.1`), tag: "HDS2202S_LS"});
-  assert.ok(told.includes(NO_IMAGE), told);
-  same([RL.nextStep(c.state), RL.nextHeading(c.state), RL.nextControl(c.state)], [{id: "backup", text: NO_IMAGE}, "Next step", "backupFolder"]);
-  assert.equal(RL.neverInstalls(c.state), true);
-  assert.equal(c.state.message, null, "no word of a first install");
-  blockedWith(await c.install(), NO_IMAGE);
-  assert.equal((await c.restoreOriginal()).blocked, true);
-  const dir = new MemDir();
-  ok(await rig.run(c.backupFolder(dir)));
-  same(RL.nextStep(c.state), {id: "noImage", text: SAVED});
-  blockedWith(await c.install(), "There is no Re:OWON image for the board of this scope yet.");
-  same(linesOf(dir.files.get("report.txt")).slice(1, 6), [`*IDN?: OWON,HDS2202S,(serial number removed),V2.5.1`, ":MODel?: HDS2202S_LS", "Version: V2.5.1",
-    "Model tag: HDS2202S_LS", "Model text: HDS2202S"]);
-  assert.equal(await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000}), before);
-  await c.closePort();
-  const again = controllerOn(rig);                               // the page loaded again while the loader runs
-  ok(await rig.run(again.connect()));
-  same(RL.nextStep(again.state), {id: "backup", text: NO_IMAGE});
-}));
-}
 
 test("start original: the downloads of the backup end with report.txt; the serial number is in no line of it", async () => {
   const rig = await originalUnit(), {c} = await startedAgain(rig, {idn: new TextEncoder().encode(`OWON,HDS307S,${SERIAL},V8.8.2`)});

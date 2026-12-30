@@ -4,7 +4,7 @@
    two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, sha256Hex, view, Failure, Refused, ORIGINAL_FLAG} = wire;
-const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, sameChips, wholeBackup, verifyBackup, fpgaUnread, tagOf, textAt, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, hasImage, noImageText, boardRefusal} = core;
+const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, sameChips, wholeBackup, verifyBackup, fpgaUnread, tagOf, textAt, MODEL_AT, MODEL_BYTES, boardRefusal} = core;
 
 /* Offsets in internal.bin. codeBytes, codeCrcs: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
@@ -206,7 +206,6 @@ const UNREAD_THEN = {original: ` Then ${SWITCH[0].toLowerCase()}${SWITCH.slice(1
    `again`: the clause that says how to go on; it begins "take a new backup into another folder". */
 function stateSentence(state, again) {
   const whole = wholeFirmware(state), labels = (held) => ORDER.filter((area) => state[area] === held).map((area) => AREA_LABEL[area]).join(" and ");
-  if (state.noImage) return `${noImageText(state.noImage)} Then switch the scope off and on.`;
   if (state.boot === "unknown") return UNKNOWN_FLASH;
   if (state.unread && whole) return `${unreadText(state.unread)}${UNREAD_THEN[whole] ?? ""}`;
   if (whole === "loader") return "The loader runs from the scope's flash. Make the backup.";
@@ -224,15 +223,7 @@ function stateSentence(state, again) {
   return `${holds}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${then}.`;
 }
 
-/* The name of a scope with the original firmware whose board has no image of ours, or null: the calibration data names such a board, and either all
-   three parts are original or the original app stands behind a bootloader that the loader does not know. */
-async function scopeWithoutImage(session, state) {
-  if (wholeFirmware(state) !== "original" && !(state.boot === "unknown" && state.app === "original")) return null;
-  const names = await session.read("internal", TAG_AT, MODEL_AT + MODEL_BYTES - TAG_AT), tag = textAt(names, 0, TAG_BYTES);
-  return tag === null || hasImage(tag) ? null : textAt(names, MODEL_AT - TAG_AT, MODEL_BYTES) ?? tag;
-}
-
-/* The state of the unit that answers `session`, read now: {fpga_a, app, boot, unread, noImage, sentence}; unread = fpgaUnread. It sends STATUS, CRC and READ only, so it needs
+/* The state of the unit that answers `session`, read now: {fpga_a, app, boot, unread, sentence}; unread = fpgaUnread. It sends STATUS, CRC and READ only, so it needs
    no proof and writes nothing; a link that is down throws, and then nothing is known before the loader answers again. */
 async function readUnitState(session, again) {
   const hello = session.hello, appBase = hello.row("internal").start + ORIGINAL.appAt, unread = fpgaUnread(hello.chips(), hello.unreadableNames());
@@ -242,7 +233,7 @@ async function readUnitState(session, again) {
     appHead: await session.read("internal", ORIGINAL.appAt, START_CODE_BYTES + IMAGE_MAGIC.length), appBase,
     slotHead: unread ? null : await session.read("fpga_a", 0, FPGA_HELD.END),
   });
-  const read = {...state, unread, noImage: await scopeWithoutImage(session, state)};
+  const read = {...state, unread};
   return {...read, sentence: stateSentence(read, again)};
 }
 
@@ -253,7 +244,7 @@ const stateNotRead = (again) => `The state of the scope was not read: do not swi
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
 
-return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, noImageText, unreadText, needsOwonFile, owonFileText, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
+return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, unreadText, needsOwonFile, owonFileText, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
   wholeFirmware, stateSentence, readUnitState, stateNotRead, longestPieceS};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;

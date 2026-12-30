@@ -66,7 +66,7 @@ def expected_stream(directory):
 
 # (file, the check of the tool, what a mutant has instead)
 NO_IMAGE_CHECK = ("rl_start_node.mjs", "  RLStart.checked(image); ", "  void image; ")
-NO_IDN_CHECK = ("rl_start_node.mjs", "const {stream, asked} = await identifyStock(transport, say);",
+NO_IDN_CHECK = ("rl_start_node.mjs", "const {stream, asked} = await identifyStock(transport);",
                 'const stream = (await import("../common/stock_v8_8_2.js")).default, asked = null;')
 
 

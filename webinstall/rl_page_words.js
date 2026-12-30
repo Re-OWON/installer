@@ -17,7 +17,6 @@ const NO_RELEASE = (board) => `No release file is chosen: choose ${releaseFileOf
 const WEB_RELEASE = (version) => `Release ${version} is loaded from the web. After the backup the page takes the file for your scope by itself.`;
 const NO_FILE = "The newest release has no file for this scope, so nothing is installed.";
 const CHOOSE_YOURSELF = (board) => `Choose ${releaseFileOf(board)} yourself in step 1.`;
-const ANY_RELEASE = "Choose any release file";            // for a model without a file of its own: its loader takes the backup
 const CHOOSE_AGAIN = "The loader runs. Press Connect once more and choose the scope again: it is a new port now.";
 const START_FIRST = "The loader does not run on the scope yet: start it first.";
 const NOT_FROM_HERE = "Not possible with the firmware on this scope.";   // the loader cannot be started from it
@@ -25,9 +24,6 @@ const NOTHING_WRITTEN = "Nothing was written to the flash.";
 const START_AGAIN = "Press Connect and start the loader again.";
 const SWITCH_OFF_START = "Switch the scope off and on again, then press Connect and start the loader again.";
 const NO_FOLDER = "This browser cannot save into a folder: take the backup as downloads and choose the saved files again.";
-const NO_IMAGE_SAVED = "The backup is saved. Nothing was written to the scope: switch it off and on, it then starts the original firmware. " +
-  "You can send us report.txt: see INSTALL.md.";
-const NO_IMAGE_CLOSED = "There is no Re:OWON image for the board of this scope yet.";   // behind the backup
 const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: a file of its own is written only when its switch is on.";
 const BOOT_UNFINISHED = "The bootloader on the scope is not finished: write the bootloader again first, and do not switch the scope off.";
 const BOOT_UNFINISHED_NOW = "The bootloader on the scope is not the file's, it may be half written: do not switch the scope off.";
@@ -95,7 +91,7 @@ const NOT_RESTARTED = (area, {proven, loads, board}) => `The scope did not resta
   `Next, ${[(proven || !loads) && `choose ${releaseFileOf(board)} in step 1`, !proven && "take a new backup into another folder"].filter(Boolean).join(", ")} and press Install.`;
 
 return {
-  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, WEB_RELEASE, NO_FILE, CHOOSE_YOURSELF, ANY_RELEASE, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
+  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, WEB_RELEASE, NO_FILE, CHOOSE_YOURSELF, CHOOSE_AGAIN, START_FIRST, NOT_FROM_HERE, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, confirmFirst, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
