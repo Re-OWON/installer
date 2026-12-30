@@ -5,7 +5,8 @@ backup that `rescue` asks for is made by this script, so the tool does not read 
 
 Usage: ramloader_e2e_rescue.py ELF FLASH FILE OUT [--put-loader]
   ELF: cargo build --release --bin hds307s-ramloader in hds307s/ramloader
-  FLASH: the 512 KB internal flash of a scope behind the update by Scope.upp; its app area must hold the start code and the loader of ELF
+  FLASH: the 512 KB internal flash of a scope behind the update by Scope.upp; its app area must begin with the start code and the loader of ELF.
+         Behind them it may hold anything: a rescue that a power cut ended leaves part of the original app there
   FILE: OWON's update file
   OUT: a new directory for the results:
        start.bin, end.bin  the internal flash at the start and at the end
@@ -131,10 +132,10 @@ def main():
     begin = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="ramloader_e2e_rescue.") as work:
         bed = T.Bed.of_elf(a.elf, None, None, work)
-        section = loader_start.app_section(bed.loader[0])
+        loader_there = loader_start.app_section(bed.loader[0])[:loader_start.START_CODE_BYTES + len(bed.loader[0])]
         if a.put_loader:
             start = T.updated_flash(start, bed.loader[0])
-        elif start[APP_AT:APP_AT + len(section)] != section:
+        elif start[APP_AT:APP_AT + len(loader_there)] != loader_there:
             p.error("the app area of %s does not hold the start code and the loader of %s (a dump from before the update: --put-loader)" % (a.flash, a.elf))
         os.mkdir(a.out)
         bench = rescue_run(bed, start, os.path.abspath(a.file), a.out)
