@@ -375,7 +375,7 @@ def test_install_stops_on_another_model_that_holds_only_the_loader():
         asked = len(loader.kinds)
         for dry in [], ["--dry"]:
             run = reowon(loader, "install", upp, "--backup", backup, *dry)
-            one_sentence(run, "This scope is a HDS272S: Re:OWON is not installed. The scope holds only the loader now.")
+            one_sentence(run, "This scope is an HDS272S: Re:OWON is not installed. The scope holds only the loader now.")
             assert run.stdout == "" and len(loader.kinds) == asked, (run.stdout, loader.kinds[asked:])
 
 

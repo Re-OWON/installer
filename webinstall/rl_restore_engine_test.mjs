@@ -115,7 +115,7 @@ async function roundTrip(change) {
   assert.ok(result.ok, result.text);
   const erased = start["internal.bin"].subarray(RECORD.at, RECORD.end).every((byte) => byte === 0xFF);
   assert.equal(result.text, "The original firmware is written and the loader confirmed all three parts. Switch the scope off and on: it starts the original " +
-    `firmware. The last 16 bytes of the app area stay erased${erased ? ", as they are in the backup" : "; the backup holds other bytes there, and they are not written"}.`);
+    `firmware.${erased ? "" : " 16 bytes behind the app stay erased, the backup holds other bytes there."}`);
   equalsStart(start);
   const again = await loaderStart();
   assert.equal(again.hello.layout(), "original", "the loader sees the original firmware again");

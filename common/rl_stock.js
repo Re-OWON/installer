@@ -17,7 +17,7 @@ const VERSIONS = [
 ];
 const SUPPORTED = VERSIONS.map((row) => row.version).join(", ");
 
-// The version that the maker's update file brings. The scope's own update takes a file with the same first number that is not older.
+// The version that OWON's update file brings. The scope's own update takes a file with the same first number that is not older.
 const UPDATE = {first: 8, second: 8, third: 2};
 
 // What the owner of an older version does: the file, the steps on the scope (key labels of the user manual), and what the check of a file answers.
@@ -31,8 +31,8 @@ const UPDATE_GUIDE = {
     "On the scope: System key, System, 1/2, Upgrade.",
     "After the update, connect again.",
   ],
-  right: "This is the maker's V8.8.2 update.",
-  wrong: "This is not the maker's V8.8.2 update: do not copy it to the scope.",
+  right: "This is OWON's V8.8.2 update.",
+  wrong: "This is not OWON's V8.8.2 update: do not copy it to the scope.",
 };
 
 /* An *IDN? answer -> {kind, model, version}. kind: "start" (the loader starts from it), "older" (the scope's own update leads to V8.8.2),
@@ -92,7 +92,7 @@ async function identifyStock(transport) {
 
 // What the owner is told of a file before he copies it to the scope.
 async function updateFileText(blob) {
-  try { await wayBack.makerApp({name: UPDATE_GUIDE.file, blob}); } catch (err) {
+  try { await wayBack.owonApp({name: UPDATE_GUIDE.file, blob}); } catch (err) {
     if (err instanceof Failure) return UPDATE_GUIDE.wrong;
     throw err;
   }

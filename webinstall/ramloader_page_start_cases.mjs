@@ -7,7 +7,7 @@ import RLStock from "../common/rl_stock.js";
 import StockWebTransport from "./stock_web_transport.js";
 import ReowonStockStream from "../common/stock_v8_8_2.js";
 import {makeImage, uncheckedImage} from "../common/rl_start_fake.mjs";
-import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, raises, test, same, html, releaseFile, makersCore} from "./ramloader_page_harness.mjs";
+import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, raises, test, same, html, releaseFile, owonCore} from "./ramloader_page_harness.mjs";
 import {STOCK_IDN_REPLY} from "./ramloader_page_rig.mjs";
 
 const {STARTERS, RESCUE_REFUSALS} = RLStart;
@@ -217,12 +217,12 @@ test("start original: connect on V8.5.0 names the version at once and keeps Star
   same(stock.sent, [IDN()]);
 });
 
-test("start original: a file is named as the maker's update or as another one, and nothing is sent", async () => {
-  const {core, good, other} = makersCore(Uint8Array.from({length: 500}, (_, i) => i * 7));
+test("start original: a file is named as OWON's update or as another one, and nothing is sent", async () => {
+  const {core, good, other} = owonCore(Uint8Array.from({length: 500}, (_, i) => i * 7));
   const rig = await newUnit(), stock = rig.startsFromStock({idn: new TextEncoder().encode("OWON,HDS307S,1,V8.5.0")}), c = controllerOn(rig, {}, core);
   ok(await rig.run(c.connect()));
-  const WRONG = "This is not the maker's V8.8.2 update: do not copy it to the scope.";
-  for (const [bytes, text] of [[good, "This is the maker's V8.8.2 update."], [other, WRONG], [new Uint8Array(9), WRONG]]) {
+  const WRONG = "This is not OWON's V8.8.2 update: do not copy it to the scope.";
+  for (const [bytes, text] of [[good, "This is OWON's V8.8.2 update."], [other, WRONG], [new Uint8Array(9), WRONG]]) {
     ok(await c.checkUpdate(fileOf("Scope.upp", bytes)));
     same(c.state.update, {name: "Scope.upp", text});
   }

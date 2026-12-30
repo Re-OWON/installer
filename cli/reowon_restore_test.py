@@ -142,8 +142,8 @@ def the_three_streams(tool=None):
         holds(unit, {"fpga_a": fpga[:SLOT_BYTES]})
         assert unit.layout() == "original" and not unit.unfinished, (unit.layout(), unit.unfinished)
         assert run.stdout.count("Wrote ") == 3, run.stdout
-        assert run.stdout.endswith("all three parts. Switch the scope off and on: it starts the original firmware. The last 16 bytes of the app area "
-                                   "stay erased; the backup holds other bytes there, and they are not written.\n"), run.stdout
+        assert run.stdout.endswith("all three parts. Switch the scope off and on: it starts the original firmware. 16 bytes behind the app "
+                                   "stay erased, the backup holds other bytes there.\n"), run.stdout
 
 
 def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_flag():
@@ -151,7 +151,7 @@ def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_
 
 
 MODEL_AT = 0x7D850                   # rl_restore.js MODEL_AT
-MAKER_APP_BYTES = 458684             # the app section of the maker's V8.8.2 file; the bytes here are made up
+OWON_APP_BYTES = 458684             # the app section of OWON's V8.8.2 file; the bytes here are made up
 
 
 def put_the_loader_package_into(paths, model=b"HDS307S"):
@@ -179,33 +179,33 @@ def update_file(paths, name, app):
 
 
 @contextlib.contextmanager
-def with_a_makers_app():
-    """A made-up app that starts, and the tool with the pin of it in the place of the maker's: (tool, app)."""
-    app = struct.pack("<II", 0x20008000, 0x0800C901) + bytes(i * 7 % 251 for i in range(MAKER_APP_BYTES - 8))
+def with_an_owon_app():
+    """A made-up app that starts, and the tool with the pin of it in the place of OWON's: (tool, app)."""
+    app = struct.pack("<II", 0x20008000, 0x0800C901) + bytes(i * 7 % 251 for i in range(OWON_APP_BYTES - 8))
     pin = "23f322cc4e8a143450fb2d9317530d2cc31cbee430ed073ee417b1fd859151c8"
     with changed_tool("rl_restore.js", pin, hashlib.sha256(app).hexdigest(), running_image()) as tool:
         yield tool, app
 
 
-def test_the_app_of_the_maker_is_not_written_to_another_model():
+def test_the_app_of_owon_is_not_written_to_another_model():
     """The update file of the HDS307S is right, the scope is not: without the stop its app goes into the flash of another scope."""
-    with with_a_makers_app() as (tool, app), installed_unit() as (loader, paths, _unit):
+    with with_an_owon_app() as (tool, app), installed_unit() as (loader, paths, _unit):
         put_the_loader_package_into(paths, b"HDS272S")
-        run = reowon(loader, "restore", paths["original"], "--backup", paths["now"], "--maker-file", update_file(paths, "maker.upp", app), tool=tool)
-        one_sentence(run, "This scope is a HDS272S: Re:OWON is not installed. The scope holds only the loader now.")
+        run = reowon(loader, "restore", paths["original"], "--backup", paths["now"], "--owon-file", update_file(paths, "owon.upp", app), tool=tool)
+        one_sentence(run, "This scope is an HDS272S: Re:OWON is not installed. The scope holds only the loader now.")
         assert loader.kinds == [], loader.kinds
 
 
-def test_a_backup_with_the_loader_in_the_place_of_the_app_needs_the_update_file_of_the_maker():
+def test_a_backup_with_the_loader_in_the_place_of_the_app_needs_the_update_file_of_owon():
     """Without it the way back writes the loader and calls it the original firmware."""
-    with with_a_makers_app() as (tool, app), installed_unit() as (loader, paths, unit):
+    with with_an_owon_app() as (tool, app), installed_unit() as (loader, paths, unit):
         put_the_loader_package_into(paths)
-        good, other = update_file(paths, "maker.upp", app), update_file(paths, "other.upp", app[:-1] + b"\0")
+        good, other = update_file(paths, "owon.upp", app), update_file(paths, "other.upp", app[:-1] + b"\0")
         command = ("restore", paths["original"], "--backup", paths["now"])
-        one_sentence(reowon(loader, *command, tool=tool), "holds no original firmware: name the V8.8.2 update file of the maker")
-        one_sentence(reowon(loader, *command, "--maker-file", other, tool=tool), "other.upp is not the V8.8.2 update file of the maker")
+        one_sentence(reowon(loader, *command, tool=tool), "holds no original firmware: name OWON's V8.8.2 update file")
+        one_sentence(reowon(loader, *command, "--owon-file", other, tool=tool), "other.upp is not OWON's V8.8.2 update file")
         assert loader.kinds == [], loader.kinds
-        run = reowon(loader, *command, "--maker-file", good, tool=tool)
+        run = reowon(loader, *command, "--owon-file", good, tool=tool)
         assert run.returncode == 0 and run.stderr == "", (run.stdout, run.stderr)
         want = app + b"\xFF" * (RECORD_AT - ORIGINAL_APP_AT - len(app))
         sent = [(command, bytes(data)) for command, area, _start, data in loader.streams if area == "app"]

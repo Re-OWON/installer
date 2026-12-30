@@ -22,7 +22,7 @@ Usage: ramloader_e2e_tool.py ELF DUMP BOOTLOADER APP [--from-update-file] [--aft
   DUMP: the 512 KB internal flash of a unit with the original firmware; BOOTLOADER, APP: the files to install (APP may be a REOWON.UPP).
        The release file is made of the image of this ELF, BOOTLOADER, APP and two made-up FPGA
        images; the tool is a copy of the one beside this script with the pin of this ELF. ramloader.pin is neither read nor written.
-  --from-update-file: see above. Not with --round-trip: the way back needs the app of the maker's file, which this flash does not hold.
+  --from-update-file: see above. Not with --round-trip: the way back needs the app of OWON's file, which this flash does not hold.
   --update-app APP2: the app of the update (a REOWON.UPP or the image itself), another one than APP. Not with --fault.
   --made-backup: the short run: this script writes the backup of the start (that of --update-app too), the tool runs `status` and `install`.
        A short APP makes it shorter still.

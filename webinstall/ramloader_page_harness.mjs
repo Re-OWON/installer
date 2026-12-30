@@ -76,7 +76,7 @@ export function changedCore(from, to) {
   return module.exports;
 }
 
-// ---- the update file of the maker
+// ---- OWON's update file
 // The module of `path` with `from` replaced by `to`, and with the modules of `changed` {name in its require: module} in place of its own.
 function loadWith(path, changed, [from, to] = ["", ""]) {
   const module = {exports: null}, url = new URL(path, import.meta.url), requireThere = createRequire(url);
@@ -84,15 +84,15 @@ function loadWith(path, changed, [from, to] = ["", ""]) {
   return module.exports;
 }
 
-/* The maker's file is not in the repository: `good` is an update file in the same layout with the made-up `app`, `other` differs in one byte of
-   the app, `core` is the page's core with the pin of that app in place of the maker's. */
-export function makersCore(app) {
+/* OWON's file is not in the repository: `good` is an update file in the same layout with the made-up `app`, `other` differs in one byte of
+   the app, `core` is the page's core with the pin of that app in place of OWON's. */
+export function owonCore(app) {
   const KEY = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92], plain = new Uint8Array(0xC8 + 40 + app.length), fields = new DataView(plain.buffer);
   [[0x20, 0, 0xC8, 40], [0x60, 1, 0xC8 + 40, app.length]].forEach(([at, ...row]) => row.forEach((value, i) => fields.setUint32(at + 4 * i, value, true)));
   plain.set(app, 0xC8 + 40);
   const good = plain.map((byte, i) => byte + KEY[i % 8]), other = good.slice();
   other[other.length - 1] ^= 1;
-  const wayBack = loadWith("../common/rl_restore.js", {}, [requireHere("../common/rl_restore.js").MAKER_APP_SHA256, sha256(app)]);
+  const wayBack = loadWith("../common/rl_restore.js", {}, [requireHere("../common/rl_restore.js").OWON_APP_SHA256, sha256(app)]);
   const {updateFileText} = loadWith("../common/rl_stock.js", {"./rl_restore.js": wayBack});
   const core = loadWith("./rl_page_state.js", {"../common/rl_restore.js": wayBack, "./rl_page_start.js": {...requireHere("./rl_page_start.js"), updateFileText}});
   return {core, good, other};

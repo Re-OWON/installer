@@ -10,13 +10,13 @@ const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup,
   singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, displayKind} = session;
 const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, updateFileText} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
-const {OriginalUnfit, needsMakerFile, otherModel, makerApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
+const {OriginalUnfit, needsOwonFile, otherModel, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 const {
   BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, CONFIRM_DISPLAY, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
-  RESTORE_NEXT, NO_MAKER_FILE,
+  RESTORE_NEXT, NO_OWON_FILE,
 } = words;
 
 // ---------------------------------------------------------------- what the page allows
@@ -44,12 +44,12 @@ const isSingle = (s, area) => !!s.files[area] && !s.files[area].release;
 const singleFiles = (s) => SINGLE_AREAS.filter((area) => isSingle(s, area));
 // The way back is what the user does next: its original backup is chosen, and no file that it does not write.
 const restoreChosen = (s) => !!s.restore.original && !singleFiles(s).length;
-const makerFileMissing = (s) => !!s.restore.original?.needsMakerFile && !s.restore.original.makerFile;
-/* The last steps of the way back, once the backup is proven: another folder for one that was refused, the maker's file, the risk, the button
+const owonFileMissing = (s) => !!s.restore.original?.needsOwonFile && !s.restore.original.owonFile;
+/* The last steps of the way back, once the backup is proven: another folder for one that was refused, OWON's file, the risk, the button
    (`press` = its text). */
 function pressStep(s, press) {
   if (s.restore.original?.unfit) return {id: "chooseOriginal", text: RESTORE_NEXT.choose};
-  if (makerFileMissing(s)) return {id: "chooseMakerFile", text: RESTORE_NEXT.makerFile};
+  if (owonFileMissing(s)) return {id: "chooseOwonFile", text: RESTORE_NEXT.owonFile};
   return s.restore.confirmed ? {id: "restore", text: press} : {id: "restoreConfirm", text: RESTORE_NEXT.confirm};
 }
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
@@ -68,12 +68,12 @@ function gates(s) {
     loadFolder: [idle, online, folder],
     loadFiles: [idle, online],
     chooseFile: [idle], chooseRelease: [idle], loadRelease: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle], setDisplayConfirmed: [idle],
-    chooseOriginal: [idle], chooseMakerFile: [idle], setRestoreConfirmed: [idle], checkUpdate: [idle],
+    chooseOriginal: [idle], chooseOwonFile: [idle], setRestoreConfirmed: [idle], checkUpdate: [idle],
     restore: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [!s.afterCommit, BOOT_UNFINISHED],
       [!!s.restore.original, "Choose the folder of the original backup first."],
       [!singleFiles(s).length, "Remove the files chosen in step 3 first: this step writes only the backup."],
       [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],
-      [!makerFileMissing(s), NO_MAKER_FILE], [s.restore.confirmed, CONFIRM_RISK]],
+      [!owonFileMissing(s), NO_OWON_FILE], [s.restore.confirmed, CONFIRM_RISK]],
     install: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],
       [Object.keys(s.files).length > 0, NO_RELEASE],
       [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
@@ -124,11 +124,11 @@ const BUSY_TEXT = {
   connect: "connecting", startLoader: "starting the loader", readState: "reading the state", backupFolder: "taking the backup", backupDownload: "taking the backup",
   loadFolder: "comparing the backup with the scope", loadFiles: "comparing the backup with the scope", chooseFile: "reading the file", checkUpdate: "reading the file",
   chooseRelease: "reading the file", loadRelease: "loading the release file", install: "installing", chooseOriginal: "reading the original backup",
-  chooseMakerFile: "reading the file", restore: "writing the original firmware",
+  chooseOwonFile: "reading the file", restore: "writing the original firmware",
 };
 
 // The actions that only read files of the PC: one that is refused asks the scope nothing.
-const READS_FILES = ["checkUpdate", "chooseFile", "chooseRelease", "loadRelease", "chooseOriginal", "chooseMakerFile"];
+const READS_FILES = ["checkUpdate", "chooseFile", "chooseRelease", "loadRelease", "chooseOriginal", "chooseOwonFile"];
 
 // A scope that runs another program than the loader: [step, text]. stockStop: why the original firmware on it cannot start the loader, or null.
 const stockStop = (s) => (s.link === "original" && s.stock ? stopSentence(s.stock) : null);
@@ -212,10 +212,16 @@ function nextStep(s) {
   return step(id, keepOn(s.batteryLow && !unknownFlash(s) ? `${CHARGE_FIRST} ${text}` : text));
 }
 
+// The heading above nextStep(s): at a stop there is nothing that the user does next.
+const STOPS = ["stopped", "otherModel"];
+const nextHeading = (s) => STOPS.includes(nextStep(s).id) ? "Stopped" : "Next step";
+// A scope that this page installs nothing on, whatever file is chosen.
+const neverInstalls = (s) => unknownFlash(s) || !!s.otherModel || (!!stockStop(s) && s.stock.kind !== "older");
+
 // The control that the text of nextStep(s) names: an action of `gates` with a button, "confirm", "displayConfirm" or "restoreConfirm" (the box of a risk), "switch", or null.
 const CONTROL_OF = {connect: "connect", chooseRelease: "chooseRelease", startLoader: "startLoader", loadFiles: "loadFiles", chooseFiles: "chooseRelease", chooseBoot: "chooseRelease",
   switch: "switch", confirmBoot: "confirm", confirmDisplay: "displayConfirm", install: "install", restoreConfirm: "restoreConfirm", restore: "restore", chooseOriginal: "chooseOriginal",
-  chooseMakerFile: "chooseMakerFile", update: "checkUpdate"};
+  chooseOwonFile: "chooseOwonFile", update: "checkUpdate"};
 function nextControl(s) {
   const {id} = nextStep(s);
   if (id === "backup" || id === "restoreBackup") return s.folderSupported ? "backupFolder" : "backupDownload";
@@ -282,9 +288,9 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    otherModel (why nothing is written to the scope of the last proven backup, or null), display (what displayKind says of that backup, or null), displayConfirmed (its question is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
-   stock (the case of rl_stock.js that Connect found on a scope with the original firmware, or null), update ({name, text}: the answer to a file that was checked as the maker's update, or null),
+   stock (the case of rl_stock.js that Connect found on a scope with the original firmware, or null), update ({name, text}: the answer to a file that was checked as OWON's update, or null),
    restore (the way back: original = {name} of the chosen original backup or null, with `unfit` once it was refused as damaged or as none of the original firmware,
-      `needsMakerFile` when it holds no original app, and `makerFile` = the name of the chosen file of the maker with that app; confirmed = its risk is confirmed, begun = one
+      `needsOwonFile` when it holds no original app, and `owonFile` = the name of the chosen file of OWON with that app; confirmed = its risk is confirmed, begun = one
    stopped behind its first request and the scope is not known to be whole since,
       bootBegun = the bootloader may not be ours: a way back began to write it since the flash was read, or the flash read so), flash (what readUnitState read last, or null: not read). */
 class Controller {
@@ -299,7 +305,7 @@ class Controller {
     this.slotAWrittenOn = null;
     // The chip id of the unit that this page met with the original firmware and that was not switched off by the loader since; null: none.
     this.originalOn = null;
-    // The way back: the files of both backups ({files, where}), beside the original one the maker's file (`makerFile` {name, blob}, or null).
+    // The way back: the files of both backups ({files, where}), beside the original one OWON's file (`owonFile` {name, blob}, or null).
     this.original = this.present = null;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
       unfreeze: false, bootConfirmed: false, otherModel: null, display: null, displayConfirmed: false, files: {}, unit: null, status: null, progress: null, message: null, error: null,
@@ -693,18 +699,18 @@ class Controller {
   keepOriginal(name, where, read) {
     return this.act("chooseOriginal", async () => {
       const files = await read(), internal = files["internal.bin"];
-      this.original = {files, where, makerFile: null};
-      this.setRestore({original: {name, ...(internal && needsMakerFile(internal) ? {needsMakerFile: true} : {})}, confirmed: false});
+      this.original = {files, where, owonFile: null};
+      this.setRestore({original: {name, ...(internal && needsOwonFile(internal) ? {needsOwonFile: true} : {})}, confirmed: false});
     });
   }
 
-  // The maker's update file with the app that the chosen original backup does not hold; another file is refused at once.
-  chooseMakerFile(file) {
-    return this.act("chooseMakerFile", async () => {
-      const makerFile = {name: file.name, blob: await this.readFile(file)};
-      await makerApp(makerFile);
-      this.original.makerFile = makerFile;
-      this.setRestore({original: {...this.state.restore.original, makerFile: file.name}});
+  // OWON's update file with the app that the chosen original backup does not hold; another file is refused at once.
+  chooseOwonFile(file) {
+    return this.act("chooseOwonFile", async () => {
+      const owonFile = {name: file.name, blob: await this.readFile(file)};
+      await owonApp(owonFile);
+      this.original.owonFile = owonFile;
+      this.setRestore({original: {...this.state.restore.original, owonFile: file.name}});
     });
   }
 
@@ -717,7 +723,7 @@ class Controller {
       const {original, present} = this;
       this.set({written: [], ended: null, batteryLow: false});
       try {
-        const app = await checkFiles(original.files, original.where, present.files, present.where, original.makerFile);
+        const app = await checkFiles(original.files, original.where, present.files, present.where, original.owonFile);
         const plan = await planRestore(this.session, original.files, original.where, present.files, present.where, RESTORE_AGAIN, app);
         this.set({backup: "stale", flash: null});
         const text = await restore(this.session, plan).catch((err) => this.readAfterStop(err));
@@ -756,7 +762,7 @@ class Controller {
 return {
   ...wire, ...session, ...pageStart, ...pagePort,
   FILE_AREAS, RELEASE_AREAS, BACKUP_SENTENCE, NO_RELEASE, gates,
-  allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextControl, singleFilesLine, isSingle, unfinishedText, displayAsked, Controller,
+  allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextHeading, nextControl, neverInstalls, singleFilesLine, isSingle, unfinishedText, displayAsked, Controller,
 };
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import RLStart from "../common/rl_start.js";
-import {test, same, ok, html, newUnit, originalUnit, controllerOn, fileOf, makersCore, loaderPackageOf, releaseFile, releaseBytes, RELEASE, PAGE_PIN, RELEASE_PIN, releaseServer, MemDir} from "./ramloader_page_harness.mjs";
+import {test, same, ok, html, newUnit, originalUnit, controllerOn, fileOf, owonCore, loaderPackageOf, releaseFile, releaseBytes, RELEASE, PAGE_PIN, RELEASE_PIN, releaseServer, MemDir} from "./ramloader_page_harness.mjs";
 
 // ---- the page's own script on elements that keep only what it sets and asks
 class Element {
@@ -48,10 +48,10 @@ function drawnPage(web = {protocol: "file:"}) {
 const CONNECT = [["Connect"], ["card-connect"]], CHOOSER = [["file-release"], ["card-connect"]], START = [["Start the loader"], ["card-connect"]];
 const BACKUP = [["Back up into a folder…"], ["card-backup"]], CONFIRM = [["confirm-boot"], ["card-install"]], INSTALL = [["Install"], ["card-install"]];
 
-test("drawing: outside the backups and the rows drive and FPGA slot B the page has the release file and the check of the maker's update", () => {
+test("drawing: outside the backups and the rows drive and FPGA slot B the page has the release file and the check of OWON's update", () => {
   const {app} = drawnPage(), choosers = {};
   for (const node of app.all()) if (node.type === "file") (choosers[app.all().find((n) => n.tag === "section" && node.within(n.id)).id] ??= []).push(node.id);
-  same(choosers, {"card-connect": ["file-update", "file-release"], "card-backup": ["backup-files"], "card-install": ["file-drive", "file-fpga_b"], "card-restore": ["original-files", "file-maker"]});
+  same(choosers, {"card-connect": ["file-update", "file-release"], "card-backup": ["backup-files"], "card-install": ["file-drive", "file-fpga_b"], "card-restore": ["original-files", "file-owon"]});
 });
 
 test("drawing: the way back names what a power cut in its two short moments leaves, once and before the box of its risk", () => {
@@ -61,21 +61,38 @@ test("drawing: the way back names what a power cut in its two short moments leav
   assert.ok(parts[0].includes("Back to the original firmware") && parts[1].startsWith(tick), parts[1].slice(0, 100));
 });
 
-test("drawing: card 4 has the field for the maker's update file only for a backup without an original app, and shows the chosen file", async () => {
-  const {core, good} = makersCore(new Uint8Array(500)), field = (page) => page.app.querySelector('[data-id="makerFile"]').hidden;
+test("drawing: card 4 has the field for OWON's update file only for a backup without an original app, and shows the chosen file", async () => {
+  const {core, good} = owonCore(new Uint8Array(500)), field = (page) => page.app.querySelector('[data-id="owonFile"]').hidden;
   for (const needed of [false, true]) {
     const rig = await originalUnit(needed ? loaderPackageOf("HDS307S") : undefined), c = controllerOn(rig, {}, core), page = drawnPage(), backup = new MemDir();
     ok(await rig.run(c.connect()));
     ok(await rig.run(c.backupFolder(backup)));
     ok(await rig.run(c.chooseOriginalFolder(backup)));
-    same([page.filled(c.state), field(page)], [[[needed ? "file-maker" : "confirm-restore"], ["card-restore"]], !needed]);
+    same([page.filled(c.state), field(page)], [[[needed ? "file-owon" : "confirm-restore"], ["card-restore"]], !needed]);
     if (!needed) continue;
-    ok(await c.chooseMakerFile(fileOf("Scope.upp", good)));
-    same([page.filled(c.state), page.text("makerName")], [[["confirm-restore"], ["card-restore"]], "Scope.upp"]);
+    ok(await c.chooseOwonFile(fileOf("Scope.upp", good)));
+    same([page.filled(c.state), page.text("owonName")], [[["confirm-restore"], ["card-restore"]], "Scope.upp"]);
     ok(c.removeOriginal());
     page.draw(c.state);
-    same([field(page), page.text("makerName")], [true, ""]);
+    same([field(page), page.text("owonName")], [true, ""]);
   }
+});
+
+// The fault: the owner of another model is told to choose the release file, under a heading that promises a next step.
+test("drawing: on another model the heading says Stopped, no card is marked, and the card Install asks for no release file", async () => {
+  const stock = await newUnit(), page = drawnPage(), seen = (c) => {
+    const filled = page.filled(c.state);
+    return [filled, page.text("nextHeading"), page.app.querySelector('[data-id="release"]').hidden];
+  };
+  stock.startsFromStock({idn: new TextEncoder().encode("OWON,HDS272S,1,V8.8.2")});
+  const c = controllerOn(stock);
+  same(seen(c), [CONNECT, "Next step", false]);
+  ok(await stock.run(c.connect()));
+  same(seen(c), [[[], []], "Stopped", true]);
+  const rig = await originalUnit(loaderPackageOf("HDS272S")), behind = controllerOn(rig);
+  ok(await rig.run(behind.connect()));
+  ok(await rig.run(behind.backupFolder(new MemDir())));
+  same(seen(behind), [[[], []], "Stopped", true]);
 });
 
 test("drawing: with the original firmware connected, and on every step to Install, the one filled control is the one that NEXT STEP names", async () => {

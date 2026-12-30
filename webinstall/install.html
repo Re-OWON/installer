@@ -130,8 +130,8 @@ const RLPage = (() => {
   const volts = (mv) => mv === null ? "not read" : `${(mv / 1000).toFixed(2)} V`;
 
   // The card that holds the next step (a mark on a card, nothing is hidden).
-  const CARD_OF = {connect: "connect", chooseRelease: "connect", startLoader: "connect", update: "connect", stopped: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "connect", switch: "install", fixFiles: "install",
-    chooseBoot: "connect", confirmBoot: "install", confirmDisplay: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore", chooseOriginal: "restore", chooseMakerFile: "restore"};
+  const CARD_OF = {connect: "connect", chooseRelease: "connect", startLoader: "connect", update: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "connect", switch: "install", fixFiles: "install",
+    chooseBoot: "connect", confirmBoot: "install", confirmDisplay: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore", chooseOriginal: "restore", chooseOwonFile: "restore"};
   const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
     stale: "Out of date: the scope was written after this backup."};
   const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost", app: "Firmware runs", rescue: "Rescue mode", original: "Original firmware", started: "Loader started"};
@@ -179,7 +179,7 @@ const RLPage = (() => {
 
   function buildTop() {
     return el("div", {},
-      el("section", {class: "panel next", id: "next", "aria-live": "polite"}, el("h2", {}, "Next step"), el("p", {"data-id": "next"})),
+      el("section", {class: "panel next", id: "next", "aria-live": "polite"}, el("h2", {"data-id": "nextHeading"}), el("p", {"data-id": "next"})),
       el("section", {class: "panel warn", id: "leave", role: "alert", hidden: ""},
         el("p", {}, el("strong", {"data-id": "leaveHeading"})), el("p", {"data-id": "leave"})),
       el("section", {class: "panel notice", id: "progress", hidden: ""}, el("p", {"data-id": "progress"}),
@@ -194,7 +194,7 @@ const RLPage = (() => {
     const {file, url, steps} = RL.UPDATE_GUIDE;
     const input = fileInput("Check the file before you copy it", (chosen) => controller.checkUpdate(chosen), "file-update");
     return el("div", {"data-id": "update", hidden: ""},
-      el("p", {}, "From the maker: ", el("a", {href: url, target: "_blank", rel: "noopener"}, file), "."),
+      el("p", {}, "From OWON: ", el("a", {href: url, target: "_blank", rel: "noopener"}, file), "."),
       el("div", {class: "row"}, el("label", {for: "file-update"}, "Check the file before you copy it:"), gated("checkUpdate", input, why())),
       el("p", {role: "status", "data-id": "updateFile"}),
       el("ol", {}, ...steps.map((step) => el("li", {}, step))));
@@ -277,13 +277,13 @@ const RLPage = (() => {
   }
 
   // The app for an original backup that was taken after the update by our Scope.upp.
-  function buildMakerFile() {
-    const {file, url} = RL.UPDATE_GUIDE, input = fileInput("Update file of the maker", (chosen) => controller.chooseMakerFile(chosen), "file-maker");
-    return el("div", {"data-id": "makerFile", hidden: ""},
-      el("p", {"data-id": "makerLink"}, "This backup holds no original app. It is in the file of the maker: ", el("a", {href: url, target: "_blank", rel: "noopener"}, file), "."),
+  function buildOwonFile() {
+    const {file, url} = RL.UPDATE_GUIDE, input = fileInput("OWON's update file", (chosen) => controller.chooseOwonFile(chosen), "file-owon");
+    return el("div", {"data-id": "owonFile", hidden: ""},
+      el("p", {"data-id": "owonLink"}, "This backup holds no original app. It is in OWON's file: ", el("a", {href: url, target: "_blank", rel: "noopener"}, file), "."),
       el("ul", {class: "files"},
-        el("li", {"data-id": "makerChoose"}, el("label", {for: "file-maker"}, "Update file of the maker"), el("span", {class: "chosen"}, gated("chooseMakerFile", input, why()))),
-        el("li", {"data-id": "makerChosen", hidden: ""}, el("span", {}, "Update file of the maker"), el("span", {class: "chosen"}, el("span", {class: "name", "data-id": "makerName"})))));
+        el("li", {"data-id": "owonChoose"}, el("label", {for: "file-owon"}, "OWON's update file"), el("span", {class: "chosen"}, gated("chooseOwonFile", input, why()))),
+        el("li", {"data-id": "owonChosen", hidden: ""}, el("span", {}, "OWON's update file"), el("span", {class: "chosen"}, el("span", {class: "name", "data-id": "owonName"})))));
   }
 
   // The way back: the original backup is chosen here, the backup of the scope as it is now is the one of card 2.
@@ -302,8 +302,8 @@ const RLPage = (() => {
         button("Choose the folder of the original backup…", "chooseOriginal", () => pickFolder("read", (dir) => controller.chooseOriginalFolder(dir)))),
       el("ul", {class: "files"},
         el("li", {"data-id": "originalFiles"}, el("label", {for: "original-files"}, "Files of the original backup"), el("span", {class: "chosen"}, gated("chooseOriginal", files, why()))),
-        el("li", {"data-id": "originalChosen", hidden: ""}, el("span", {}, "Original backup: "), el("span", {class: "chosen"}, el("span", {class: "name", "data-id": "originalName"}), remove))),
-      buildMakerFile(),
+        el("li", {"data-id": "originalChosen", hidden: ""}, el("span", {}, "Original backup"), el("span", {class: "chosen"}, el("span", {class: "name", "data-id": "originalName"}), remove))),
+      buildOwonFile(),
       el("p", {}, "The bootloader is written last. If the cable or the battery fails while it is written, the scope may not start again. " +
         "In two short moments of that write a power cut leaves a scope that does not start at all; it then needs the opened case and a debug probe."),
       el("label", {class: "check"}, confirm, el("span", {}, RISK_UNDERSTOOD)),
@@ -337,6 +337,7 @@ const RLPage = (() => {
 
   function drawTop(s) {
     const step = RL.nextStep(s), warning = RL.leaveWarning(s);
+    set(text("nextHeading", ui.top), RL.nextHeading(s));
     set(text("next", ui.top), step.text);
     for (const [id, node] of Object.entries(ui.cards)) node.dataset.next = String(CARD_OF[step.id] === id);
     show(text("leave", ui.top).parentElement, !!warning);
@@ -389,6 +390,7 @@ const RLPage = (() => {
       set(name, nameOf(file));
       set(size, bytes(file.length));
     }
+    show(text("release", card), !!s.release || !RL.neverInstalls(s));
     set(text("release", card), s.release ? `Release file: ${nameOf(s.release)}.` : RL.NO_RELEASE);
     const boot = !!s.files.boot;
     show(text("risk", card), boot);
@@ -413,11 +415,11 @@ const RLPage = (() => {
     show(text("originalFolder", c), !chosen && s.folderSupported); show(text("originalFiles", c), !chosen && !s.folderSupported);
     show(text("originalChosen", c), !!chosen);
     set(text("originalName", c), chosen ? chosen.name : "");
-    const makerName = chosen && chosen.makerFile;
-    show(text("makerFile", c), !!chosen && !!chosen.needsMakerFile);
-    for (const id of ["makerLink", "makerChoose"]) show(text(id, c), !makerName);
-    show(text("makerChosen", c), !!makerName);
-    set(text("makerName", c), makerName || "");
+    const owonName = chosen && chosen.owonFile;
+    show(text("owonFile", c), !!chosen && !!chosen.needsOwonFile);
+    for (const id of ["owonLink", "owonChoose"]) show(text(id, c), !owonName);
+    show(text("owonChosen", c), !!owonName);
+    set(text("owonName", c), owonName || "");
     ui.restoreConfirm.checked = s.restore.confirmed; ui.restoreConfirm.disabled = !RL.allowedActions(s).setRestoreConfirmed;
   }
 

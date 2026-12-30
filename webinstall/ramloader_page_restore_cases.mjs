@@ -9,7 +9,7 @@ import RLRestore from "../common/rl_restore.js";
 import RLStart from "../common/rl_start.js";
 import {blob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {SLOT_A, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
-  bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore, makersCore, loaderPackageOf} from "./ramloader_page_harness.mjs";
+  bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore, owonCore, loaderPackageOf} from "./ramloader_page_harness.mjs";
 
 const {STARTERS} = RLStart;
 const CHIPS = ["internal.bin", "option.bin", "drive.bin", "fpga.bin"];
@@ -48,7 +48,7 @@ const NEXT = {
   press: `Press ${BUTTON}: the rest is written.`,
 };
 const WRITTEN = "The original firmware is written and the loader confirmed all three parts. Switch the scope off and on: it starts " +
-  "the original firmware. The last 16 bytes of the app area stay erased, as they are in the backup.";
+  "the original firmware.";
 const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
 const TOO_LOW = "The battery is too low to write flash: leave the scope on the charger, then start the step again.";
 const CHARGE = "The battery was too low to write flash: leave the scope connected until it is charged.";
@@ -488,7 +488,7 @@ test("connect: a loader that runs from the flash in the place of the app is not 
 // The fault: the install or the way back goes onto another model, or the right one is refused, on a scope that has no firmware left to tell its model.
 test("behind the update by our Scope.upp the backup tells the model: another one than the HDS307S gets no install and no way back", async () => {
   const only = "Re:OWON is not installed. The scope holds only the loader now.";
-  for (const [model, stop] of [["HDS307S", null], ["HDS272S", `This scope is a HDS272S: ${only}`], ["", `The backup does not name the model of this scope: ${only}`]]) {
+  for (const [model, stop] of [["HDS307S", null], ["HDS272S", `This scope is an HDS272S: ${only}`], ["", `The backup does not name the model of this scope: ${only}`]]) {
     const rig = await originalUnit((internal) => {
       loaderPackageOf(model)(internal);
       internal.set([0, 1], RL.DISPLAY_AT.type1);                  // an untested display: another model is not asked about it
@@ -507,23 +507,23 @@ test("behind the update by our Scope.upp the backup tells the model: another one
   }
 });
 
-// The faults: the way back stops for good because the app of the maker cannot be given, or it writes the loader or another file as the app.
-test("restore: behind an install over our Scope.upp card 4 asks for the maker's update file, refuses another one and writes the app of the right one", async () => {
+// The faults: the way back stops for good because the app of OWON cannot be given, or it writes the loader or another file as the app.
+test("restore: behind an install over our Scope.upp card 4 asks for OWON's update file, refuses another one and writes the app of the right one", async () => {
   const app = Uint8Array.from({length: 40000}, (_, i) => i * 7 % 251);
   app.set([0, 0x80, 0, 0x20, 1, 0xC9, 0, 8]);                     // the stack 0x20008000 and the reset vector 0x0800C901
-  const {core, good, other} = makersCore(app), {rig, c, start, original} = await firstInstall(core, loaderPackageOf("HDS307S"));
+  const {core, good, other} = owonCore(app), {rig, c, start, original} = await firstInstall(core, loaderPackageOf("HDS307S"));
   await loaderAgain(rig, c, STARTERS.app);
   ok(await rig.run(c.chooseOriginalFolder(original)));
   ok(await rig.run(c.backupFolder(folder("now"))));
   const next = () => [core.nextStep(c.state).id, core.nextControl(c.state), banner(c)];
-  const asks = ["chooseMakerFile", "chooseMakerFile", "Choose the maker's V8.8.2 update file in step 4."];
+  const asks = ["chooseOwonFile", "chooseOwonFile", "Choose OWON's V8.8.2 update file in step 4."];
   same(next(), asks);
   ok(c.setRestoreConfirmed(true));
-  assert.equal(core.blockedBy(c.state, "restore"), "Choose the maker's V8.8.2 update file first.");
-  const refused = await c.chooseMakerFile(fileOf("other.upp", other));
-  same([refused.ok, refused.text, next()], [false, "other.upp is not the V8.8.2 update file of the maker for the HDS307S: nothing is written.", asks]);
-  ok(await c.chooseMakerFile(fileOf("Scope.upp", good)));
-  same([next()[0], c.state.restore.original], ["restore", {name: "before-the-install", needsMakerFile: true, makerFile: "Scope.upp"}]);
+  assert.equal(core.blockedBy(c.state, "restore"), "Choose OWON's V8.8.2 update file first.");
+  const refused = await c.chooseOwonFile(fileOf("other.upp", other));
+  same([refused.ok, refused.text, next()], [false, "other.upp is not OWON's V8.8.2 update file for the HDS307S: nothing is written.", asks]);
+  ok(await c.chooseOwonFile(fileOf("Scope.upp", good)));
+  same([next()[0], c.state.restore.original], ["restore", {name: "before-the-install", needsOwonFile: true, owonFile: "Scope.upp"}]);
   ok(await rig.run(c.restoreOriginal()));
   start["internal.bin"].fill(0xFF, RLRestore.ORIGINAL.appAt, RECORD.at).set(app, RLRestore.ORIGINAL.appAt);
   endedAt(c, start);
@@ -532,7 +532,7 @@ test("restore: behind an install over our Scope.upp card 4 asks for the maker's 
 // ---- changed copies of the page's state file: the named case fails on each
 const CHANGED = [
   {what: "the button does not ask for a backup", noticedBy: NO_BACKUP, how: (err) => err.actual.ok === false && !err.actual.blocked,
-    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],\n      [!makerFileMissing(s), NO_MAKER_FILE]', to: "[!makerFileMissing(s), NO_MAKER_FILE]"},
+    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],\n      [!owonFileMissing(s), NO_OWON_FILE]', to: "[!owonFileMissing(s), NO_OWON_FILE]"},
   {what: "the layout alone says that the scope has the original firmware", noticedBy: BOOT_CUT, how: (err) => err.actual === ORIGINAL_FIRMWARE,
     from: 'if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;',
     to: 'if (this.session.layout() === "original") return ORIGINAL_FIRMWARE;'},
