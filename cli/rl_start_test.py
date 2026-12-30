@@ -252,7 +252,8 @@ def test_a_busy_app_whose_port_goes_after_the_answer():
     with tempfile.TemporaryDirectory() as tmp, PtyStarter(None, refusal="ERR RAMLOADGO busy") as starter:
         t0 = time.monotonic()
         run = start(tmp, [[starter.path, "5345", "1235"]])
-        assert (run.returncode, run.stderr) == (1, "ERR RAMLOADGO busy\n"), (run.returncode, run.stderr)
+        assert run.returncode == 1 and "ERR" not in run.stderr, (run.returncode, run.stderr)
+        one_sentence(run, "The scope was still busy", "wait half a minute after its screen is back, then start the loader again.")
         assert time.monotonic() - t0 < 5, "a refusal is told at once"
         assert starter.commands[-1] == "RAMLOADGO"
         starter.thread.join(5)          # ends when the port is gone, 50 ms after the answer

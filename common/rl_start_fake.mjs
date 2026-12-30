@@ -94,14 +94,14 @@ class FakeAdc {
    once the answer is read. The rescue (mcu/boot/src/load.rs) names no row, has no time-out, and first gives a held answer to the line of a
    modem probe. `fault` {kind, line}: double (line n is taken twice), silent (no answer to line n), stall (before line n: 6 s for the app, a
    USB suspend for the rescue), gone (the port goes at line n), dropping (the take is gone before every line). `go`: the answer to RAMLOADGO,
-   `lost` true: the port goes before that answer is read. `whole`: receive waits its whole ms, as in a browser.
+   `goAfter`: the seconds until it comes (the app waits for the PC to finish a read of its drive); `lost` true: the port goes before that answer is read. `whole`: receive waits its whole ms, as in a browser.
    The app also has the lines of askLink: `regs` {number: value} the FPGA registers (REG writes them too; one that is not named reads 0), `mute` the
    lines that get no answer, `cut` a line whose first send throws LinkLost while the port stays, `part` the state of the scope part (PARTS), `lanes` the
    faults of the lanes from the ADC `starts` what its starts come to and `chip` the faults of the clock chip (FakeAdc). `sentAt`: the time of each line of `sent`. */
 export class FakeConsole {
-  constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false, regs = {}, mute = [], cut = null, part = "up", lanes = {},
+  constructor(starter, clock, {fault = null, go = null, goAfter = 0, lost = false, begin = null, whole = false, regs = {}, mute = [], cut = null, part = "up", lanes = {},
     starts = null, chip = {}} = {}) {
-    Object.assign(this, {starter, clock, fault, go, lost, begin, whole, regs: {...regs}, mute, cut, part});
+    Object.assign(this, {starter, clock, fault, go, goAfter, lost, begin, whole, regs: {...regs}, mute, cut, part});
     this.app = starter.name === "app"; this.held = this.app ? "" : "ERR syntax\r\n";
     this.adc = new FakeAdc((regs[5] ?? 0) >> 8, lanes, starts, clock, chip);
     this.sent = []; this.sentAt = []; this.out = ""; this.taking = this.gone = this.leaving = this.released = false;
@@ -123,6 +123,7 @@ export class FakeConsole {
   async receive(ms) {
     if (this.gone || (this.leaving && !this.out)) { this.gone = true; throw new LinkLost("The serial port was closed by the scope (EIO): check the cable."); }
     if (this.whole || !this.out) this.clock.t += ms / 1000;
+    if (this.late && this.clock.t >= this.late.at) { this.out += `${this.late.answer}\r\n`; this.late = null; this.end(); }
     const got = this.out;
     this.out = "";
     return got ? Uint8Array.from(got, (c) => c.charCodeAt(0)) : EMPTY;
@@ -184,6 +185,7 @@ export class FakeConsole {
   start() {
     const refused = this.go ?? (this.taking && this.staged.length === this.length ? null : this.why("RAMLOADGO", "incomplete"));
     if (this.lost) { this.leaving = true; return null; }
+    if (this.goAfter) { this.late = {at: this.clock.t + this.goAfter, answer: refused}; return null; }
     if (refused === null) this.leaving = true;                 // the starter leaves the USB and jumps into the loader
     else if (refused !== "ERR RAMLOADGO not started") this.end();
     return refused;

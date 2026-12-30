@@ -11,7 +11,7 @@ import {makeImage, uncheckedImage} from "../common/rl_start_fake.mjs";
 import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, raises, test, same, html, releaseFile, owonCore, originalUnit, MemDir} from "./ramloader_page_harness.mjs";
 import {STOCK_IDN_REPLY} from "./ramloader_page_rig.mjs";
 
-const {STARTERS, RESCUE_REFUSALS} = RLStart;
+const {STARTERS, APP_REFUSALS, RESCUE_REFUSALS} = RLStart;
 const NEXT = {
   app: "The scope runs the Re:OWON firmware. Choose the release file for your model, then press Start the loader.",
   rescue: "The scope is in rescue mode. Choose the release file for your model, then press Start the loader.",
@@ -133,7 +133,8 @@ test("start: a file with a bad header and the file of another release are refuse
 });
 
 test("start: an error answer of RAMLOADGO shows its sentence, the flash is untouched and the start can be tried again", async () => {
-  for (const [starter, go, text] of [[STARTERS.app, "ERR RAMLOADGO header", "ERR RAMLOADGO header"], [STARTERS.rescue, "ERR header", RESCUE_REFUSALS["ERR header"]]]) {
+  for (const [starter, go, text] of [[STARTERS.app, "ERR RAMLOADGO header", "ERR RAMLOADGO header"],
+    [STARTERS.app, "ERR RAMLOADGO busy", APP_REFUSALS["ERR RAMLOADGO busy"]], [STARTERS.rescue, "ERR header", RESCUE_REFUSALS["ERR header"]]]) {
     const {rig, c, image} = await starterPage(starter, {go});
     ok(await c.chooseRelease(releaseFile({loader: image})));
     assert.equal((await rig.run(c.startLoader())).ok, false);

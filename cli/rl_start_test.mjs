@@ -30,7 +30,7 @@ const HELLO = {version: 7, batteryMv: 4000, chipId: 0x12345678};
 
 /* Every case for one copy of rl_start.js. */
 function casesOf(RLStart) {
-  const {START, STARTERS, RESCUE_REFUSALS} = RLStart;
+  const {START, STARTERS, APP_REFUSALS, RESCUE_REFUSALS} = RLStart;
   const both = Object.values(STARTERS);
 
   // One start: {console, said, clock, hello, error, finds}. `ports` = what the list of loader ports says from `appears` s on.
@@ -203,12 +203,18 @@ function casesOf(RLStart) {
       }
     },
 
-    async "the app that is busy is shown as it says it, though its port goes after the answer"() {
+    async "the app that is busy is one sentence with the next step, though its port goes after the answer"() {
       const {console: fake, error, finds, clock} = await run(makeImage(), STARTERS.app, {go: "ERR RAMLOADGO busy"});
-      assert.equal(error, "ERR RAMLOADGO busy");
+      assert.equal(error, APP_REFUSALS["ERR RAMLOADGO busy"]);
+      assert.ok(!error.includes("ERR") && /^The [^.]*start the loader again\.$/.test(error), error);
       assert.ok(fake.leaving, "the app restarts");
       assert.deepEqual([fake.sent.at(-1), finds], ["RAMLOADGO", 0]);
       assert.ok(clock.t < 1, "a refusal is told at once");
+    },
+
+    async "the refusal of an app that first waited 10 s for its drive is still heard"() {
+      const {error, finds} = await run(makeImage(), STARTERS.app, {go: "ERR RAMLOADGO busy", goAfter: 10.1});
+      assert.deepEqual([error, finds], [APP_REFUSALS["ERR RAMLOADGO busy"], 0]);
     },
 
     async "the app that holds no take any more is shown as it says it"() {

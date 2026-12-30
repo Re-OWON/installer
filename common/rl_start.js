@@ -11,7 +11,8 @@ const {LOADER_LIMITS, RECEIVE_SLICE_S, TOOL, USB, WIRE, crc32, concat, toHex, he
 const START = {
   LINE_BYTES: 128,        // the most bytes one RAMLOADW takes (S1W_MAX, mcu/console/src/lib.rs)
   ANSWER_S: 3.0,          // one reply; under the 5 s after which the app drops a take, so that RAMLOADX still arrives
-  GO_REPLY_S: 3.0,        // how long a refusal of RAMLOADGO is waited for; none, or the port vanishing, is the normal case
+  GO_REPLY_S: 12.0,       // how long a refusal of RAMLOADGO is waited for; the port vanishing is the normal case. Over the 10 s that the app waits
+                          // for the PC to finish a read of its drive (START_WAIT_MS, mcu/app/src/ram_loader.rs)
   LOADER_WAIT_S: 20.0,    // the loader's port after RAMLOADGO
   LOADER_POLL_S: 0.5,
   LINE_PLAN_S: 0.03,      // a planning figure, not measured: one line and its answer over USB
@@ -56,7 +57,11 @@ const SWITCH_OFF_ON = "switch the scope off and on again, it then starts as usua
 
 /* The two programs that take an image: `usb` the id of their port, `holds` what becomes of a take without RAMLOADX, `dropped` with
    it, `retakes` whether a dropped take is begun again, `refusal` the sentence for an ERR answer of RAMLOADGO: the app's is shown as the
-   app says it. The app restarts the scope after RAMLOADX only if a take had begun (mcu/console/README.md). */
+   app says it, but for `busy` (APP_REFUSALS). The app restarts the scope after RAMLOADX only if a take had begun (mcu/console/README.md). */
+const APP_REFUSALS = {
+  "ERR RAMLOADGO busy": "The scope was still busy, most often because the PC is reading its drive, so it did not start the loader and restarts now: " +
+    "wait half a minute after its screen is back, then start the loader again.",
+};
 const RESCUE_REFUSALS = {
   "ERR incomplete": "The rescue did not get the whole image (ERR incomplete): run start again.",
   "ERR header": "The rescue finds no loader header in the image (ERR header): build the image again and run start again.",
@@ -70,7 +75,7 @@ const STARTERS = {
     name: "app", usb: {vendor: USB.vendor, product: 0x1235}, retakes: false,
     holds: "the app drops the take after 5 s without a line and the scope restarts",
     dropped: "RAMLOADX dropped the take, the scope restarts if the take had begun",
-    refusal: (line) => line,
+    refusal: (line) => (Object.hasOwn(APP_REFUSALS, line) ? APP_REFUSALS[line] : line),
   },
   rescue: {
     name: "rescue", usb: {vendor: USB.vendor, product: 0x1237}, retakes: true,
@@ -551,7 +556,7 @@ async function start(image, starter, {transport, clock, say, loader}) {
   return reachLoader({clock, say, loader});
 }
 
-return {START, IMAGE_HEADER, STARTERS, RESCUE_REFUSALS, SIGNAL_QUESTION, checked, askLink, waitLoader, connectLoader, reachLoader, start};
+return {START, IMAGE_HEADER, STARTERS, APP_REFUSALS, RESCUE_REFUSALS, SIGNAL_QUESTION, checked, askLink, waitLoader, connectLoader, reachLoader, start};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./adc_start.js") : RLAdcStart);
 if (typeof module === "object") module.exports = RLStart;
