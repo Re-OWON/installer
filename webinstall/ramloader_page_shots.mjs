@@ -18,7 +18,7 @@ const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome, ...only]
 const source = readFileSync(htmlPath, "utf8"), PIN = /^const LOADER_PIN = '(.*)';$/m.exec(source)[1];
 const html = source.replaceAll('<script src="', `<script src="${new URL(".", import.meta.url)}`);
 const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
-const {releaseFile: release, originalUnit, unit, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
+const {releaseFile: release, releaseBytes, releaseServer, originalUnit, unit, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
 const PIECE = RL.WIRE.PIECE_BYTES;
 const RELEASE_PIN = releasePin(PIN);
 
@@ -54,6 +54,22 @@ async function stockPage(idn) {
   const p = await page(undefined, rig);
   await p.ok(p.c.connect());
   return p;
+}
+
+// The page from the web on a scope with the original firmware (`opts` as StockPort), connected; the release has a Scope-<model>.upp for each model of the board.
+async function webStockPage(opts) {
+  const rig = await newUnit(), models = ["HDS307S", "HDS272S", "HDS272", "HDS242S", "HDS242"];
+  rig.startsFromStock(opts);
+  const p = await page(undefined, rig);
+  await p.ok(p.c.loadRelease(releaseServer({parallel: releaseBytes()}, Object.fromEntries(models.map((model) => [model, ["parallel", blob(300, 7)]]))).get));
+  await p.ok(p.c.connect());
+  return p;
+}
+// The same page after a start of the loader that failed.
+async function failedStartPage(opts) {
+  const p = await webStockPage(opts);
+  if ((await p.rig.run(p.c.startLoader())).ok) throw new Error("the start was meant to fail");
+  return p.c.state;
 }
 
 // A scope with the original firmware (`change` as in originalUnit), its backup proven, the release file chosen and the risk confirmed.
@@ -203,6 +219,9 @@ const BUILDERS = {
   "12_second_click": async () => { const p = await starterPage(); await p.ok(p.c.startLoader()); return p.c.state; },
   "13_original_found": async () => { const p = await page(undefined, await originalUnit()); await p.ok(p.c.connect()); return p.c.state; },
   "original_older": async () => { const p = await stockPage("OWON,HDS307S,1,V8.5.0"); await p.ok(p.c.checkUpdate(fileOf("Scope.upp", new Uint8Array(300)))); return p.c.state; },
+  "own_update_older": async () => (await webStockPage({idn: new TextEncoder().encode("OWON,HDS307S,1,V8.5.0")})).c.state,
+  "own_update_failed_start": () => failedStartPage({failAfter: 3}),
+  "own_update_model_not_named": () => failedStartPage({idn: new Uint8Array(0)}),
   "original_newer": async () => (await stockPage("OWON,HDS307S,1,V9.0.0")).c.state,
   "original_without_a_way": async () => (await stockPage("OWON,HDS2102S,1,V3.0.1")).c.state,
   "24_stock_firmware_connected": async () => (await stockPage()).c.state,

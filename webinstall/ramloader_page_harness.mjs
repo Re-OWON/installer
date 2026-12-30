@@ -21,7 +21,7 @@ export const PAGE_PIN = /^const LOADER_PIN = '(.*)';$/m.exec(html)[1];       // 
 assert.match(html, /new RL\.Controller\(\{[^}]*\bpin: LOADER_PIN\b/, "the page gives its pin to the Controller");
 
 // the unit with the engine of the loader, the virtual clock, the fake navigator.serial and the fake folder: ramloader_page_rig.mjs (shared with the shots)
-export const {releaseBytes, releaseFile, originalUnit, unit, DirectPort, MemDir, Rig, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
+export const {releaseBytes, releaseFile, releaseServer, originalUnit, unit, DirectPort, MemDir, Rig, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
 
 // The sizes of the unit as its HELLO gives them: the asserts below take them from here.
 await newUnit();
@@ -147,23 +147,6 @@ export async function choosePart(c, area, bytes) {
   c.set({files: {...c.state.files}});
   c.judge();
   return result;
-}
-// The server of the page with a release, `upps` = {board: the bytes of its file}, `updates` = {model: [board, the bytes of its Scope.upp]} or null: `get` answers like fetch, `files` may be changed (null: error 404), `asked` = the addresses.
-export function releaseServer(upps, updates = null) {
-  const rows = Object.entries(upps).map(([board, upp]) => ({name: RL.RELEASE_FILES[board], board, length: upp.length, sha256: sha256(upp)}));
-  const manifest = {version: "1.2.3", app_build: "1.2.3+0123456789", files: rows}, named = rows.map(({name, board}) => [name, upps[board]]);
-  if (updates) {
-    manifest.loader_packages = Object.entries(updates).map(([model, [board, upp]]) => ({name: `Scope-${model}.upp`, model, board, length: upp.length, sha256: sha256(upp)}));
-    named.push(...Object.entries(updates).map(([model, [, upp]]) => [`Scope-${model}.upp`, upp]));
-  }
-  const server = {asked: [], files: {...Object.fromEntries(named), "manifest.json": new TextEncoder().encode(JSON.stringify(manifest))}};
-  server.get = async (url, {cache}) => {
-    assert.equal(cache, "no-store", "no old copy out of the cache of the browser");
-    server.asked.push(url);
-    const file = server.files[url.replace("/firmware/", "")];
-    return new Response(file, {status: file ? 200 : 404});
-  };
-  return server;
 }
 // The release file with these parts is chosen and the risk of its bootloader confirmed.
 export async function chooseToInstall(c, parts) {

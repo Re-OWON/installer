@@ -11,7 +11,7 @@ A release has one file for each board. Look up your model:
 | HDS2202S, HDS2202, HDS3202S | V2.5.1 | `REOWON-HDS2202-HDS3202S.UPP` |
 
 - The scope shows its version with System key, System, About. An HDS307S, HDS272S, HDS272, HDS242S or HDS242 with another version: connect the scope, the page shows the way.
-- Tried on an HDS307S only, with the tool; the page is tested on a PC only. An install can leave a scope that does not start.
+- Tried on an HDS307S only. An install can leave a scope that does not start.
 - Keep the charger connected the whole time. Never switch the scope off while something is written.
 - Keep the first backup in two places. **Without it there is no way back**, and the backup of another scope does not replace it.
 
@@ -46,7 +46,15 @@ If it says that there is no Re:OWON image for the board of your scope, or that t
 install stops there: a wrong FPGA image could damage the scope. It also refuses the release file for another board.
 Take the installer and the release file from the same release: it refuses another one.
 
-A release file that you copy to the scope's drive is not installed.
+A `REOWON-*.UPP` that you copy to the scope's drive is not installed.
+
+## Last way: the loader as an update file
+
+For an HDS307S, HDS272S, HDS272, HDS242S or HDS242, if "Start the loader" fails, the PC does not find the scope, or you cannot update an older
+V8 to V8.8.2. Simulated, not run on a scope. It replaces the original app **without a backup of it**: first get OWON's update file for your model
+from https://en.owon.com.cn/download.html and keep it, the way back needs it (tool: `--owon-file`).
+Take `Scope-<model>.upp` from the [release](https://github.com/Re-OWON/firmware/releases). On the scope: System key, F4, USB: MSC. Copy the file to
+the drive as `Scope.upp`. Then System key, System, 1/2, Upgrade. After the update do "Install or update" from step 3; on the page press "Connect" first.
 
 ## Your scope is not in the table above
 
@@ -112,4 +120,5 @@ a second try fails too, or the PC shows no port of the scope: hold the power key
 from its beginning with the same files. If the scope does not start, see the section above.
 
 **Still dark, and no port on the PC.** Switch the scope off, then on with the Save key held, and try once more. If that does not help, the
-scope must be opened and repaired with a debug probe (SWD) or a flash clip. A power cut in the wrong second of a write can cause this.
+scope must be opened and repaired with a debug probe (SWD) or a flash clip. A power cut in the wrong second of a write can cause this; in the last
+seconds of `rescue` (page: "Write the original app") it does.

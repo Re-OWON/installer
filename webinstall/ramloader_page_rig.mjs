@@ -376,5 +376,23 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   }
   const releaseFile = (parts) => fileOf(RELEASE, releaseBytes(parts));
 
-  return {releaseBytes, releaseFile, originalUnit, unit, DirectPort, VirtualClock, FakePort, StockPort, FakeSerial, MemDir, Rig, settle, newUnit};
+  // The server of the page with a release, `upps` = {board: the bytes of its file}, `updates` = {model: [board, the bytes of its Scope.upp]} or null: `get` answers like fetch, `files` may be changed (null: error 404), `asked` = the addresses.
+  function releaseServer(upps, updates = null) {
+    const rows = Object.entries(upps).map(([board, upp]) => ({name: RL.RELEASE_FILES[board], board, length: upp.length, sha256: sha256(upp)}));
+    const manifest = {version: "1.2.3", app_build: "1.2.3+0123456789", files: rows}, named = rows.map(({name, board}) => [name, upps[board]]);
+    if (updates) {
+      manifest.loader_packages = Object.entries(updates).map(([model, [board, upp]]) => ({name: `Scope-${model}.upp`, model, board, length: upp.length, sha256: sha256(upp)}));
+      named.push(...Object.entries(updates).map(([model, [, upp]]) => [`Scope-${model}.upp`, upp]));
+    }
+    const server = {asked: [], files: {...Object.fromEntries(named), "manifest.json": new TextEncoder().encode(JSON.stringify(manifest))}};
+    server.get = async (url, {cache}) => {
+      assert.equal(cache, "no-store", "no old copy out of the cache of the browser");
+      server.asked.push(url);
+      const file = server.files[url.replace("/firmware/", "")];
+      return new Response(file, {status: file ? 200 : 404});
+    };
+    return server;
+  }
+
+  return {releaseBytes, releaseFile, releaseServer, originalUnit, unit, DirectPort, VirtualClock, FakePort, StockPort, FakeSerial, MemDir, Rig, settle, newUnit};
 }
