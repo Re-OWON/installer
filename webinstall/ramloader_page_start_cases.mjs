@@ -65,6 +65,26 @@ test("start: on the board with the ADC link the app is asked about it before the
   same([section[0], section.at(-3)], ["State of the scope part: up.", "Signal on CH1: none, says the user."]);
 });
 
+// The fault: the report of an HDS2202 calls a good scope bad, as its clock chip got no words, or a bad lane good.
+test("start: on the HDS2202 report.txt holds the starts with the words to the clock chip and the lanes over both halves of a snapshot", async () => {
+  const words = ", with the words to the clock chip:", steady = "good, locked; group A: all lanes in step, lane 0 changes; group B: all lanes in step, lane 0 changes.";
+  for (const [start, faults, expected] of [
+    ["good", {}, [`Start with delay 0${words}`, "Start with delay 1:", "Good delays: 0, 1, 2, 3, 4, 5, 6, 7.", "lane 4 of group A: bit 4"]],
+    ["good", {chip: {deaf: 1, loses: 3}}, [`Start with delay 1${words}`, `Start with delay 3, once more${words}`, "Delay 0: not good, not locked.",
+      `Delay 3: not locked at first; after the words to the clock chip were sent again: ${steady}`, "Good delays: 1, 2, 3, 4, 5, 6, 7. Not locked: 0."]],
+    ["lane4", {lanes: {4: {late: 0}}}, ["Good delays: none. Locked, but not good: 0, 1, 2, 3, 4, 5, 6, 7.",
+      "lane 3 of group A: bit 3", "lane 4 of group A: changes, its 64 samples are not all equal with 0xF0F0, 0xFFFF"]],
+  ]) {
+    const {rig, c, image} = await starterPage(STARTERS.app, {regs: {5: 0x0200}, part: "off", starts: Array(8).fill(start), ...faults}), dir = new MemDir();
+    rig.serial.known = true;
+    ok(await c.chooseRelease(releaseFile({loader: image})));
+    ok(await rig.run(c.startLoader()));
+    ok(await rig.run(c.backupFolder(dir)));
+    const section = new TextDecoder().decode(dir.files.get("report.txt")).split("\nADC link: ")[1].split("\n");
+    same(expected.filter((line) => !section.includes(line)), []);
+  }
+});
+
 test("start: a loader port that the browser lists 1 s after the old one vanished says HELLO with no further click", async () => {
   for (const starter of Object.values(STARTERS)) {
     const {rig, c, console, image, waits} = await starterPage(starter);

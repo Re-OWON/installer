@@ -348,6 +348,42 @@ function casesOf(RLStart) {
       assert.deepEqual([stopped.told, stopped.fake.sent.at(-1), stopped.fake.regs[226]], [stop, "REG 228 61729", 0]);
     },
 
+    // The faults: the report of an HDS2202 says "no lock" of a good scope, as its clock chip got no words, or calls a lane good that fails in every second pad word.
+    async "on the HDS2202 the clock chip gets its words as the firmware sends them, and both halves of a snapshot are read"() {
+      const CLOCK = RLAdcStart.BOARDS[2].CLOCK.map(([register, value]) => `REG ${register} ${value}`), STEPS = RLAdcStart.BOARDS[2].STEPS;
+      const read = async (starts, faults = {}) => {
+        const clock = new Clock(), fake = new FakeConsole(STARTERS.app, clock, {regs: {5: 0x0200}, part: "off", starts, ...faults}), reads = [];
+        const told = await RLStart.askLink({transport: fake, clock, onRead: (seconds) => reads.push(seconds), onSignal: assert.fail});
+        const sent = told.map((line) => line.split(" -> ")[0]), begins = told.filter((line) => /^(Start with|One more)/.test(line));
+        // The starts that begin with the words, each of them whole.
+        const withWords = begins.filter((line) => CLOCK.every((command, n) => sent[sent.indexOf(line) + 1 + n] === command));
+        assert.deepEqual([withWords, sent.filter((line) => line === CLOCK.at(-1)).length], [begins.filter((line) => line.endsWith(", with the words to the clock chip:")), 2 * withWords.length]);
+        return {sent, reads, withWords, count: begins.length, words: told.filter((line) => /^(Delay|Good) /.test(line)), lanes: told.filter((line) => /^(lane|group) /.test(line))};
+      };
+      const all = (start) => Array(8).fill(start), steady = "good, locked; group A: all lanes in step, lane 0 changes; group B: all lanes in step, lane 0 changes.";
+      const names = Array.from({length: 16}, (_, n) => `lane ${n % 8} of group ${n < 8 ? "A" : "B"}: `), first = "Start with delay 0, with the words to the clock chip:";
+      const groups = ["group A: sent by the half of the ADC for CH2 (0x170)", "group B: sent by the half of the ADC for CH1 (0x270)"];
+
+      const good = await read(all("good"));
+      assert.deepEqual(good.words, [...[0, 1, 2, 3, 4, 5, 6, 7].map((delay) => `Delay ${delay}: ${steady}`), "Good delays: 0, 1, 2, 3, 4, 5, 6, 7.", `Delay 0: ${steady}`]);
+      assert.deepEqual([good.withWords, good.count, good.reads], [[first], 9, [20, 55]]);
+      const begin = good.sent.indexOf(first) + 1 + CLOCK.length;
+      assert.deepEqual(good.sent.slice(begin, begin + STEPS.length), STEPS.map(([register, value]) => `REG ${register} ${[value].flat()[0]}`));
+      assert.deepEqual(good.lanes, [...names.map((name, n) => `${name}bit ${n % 8}`), ...groups]);
+      const snap = good.sent.indexOf("REG 232 0");
+      assert.deepEqual(good.sent.slice(snap + 1, snap + 81).filter((line) => line.startsWith("REG ")), Array.from({length: 16}, (_, n) => `REG 226 ${8 * n}`));
+
+      // The chip does not take its first set-up, and loses it again in the start with delay 3, which is then made once more.
+      const again = await read(all("good"), {chip: {deaf: 1, loses: 3}});
+      assert.deepEqual([again.words[0], again.words[1], again.words[3], again.words[8]], ["Delay 0: not good, not locked.", `Delay 1: ${steady}`,
+        `Delay 3: not locked at first; after the words to the clock chip were sent again: ${steady}`, "Good delays: 1, 2, 3, 4, 5, 6, 7. Not locked: 0."]);
+      assert.deepEqual([again.withWords, again.count], [[first, first.replace("0", "1"), "Start with delay 3, once more, with the words to the clock chip:"], 10]);
+
+      const lane = await read(all("lane4"), {lanes: {4: {late: 0}}});
+      assert.equal(lane.words[8], "Good delays: none. Locked, but not good: 0, 1, 2, 3, 4, 5, 6, 7.");
+      assert.deepEqual(lane.lanes, [...names.map((name, n) => name + (n === 4 ? "changes, its 64 samples are not all equal with 0xF0F0, 0xFFFF" : `bit ${n % 8}`)), ...groups]);
+    },
+
     async "a port that is gone before the refusal is read ends in the bounded wait for the loader"() {
       const {error, clock} = await run(makeImage(), STARTERS.app, {go: "ERR RAMLOADGO busy", lost: true, appears: Infinity});
       assert.ok(error.includes("did not appear within 20 s (none found): switch the scope off and on again"), error);
@@ -444,7 +480,10 @@ function damaged(...changes) {
 }
 
 // name -> [the case that must fail, the changes]
+const HDS2202_CASE = "on the HDS2202 the clock chip gets its words as the firmware sends them, and both halves of a snapshot are read";
 const MUTANTS = {
+  "the words to the clock chip are left out": [HDS2202_CASE, [["...(setUp ? board.CLOCK : []), ", ""]]],
+  "the later half of a snapshot is never read": [HDS2202_CASE, [["2: {PICK_STEP: 8,", "2: {PICK_STEP: 16,"]]],
   "RAMLOADX is left out after a lost line": ["a line without an answer is a lost line",
     [["if (answer === null) await this.stop(`The line at offset ${off} got no answer within ${START.ANSWER_S} s: it is lost`);",
       "if (answer === null) throw new Failure(`The line at offset ${off} got no answer within ${START.ANSWER_S} s: it is lost; run start again.`);"]]],

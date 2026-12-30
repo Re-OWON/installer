@@ -33,35 +33,58 @@ const LINK_ROWS = {
 };
 const LINK_REFUSALS = {"REG?": "ERR register 0..255", REG: "ERR REG <0..255> <0..65535>"};      // mcu/console/src/parse/table.rs; `num` of args.rs takes decimal only
 
-/* The ADC of the board with the link, behind the rows of docs/developer/50-lvds-board.md (branch lvds-mcu), section 5: a word to register 0x70 is the two
+/* The ADC of a board with the link, behind the rows of docs/developer/50-lvds-board.md, section 5: a word to register 0x70 is the two
    bytes of the test pattern, each sent for 5 samples; bit 9 of row 229 is the half of CH1, bit 8 that of CH2. Group A is sent by the half of CH2 (a GUESS
-   of that page). `lanes` {number: fault}: {bit} another bit arrives, {inverted}, {stuck: level}, {changes: true}: 0 and 1 in turn.
+   of that page). `lanes` {number: fault}: {bit} another bit arrives, {inverted}, {stuck: level}, {changes: true}: 0 and 1 in turn, {late: level}: stuck in
+   the later half of each word of 8 samples.
    `starts`: what a start with each of the 8 delays comes to (STARTS), null: the rows of the link stay as `regs` has them. The delay is in bits 6:4 of the word to
-   register 0x29 (mcu/fpgamap/src/adc_side/lvds/words.rs); the lock comes LOCK_S after the last word. */
-const LOCK_S = 0.3;
-const STARTS = {good: [1, 0x100, 0x100], locked: [1, 0x112, 0], slipped: [5, 0x100, 0x100], unlocked: [0, 0, 0]};      // rows 225, 237 and 238 after the start
+   register 0x29 (mcu/fpgamap/src/adc_side/lvds/words.rs); the lock comes LOCK_S after the last word.
+   Board code 2 (docs/developer/51-lvds-board-2202.md): a word of the snapshot is 8 samples, bit 3 of row 226 shows the later 4 (section 3); the ADC has a
+   clock, so the link locks, once the clock chip got its 16 words over the rows 230 and 231, the last of each 8 starts its lock, and a word sent within
+   CHIP_WORD_S of the one before is ignored (section 5). `chip`: {deaf: how many set-ups it does not take, loses: the delay in whose first start it loses its
+   set-up}. */
+const LOCK_S = 0.3, CHIP_WORD_S = 0.000104, CHIP_LAST_WORD = 0x01F40000;
+const STARTS = {good: [1, 0x100, 0x100], locked: [1, 0x112, 0], lane4: [1, 0x110, 0x100], slipped: [5, 0x100, 0x100], unlocked: [0, 0, 0]};      // rows 225, 237 and 238 after the start
 class FakeAdc {
-  constructor(lanes, starts, clock) { Object.assign(this, {lanes, starts, clock, delay: 0, wordAt: 0}); this.bytes = {CH1: 0x827D, CH2: 0x827D}; this.taken = null; }
+  constructor(board, lanes, starts, clock, chip) {
+    Object.assign(this, {lanes, starts, clock, delay: 0, wordAt: 0, wordSamples: board === 2 ? 8 : 4});
+    this.bytes = {CH1: 0x827D, CH2: 0x827D}; this.taken = null;
+    this.chip = board === 2 ? {deaf: 0, loses: null, ...chip, set: false, words: [], freeAt: 0} : null;
+  }
+
+  // The word of 32 bits goes out with the write of its high half.
+  chipWord(word) {
+    const {chip, clock} = this;
+    if (clock.t < chip.freeAt) return;
+    chip.freeAt = clock.t + CHIP_WORD_S;
+    chip.words.push(word);
+    if (chip.words.length < 16) return;
+    if (chip.words[7] === CHIP_LAST_WORD && word === CHIP_LAST_WORD) chip.set = chip.deaf-- <= 0;
+    chip.words = [];
+  }
 
   write(regs, n, value) {
     if (n === 229 && (value & 0xFF) === 0x70) for (const [half, bit] of [["CH1", 0x200], ["CH2", 0x100]]) if (value & bit) this.bytes[half] = regs[228];
     if (n === 224) this.wordAt = Infinity;
     if (n === 229 && this.clock.t < this.wordAt + LOCK_S) this.wordAt = this.clock.t;        // a word to a locked ADC leaves the lock alone
     if (n === 229 && (value & 0xFF) === 0x29) this.delay = regs[228] >> 4 & 7;
-    if (n === 232) this.taken = Array.from({length: 16}, (_, lane) => Array.from({length: 32}, (_sample, at) => this.level(lane, at)));
+    if (n === 231 && this.chip) this.chipWord(value * 0x10000 + regs[230]);
+    if (n === 229 && this.chip?.loses === this.delay) Object.assign(this.chip, {set: false, loses: null});
+    if (n === 232) this.taken = Array.from({length: 16}, (_, lane) => Array.from({length: 8 * this.wordSamples}, (_sample, at) => this.level(lane, at)));
   }
 
   level(lane, at) {
-    const {bit = lane % 8, inverted = false, stuck = null, changes = false} = this.lanes[lane] ?? {}, word = this.bytes[lane < 8 ? "CH2" : "CH1"];
+    const {bit = lane % 8, inverted = false, stuck = null, changes = false, late = null} = this.lanes[lane] ?? {}, word = this.bytes[lane < 8 ? "CH2" : "CH1"];
+    if (late !== null && at % 8 >= 4) return late;
     return stuck ?? (changes ? at % 2 : (word >> bit + (Math.floor(at / 5) % 2 ? 0 : 8) & 1) ^ inverted);
   }
 
   // One of the rows 225, 237 and 238.
-  link(n) { return this.clock.t < this.wordAt + LOCK_S ? 0 : STARTS[this.starts[this.delay]][[225, 237, 238].indexOf(n)]; }
+  link(n) { return this.clock.t < this.wordAt + LOCK_S || this.chip?.set === false ? 0 : STARTS[this.starts[this.delay]][[225, 237, 238].indexOf(n)]; }
 
   // One of the rows 233 to 236 with the word that row 226 picks.
   row(regs, n) {
-    const first = 4 * ((regs[226] ?? 0) >> 4);
+    const pick = regs[226] ?? 0, first = this.wordSamples * (pick >> 4) + (this.wordSamples === 8 ? 4 * (pick >> 3 & 1) : 0);
     return this.taken === null ? 0 : [0, 1, 2, 3].flatMap((lane) => this.taken[4 * (n - 233) + lane].slice(first, first + 4)).reduce((sum, level, at) => sum + level * 2 ** at, 0);
   }
 }
@@ -74,13 +97,13 @@ class FakeAdc {
    `lost` true: the port goes before that answer is read. `whole`: receive waits its whole ms, as in a browser.
    The app also has the lines of askLink: `regs` {number: value} the FPGA registers (REG writes them too; one that is not named reads 0), `mute` the
    lines that get no answer, `cut` a line whose first send throws LinkLost while the port stays, `part` the state of the scope part (PARTS), `lanes` the
-   faults of the lanes from the ADC and `starts` what its starts come to (FakeAdc). `sentAt`: the time of each line of `sent`. */
+   faults of the lanes from the ADC `starts` what its starts come to and `chip` the faults of the clock chip (FakeAdc). `sentAt`: the time of each line of `sent`. */
 export class FakeConsole {
   constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false, regs = {}, mute = [], cut = null, part = "up", lanes = {},
-    starts = null} = {}) {
+    starts = null, chip = {}} = {}) {
     Object.assign(this, {starter, clock, fault, go, lost, begin, whole, regs: {...regs}, mute, cut, part});
     this.app = starter.name === "app"; this.held = this.app ? "" : "ERR syntax\r\n";
-    this.adc = new FakeAdc(lanes, starts, clock);
+    this.adc = new FakeAdc((regs[5] ?? 0) >> 8, lanes, starts, clock, chip);
     this.sent = []; this.sentAt = []; this.out = ""; this.taking = this.gone = this.leaving = this.released = false;
     this.length = this.last = this.line = 0; this.staged = [];
   }
