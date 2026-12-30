@@ -10,7 +10,7 @@ const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup,
   singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas} = session;
 const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, startNote, updateFileText} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
-const {noImageText, OriginalUnfit, needsOwonFile, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
+const {noImageText, unreadText, OriginalUnfit, needsOwonFile, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 const {
   BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
@@ -71,12 +71,12 @@ function gates(s) {
     loadFiles: [idle, online],
     chooseFile: [idle], chooseRelease: [idle], loadRelease: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle], setDisplayConfirmed: [idle],
     chooseOriginal: [idle], chooseOwonFile: [idle], setRestoreConfirmed: [idle], checkUpdate: [idle],
-    restore: [idle, online, [!unknownFlash(s), unknownText(s)], [!s.afterCommit, BOOT_UNFINISHED],
+    restore: [idle, online, [!unknownFlash(s), unknownText(s)], [!s.flash?.unread, unreadText(s.flash?.unread)], [!s.afterCommit, BOOT_UNFINISHED],
       [!!s.restore.original, "Choose the folder of the original backup first."],
       [!singleFiles(s).length, "Remove the files chosen in step 3 first: this step writes only the backup."],
       [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.gate?.noWayBack, s.gate?.noWayBack],
       [!owonFileMissing(s), NO_OWON_FILE], [s.restore.confirmed, CONFIRM_RISK]],
-    install: [idle, online, [!unknownFlash(s) && !noImage(s), unknownText(s)], [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.gate?.stop, s.gate?.stop],
+    install: [idle, online, [!unknownFlash(s) && !noImage(s), unknownText(s)], [!s.flash?.unread, unreadText(s.flash?.unread)], [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.gate?.stop, s.gate?.stop],
       [Object.keys(s.files).length > 0, NO_RELEASE],
       [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
       [!isSingle(s, "fpga_b") || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblem, s.fileProblem],
@@ -149,6 +149,7 @@ function restoreStep(s) {
   if (s.link in STARTER_RUNS) return step(...starterStep(s));
   if (s.link === "started") return step("connect", CHOOSE_AGAIN);
   if (s.link !== "connected") return step("connect", wayBackBeforeBoot(s) ? RESTORE_LOST_BEFORE_BOOT : RESTORE_LINK_LOST);
+  if (s.flash?.unread) return step("refused", unreadText(s.flash.unread));
   if (s.batteryLow) prefix += ` ${CHARGE_FIRST}`;
   if (s.backup !== "proven") return step("restoreBackup", RESTORE_NEXT.backup);
   const {id, text} = pressStep(s, RESTORE_NEXT.press);
@@ -178,7 +179,8 @@ function loaderStep(s) {
   const step = (id, text) => ({id, text});
   if (unknownFlash(s) && !noImage(s)) return step("unknown", UNKNOWN_FLASH);
   if (s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
-  if (noImage(s)) return s.backup === "proven" ? step("noImage", NO_IMAGE_SAVED) : step("backup", unknownText(s));
+  if ((noImage(s) || s.flash?.unread) && s.backup !== "proven") return step("backup", noImage(s) ? unknownText(s) : unreadText(s.flash.unread));
+  if (noImage(s)) return step("noImage", NO_IMAGE_SAVED);
   if (s.backup !== "proven") {
     if (s.afterCommit) return step("backup", "Take a new backup of the scope, or load the folder of an earlier one, then write the bootloader again.");
     if (s.batteryLow && (s.backup === "stale" || restoreChosen(s))) {
@@ -187,7 +189,7 @@ function loaderStep(s) {
     return step("backup", s.unwritten ? NEW_BACKUP_THEN_REST : partOnly(s) ? EITHER_BACKUP : s.backup === "stale" ? BACKUP_SENTENCE.stale :
       "Take a backup of the scope, or load the folder of an earlier one.");
   }
-  if (s.gate?.stop && (s.gate.noWayBack || !restoreChosen(s))) return step("refused", s.gate.stop);
+  if (s.gate?.stop && (s.gate.noWayBack || s.flash?.unread || !restoreChosen(s))) return step("refused", s.gate.stop);
   if (s.afterCommit && !s.files.boot) return step("chooseBoot", "Choose the release file REOWON.UPP again in step 1, then write the bootloader again.");
   if (restoreChosen(s)) return pressStep(s, RESTORE_NEXT.start);   // a release file that is chosen started the loader
   return installStep(s);
@@ -219,7 +221,7 @@ function nextStep(s) {
 const STOPS = ["stopped", "refused"];
 const nextHeading = (s) => STOPS.includes(nextStep(s).id) ? "Stopped" : "Next step";
 // A scope that this page installs nothing on, whatever file is chosen.
-const neverInstalls = (s) => unknownFlash(s) || noImage(s) || !!s.gate?.stop || (!!stockStop(s) && s.stock.kind !== "older");
+const neverInstalls = (s) => unknownFlash(s) || noImage(s) || !!s.flash?.unread || !!s.gate?.stop || (!!stockStop(s) && s.stock.kind !== "older");
 
 // The control that the text of nextStep(s) names: an action of `gates` with a button, "confirm", "displayConfirm" or "restoreConfirm" (the box of a risk), "switch", or null.
 const CONTROL_OF = {connect: "connect", chooseRelease: "chooseRelease", startLoader: "startLoader", loadFiles: "loadFiles", chooseFiles: "chooseRelease", chooseBoot: "chooseRelease",
@@ -489,9 +491,10 @@ class Controller {
     this.judge();
   }
 
-  // What the page says of the flash as it was read; null: it holds our whole firmware, a part that an install of this page still owes, or the
+  // What the page says of the flash as it was read, first that a part of it was not; null: it holds our whole firmware, a part that an install of this page still owes, or the
   // original firmware of a board without an image: the next step says all of that one.
   flashMessage() {
+    if (this.state.flash.unread) return partOnly(this.state) ? this.state.flash.sentence : `The FPGA flash was not read: ${this.state.flash.unread}.`;
     if (noImage(this.state)) return null;
     if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;
     return (partOnly(this.state) && !this.state.unwritten) || wholeFirmware(this.state.flash) === "loader" ? this.state.flash.sentence : null;

@@ -108,7 +108,7 @@ const cutIn = (area, offset, unheard = false) => {
 
 // The state read through `session` is what the chip files hold, and its sentence is the one of that content. The parts as one text.
 async function readsAsHeld(session, start, installed) {
-  const {sentence, noImage, ...parts} = await readUnitState(session, AGAIN), real = held(start, installed), key = ORDER.map((area) => real[area]).join(" ");
+  const {sentence, noImage, unread, ...parts} = await readUnitState(session, AGAIN), real = held(start, installed), key = ORDER.map((area) => real[area]).join(" ");
   assert.deepEqual(parts, real, "the parts read from the unit against its chip files");
   assert.equal(noImage, null, "a board with an image");
   assert.ok(key in SENTENCE, `no sentence in this file for the chip content ${key}`);

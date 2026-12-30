@@ -12,7 +12,6 @@ const FPGA_IMAGE_BYTES = 742437;                          // the length of an im
    third byte of an id is the size as a power of two. */
 const DRIVE_IDS = ["c22017", "c84017"], FPGA_FLASH_BYTES = 0x200000;
 const DRIVE_BYTES = 0x800000;                             // what a backup holds of a drive: ramloader/src/layout.rs, the area DRIVE
-const FPGA_BUSY = "The FPGA flash was not read: the FPGA was using its lines.";
 const SEND_REPORT = "nothing was written. You can send us report.txt: see INSTALL.md.";
 const NOT_ASKED = "not asked in this run";
 
@@ -29,20 +28,24 @@ const bootloaderUnknown = (internal, areas) => !ORIGINAL.codeCrcs.includes(crc32
 // The size of a chip as its ID tells it; 0: the ID tells none.
 function chipBytes(id) { const power = parseInt(id.slice(4), 16); return power < 32 ? 2 ** power : 0; }
 
+const fpgaNotSaved = (manifest, why) => `The FPGA flash was not ${manifest.fpga_id_read === false ? "read" : "saved"}: ${why}.`;
+
 /* What the backup of this manifest does not hold, one sentence each. A manifest of an older loader names nothing: that loader read every area or ended
    the backup. */
-function notSaved({jedec_drive: drive, jedec_fpga: fpga, fpga_id_read: asked, unreadable = []}) {
+function notSaved(manifest) {
+  const {jedec_drive: drive, unreadable = []} = manifest, unread = core.fpgaUnread(manifest, unreadable);
   return [
     unreadable.includes("drive") ? `The drive was not saved: its flash chip (ID ${drive}) is too small or does not answer.`
       : chipBytes(drive) > DRIVE_BYTES ? "Only the first 8 MB of the drive were saved." : null,
-    asked === false ? FPGA_BUSY : unreadable.includes("fpga_a") ? `The FPGA flash was not saved: its flash chip (ID ${fpga}) does not answer.` : null,
+    unread && fpgaNotSaved(manifest, unread),
   ].filter(Boolean);
 }
 
-function chipReasons({jedec_drive: drive, jedec_fpga: fpga, fpga_id_read: asked}) {
+function chipReasons(manifest) {
+  const {jedec_drive: drive, jedec_fpga: fpga, unreadable} = manifest, unread = core.fpgaUnread(manifest, unreadable);
   const fits = chipBytes(fpga) >= FPGA_FLASH_BYTES;
   return [DRIVE_IDS.includes(drive) ? null : `The installer does not know the drive flash of this scope (ID ${drive}): ${SEND_REPORT}`,
-    asked === false ? `${FPGA_BUSY} So ${SEND_REPORT}` : fits ? null : `The FPGA flash of this scope (ID ${fpga}) is too small or of unknown size: ${SEND_REPORT}`];
+    unread ? `${fpgaNotSaved(manifest, unread)} So ${SEND_REPORT}` : fits ? null : `The FPGA flash of this scope (ID ${fpga}) is too small or of unknown size: ${SEND_REPORT}`];
 }
 
 /* Whether an install may write to the scope of the whole backup `files` (name -> bytes); it needs no scope. `boards`: as in boardRefusal of rl_session.js.

@@ -4,6 +4,7 @@ import {runCases} from "./ramloader_page_harness.mjs";
 import "./ramloader_page_connect_cases.mjs";
 import "./ramloader_page_start_cases.mjs";
 import "./ramloader_page_backup_cases.mjs";
+import "./ramloader_page_unread_cases.mjs";
 import "./ramloader_page_choose_cases.mjs";
 import "./ramloader_page_write_cases.mjs";
 import "./ramloader_page_install_cases.mjs";

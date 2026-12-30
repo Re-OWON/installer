@@ -20,7 +20,7 @@ export const PAGE_PIN = /^const LOADER_PIN = '(.*)';$/m.exec(html)[1];       // 
 assert.match(html, /new RL\.Controller\(\{[^}]*\bpin: LOADER_PIN\b/, "the page gives its pin to the Controller");
 
 // the unit with the engine of the loader, the virtual clock, the fake navigator.serial and the fake folder: ramloader_page_rig.mjs (shared with the shots)
-export const {releaseBytes, releaseFile, originalUnit, unit, DirectPort, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
+export const {releaseBytes, releaseFile, originalUnit, unit, DirectPort, MemDir, Rig, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
 
 // The sizes of the unit as its HELLO gives them: the asserts below take them from here.
 await newUnit();

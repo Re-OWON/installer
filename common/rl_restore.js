@@ -4,7 +4,7 @@
    two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, sha256Hex, view, Failure, Refused, ORIGINAL_FLAG} = wire;
-const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, sameChips, wholeBackup, verifyBackup, tagOf, textAt, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, hasImage, noImageText, boardRefusal} = core;
+const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, sameChips, wholeBackup, verifyBackup, fpgaUnread, tagOf, textAt, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, hasImage, noImageText, boardRefusal} = core;
 
 /* Offsets in internal.bin. codeBytes, codeCrcs: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
@@ -170,29 +170,34 @@ async function restore(session, plan, onWritten = () => {}) {
   return `The original firmware is written and the loader confirmed all three parts. ${SWITCH}${plan.note}`;
 }
 
+// The FPGA flash of this scope is not read, for the clause `why` (fpgaUnread; null: it is read): the loader writes none of its parts then.
+const unreadText = (why) => why && `The FPGA flash was not read: ${why}. So nothing is written to the scope. Take a backup: report.txt comes with it.`;
+
 /* What each of the three parts holds, judged from the flash as it is and from no earlier run: {fpga_a, app, boot}, each "ours", "original"
    or "none" (erased, half written, anything else), boot also "unknown" (a bootloader the loader does not know), app also "loader" (what the
-   update by our Scope.upp leaves behind the original bootloader). The loader writes the bytes
+   update by our Scope.upp leaves behind the original bootloader), fpga_a also "unread" (the loader does not read that chip). The loader writes the bytes
    that are judged here last (ramloader/README.md "Way back", column "written last"), so a part that shows them is whole.
    Limit: a power cut within the one program of the held bytes of slot A leaves some of them, and the slot reads as whole here; the CHECK
    of the next run compares the slot with the file, and its WRITE then writes it again.
    `read`: layout = Session.layout(); unfinished = the area names of a STATUS; bootCodeCrc = the CRC-32 of the first ORIGINAL.codeBytes of
    the internal flash; ownApp = Session.holdsApp(); appHead = the bytes at ORIGINAL.appAt up to the end of IMAGE_MAGIC; appBase = the address of those;
-   slotHead = the bytes of FPGA slot A up to FPGA_HELD.END. */
+   slotHead = the bytes of FPGA slot A up to FPGA_HELD.END, null: they cannot be read. */
 function unitState({layout, unfinished, bootCodeCrc, ownApp, appHead, appBase, slotHead}) {
   const open = (area, held) => unfinished.includes(area) ? "none" : held;
   const boot = ORIGINAL.codeCrcs.includes(bootCodeCrc) ? "original" : layout === "ours" ? "ours" : layout === "unknown" ? "unknown" : "none";
   const behind = open("boot", boot) === "original" ? "loader" : "none";       // no other bootloader starts it
   const app = ownApp ? "ours" : holdsLoaderPackage(appHead) ? behind : startsApp(appHead, appBase, ORIGINAL.recordAt - ORIGINAL.appAt) ? "original" : "none";
-  const slot = slotHead.subarray(FPGA_HELD.AT).every((byte) => byte === 0xFF) ? "none" : isOwnFpgaImage(slotHead) ? "ours" : "original";
-  return {fpga_a: open("fpga_a", slot), app: open("app", app), boot: open("boot", boot)};
+  const slot = !slotHead ? "unread" : slotHead.subarray(FPGA_HELD.AT).every((byte) => byte === 0xFF) ? "none" : isOwnFpgaImage(slotHead) ? "ours" : "original";
+  return {fpga_a: slotHead ? open("fpga_a", slot) : slot, app: open("app", app), boot: open("boot", boot)};
 }
 
-// "ours" or "original" when all three parts are of that firmware, "loader" for a scope whose program is our loader, else null.
+// "ours" or "original" when all three parts are of that firmware (a slot that is not read says nothing), "loader" for a scope whose program is our loader, else null.
 function wholeFirmware(state) {
   if (state.app === "loader") return "loader";
-  return ORDER.every((area) => state[area] === state.boot) && ["ours", "original"].includes(state.boot) ? state.boot : null;
+  return ORDER.every((area) => [state.boot, "unread"].includes(state[area])) && ["ours", "original"].includes(state.boot) ? state.boot : null;
 }
+
+const UNREAD_THEN = {original: ` Then ${SWITCH[0].toLowerCase()}${SWITCH.slice(1)}`, ours: " The scope may be switched off: it then starts the Re:OWON firmware."};
 
 /* The state of `unitState` in one text: what is in the flash, whether the scope may be switched off, what it starts then, what to run.
    `again`: the clause that says how to go on; it begins "take a new backup into another folder". */
@@ -200,6 +205,7 @@ function stateSentence(state, again) {
   const whole = wholeFirmware(state), labels = (held) => ORDER.filter((area) => state[area] === held).map((area) => AREA_LABEL[area]).join(" and ");
   if (state.noImage) return `${noImageText(state.noImage)} Then switch the scope off and on.`;
   if (state.boot === "unknown") return UNKNOWN_FLASH;
+  if (state.unread && whole) return `${unreadText(state.unread)}${UNREAD_THEN[whole] ?? ""}`;
   if (whole === "loader") return "The loader runs from the scope's flash. Make the backup.";
   if (whole === "original") return `All three parts of the original firmware are in the flash. ${SWITCH}`;
   if (whole === "ours") {
@@ -207,11 +213,12 @@ function stateSentence(state, again) {
       `${again.replace("a new backup into another folder", "a backup")}.`;
   }
   const holds = `With ${labels("original") || "nothing"} of the original firmware in the flash${labels("none") && `, ${labels("none")} unfinished`}`;
-  if (state.boot !== "ours") return `${holds}: do not switch the scope off, it may not start again; leave it on USB power, ${again}.`;
+  const then = state.unread ? `ask for help: nothing is written, because the FPGA flash was not read (${state.unread})` : again;
+  if (state.boot !== "ours") return `${holds}: do not switch the scope off, it may not start again; leave it on USB power, ${then}.`;
   const starts = state.app !== "ours" ? STARTS_WITHOUT.app
     : state.fpga_a === "none" ? STARTS_WITHOUT.fpga_a
     : "the Re:OWON firmware, with the image of the original firmware in FPGA slot A";
-  return `${holds}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${again}.`;
+  return `${holds}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${then}.`;
 }
 
 /* The name of a scope with the original firmware whose board has no image of ours, or null: the calibration data names such a board, and either all
@@ -222,16 +229,17 @@ async function scopeWithoutImage(session, state) {
   return tag === null || hasImage(tag) ? null : textAt(names, MODEL_AT - TAG_AT, MODEL_BYTES) ?? tag;
 }
 
-/* The state of the unit that answers `session`, read now: {fpga_a, app, boot, noImage, sentence}. It sends STATUS, CRC and READ only, so it needs
+/* The state of the unit that answers `session`, read now: {fpga_a, app, boot, unread, noImage, sentence}; unread = fpgaUnread. It sends STATUS, CRC and READ only, so it needs
    no proof and writes nothing; a link that is down throws, and then nothing is known before the loader answers again. */
 async function readUnitState(session, again) {
-  const hello = session.hello, appBase = hello.row("internal").start + ORIGINAL.appAt;
+  const hello = session.hello, appBase = hello.row("internal").start + ORIGINAL.appAt, unread = fpgaUnread(hello.chips(), hello.unreadableNames());
   const state = unitState({
     layout: session.layout(), unfinished: unfinishedAreas((await session.status()).unfinished),
     bootCodeCrc: await session.crc("internal", 0, ORIGINAL.codeBytes), ownApp: await session.holdsApp(),
-    appHead: await session.read("internal", ORIGINAL.appAt, START_CODE_BYTES + IMAGE_MAGIC.length), appBase, slotHead: await session.read("fpga_a", 0, FPGA_HELD.END),
+    appHead: await session.read("internal", ORIGINAL.appAt, START_CODE_BYTES + IMAGE_MAGIC.length), appBase,
+    slotHead: unread ? null : await session.read("fpga_a", 0, FPGA_HELD.END),
   });
-  const read = {...state, noImage: await scopeWithoutImage(session, state)};
+  const read = {...state, unread, noImage: await scopeWithoutImage(session, state)};
   return {...read, sentence: stateSentence(read, again)};
 }
 
@@ -242,7 +250,7 @@ const stateNotRead = (again) => `The state of the scope was not read: do not swi
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
 
-return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, noImageText, needsOwonFile, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
+return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, noImageText, unreadText, needsOwonFile, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
   wholeFirmware, stateSentence, readUnitState, stateNotRead, longestPieceS};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;

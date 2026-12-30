@@ -549,6 +549,9 @@ const sameChips = (a, b) => a.chip_id === b.chip_id && a.jedec_drive === b.jedec
   (a.fpga_id_read === false || b.fpga_id_read === false || a.jedec_fpga === b.jedec_fpga);
 
 // Whether a backup goes without the file `name` of these areas. Never without the internal flash: it is the proof to the loader.
+// Why the loader does not read the FPGA flash of the unit with these `chips` (Hello.chips, a manifest), as a clause; null: it reads it.
+const fpgaUnread = ({jedec_fpga: id, fpga_id_read: asked}, unreadable = []) => asked === false ? "the FPGA was using its lines"
+  : unreadable.includes("fpga_a") ? `its flash chip (ID ${id}) does not answer` : null;
 const leftOut = (name, areas, unreadable = []) => name !== "internal.bin" && areas.some((area) => unreadable.includes(area));
 
 /* `files`: name -> bytes READ FROM THE DISK. Checks them against manifest.json (length, CRC-32, SHA-256) and against `expected` (the
@@ -772,7 +775,7 @@ function checkAppFile(name, data, loadAddress, row) {
 
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
-  requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, sameChips, wholeBackup, verifyBackup,
+  requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, fpgaUnread, sameChips, wholeBackup, verifyBackup,
   BOARDS, hasImage, noImageText, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };

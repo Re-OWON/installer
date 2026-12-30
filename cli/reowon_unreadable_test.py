@@ -86,7 +86,7 @@ def test_a_silent_fpga_flash_is_left_out():
     with tempfile.TemporaryDirectory() as tmp:
         manifest, report, _, kinds = backup(scope(jedec_fpga=b"\xFF" * 3), tmp)
         assert manifest["unreadable"] == FPGA_AREAS and manifest["fpga_id_read"] is True and kinds.count("HELLO") == 1, manifest
-        assert "The FPGA flash was not saved: its flash chip (ID ffffff) does not answer." in report.splitlines(), report
+        assert "The FPGA flash was not saved: its flash chip (ID ffffff) does not answer. So nothing was written." in report, report
 
 
 def test_a_busy_bus_is_asked_twice_and_told():

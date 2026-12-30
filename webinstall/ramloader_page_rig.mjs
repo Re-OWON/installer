@@ -91,7 +91,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   }
 
   // ---------------------------------------------------------------- virtual clock, fake navigator.serial, fake folder
-  const settle = async () => {
+  const settle = async (unit) => {
     for (;;) {
       await new Promise((resolve) => setImmediate(resolve));
       if (unit.inflight === 0) { await new Promise((resolve) => setImmediate(resolve)); if (unit.inflight === 0) return; }
@@ -118,14 +118,14 @@ export function makeHarness({RL, ORACLE, program, dir}) {
       if (this.isOpen) throw new DOMException("The port is already open.", "InvalidStateError");
       const rig = this.rig;
       if (rig.opens > 0) {
-        try { await unit.call({op: "reopen"}); } catch (err) { throw new DOMException("Failed to open serial port.", "NetworkError"); }
+        try { await rig.unit.call({op: "reopen"}); } catch (err) { throw new DOMException("Failed to open serial port.", "NetworkError"); }
       }
       rig.opens++; rig.openPort = this; this.isOpen = true; this.lost = false;
       this.readable = new ReadableStream({start: (controller) => { this.controller = controller; }});
       this.writable = new WritableStream({write: async (chunk) => {
         if (this.lost) throw new DOMException("The device has been lost.", "NetworkError");
         rig.written.push(chunk);
-        await unit.call({op: "send", data: chunk});
+        await rig.unit.call({op: "send", data: chunk});
       }});
     }
 
@@ -250,9 +250,10 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     }
   }
 
-  // One unit with a clock and a fake serial; `run(promise)` lets the clock go until the promise is settled.
+  // One unit with a clock and a fake serial; `run(promise)` lets the clock go until the promise is settled. `on`: a unit in place of the engine's.
   class Rig {
-    constructor() {
+    constructor(on = unit) {
+      this.unit = on;
       this.clock = new VirtualClock(); this.vendor = RL.USB.vendor; this.product = RL.USB.product;
       this.opens = 0; this.openPort = null; this.written = []; this.serial = new FakeSerial(this);
     }
@@ -267,9 +268,9 @@ export function makeHarness({RL, ORACLE, program, dir}) {
       const timers = [...this.clock.timers];
       if (!timers.length) return false;
       const at = Math.min(...timers.map((e) => e.at));
-      const r = await unit.call({op: "advance", s: Math.max(0, at - this.clock.t)});
+      const r = await this.unit.call({op: "advance", s: Math.max(0, at - this.clock.t)});
       this.clock.t = r.t;
-      if (r.data) { this.openPort.deliver(r.data); await settle(); }       // the page sees the bytes before a timer of the same instant
+      if (r.data) { this.openPort.deliver(r.data); await settle(this.unit); }       // the page sees the bytes before a timer of the same instant
       for (const e of timers) if (this.clock.timers.has(e) && e.at <= this.clock.t + 1e-9) { this.clock.timers.delete(e); e.resolve(); }
       return true;
     }
@@ -278,7 +279,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
       let finished = false, failed = false, value;
       promise.then((v) => { finished = true; value = v; }, (e) => { finished = failed = true; value = e; });
       for (let idle = 0; ;) {
-        await settle();
+        await settle(this.unit);
         if (finished) break;
         if (await this.step()) { idle = 0; continue; }
         if (++idle > 400) throw new Error("the page waits for something and no timer is set: it would wait for ever");
