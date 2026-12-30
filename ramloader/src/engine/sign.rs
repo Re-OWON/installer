@@ -6,7 +6,7 @@ use super::stream::{erase_tries, program_tries};
 use super::{Device, Refuse, refuse};
 use crate::app_start::{ORIGINAL_APP_BASE, WORDS};
 use crate::flash::BootFlash;
-use crate::layout::{APP_BASE, PAGE, Space};
+use crate::layout::{APP_BASE, PAGE, RAM_START, Space};
 use crate::protocol::Reason;
 use crate::swap;
 
@@ -22,12 +22,13 @@ pub(super) fn stands(chip: &impl BootFlash, start: &[u32; WORDS]) -> bool {
     swap::page_is(chip, SIGN_PAGE, start)
 }
 
-/// The page may be erased for the sign without a loss: it is blank, or it holds what a cut in the
-/// write or the erase of a sign leaves, or the sign of an app with another stack pointer.
+/// The page may be erased for the sign without a loss: it is blank, or it holds a sign, or what a
+/// cut in the write or the erase of one leaves. The app that sign was put for may be gone, so the
+/// stack pointer counts by the bits only that every address in the RAM has.
 pub(super) fn page_is_free(chip: &impl BootFlash, start: &[u32; WORDS]) -> bool {
-    let mut other = *start;
-    other[0] = chip.word(SIGN_PAGE);
-    swap::page_left_of(chip, SIGN_PAGE, start) || stands(chip, &other)
+    let mut any_app = *start;
+    any_app[0] = RAM_START;
+    swap::page_left_of(chip, SIGN_PAGE, &any_app)
 }
 
 /// Put the sign into the page, unless it stands there. After a fault the page is erased, so that
