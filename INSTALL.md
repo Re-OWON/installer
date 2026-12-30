@@ -53,13 +53,17 @@ loader starts only from V4.7.1, and OWON's own update does not lead from there t
 your scope: open an [issue on GitHub](https://github.com/Re-OWON/firmware/issues) with the model, the version (System key, System, About) and a
 photo of the circuit board. To read out such a scope, someone has to open it and connect a debug probe to the board.
 
-**What the installer will look at on an HDS2102S, HDS2102 or HDS310S** once there is an image for them. All three are in `report.txt`:
+**What the installer will look at on these models** once there is an image for their board. All three are in `report.txt`:
 
-- the model tag, a short name that OWON stored in the scope: `HDS2102S_LS`, `HDS2102_LS` or `HDS2102SE_LS`. Another tag: nothing is installed
-- the version of the original firmware: V4.7.1. Another version: the loader does not start
-- the original FPGA image: the one with the checksum `6B9C037A`. Another image: the installer stops before it writes anything, and asks you
+| | HDS2102S, HDS2102, HDS310S | HDS2202S, HDS2202, HDS3202S | if it is another one |
+|---|---|---|---|
+| model tag, a short name that OWON stored in the scope | `HDS2102S_LS`, `HDS2102_LS`, `HDS2102SE_LS` | `HDS2202S_LS`, `HDS2202_LS`, `HDS2202SE_LS` | nothing is installed |
+| version of the original firmware | V4.7.1 | V2.5.1 | the loader does not start |
+| checksum of the original FPGA image | `6B9C037A` | `1A8279E0` | the installer stops before it writes anything, and asks you |
 
-## Test the HDS2102 or the HDS310S for us
+The two groups have different boards: the image for one is refused on the other.
+
+## Test one of these models for us
 
 If your scope runs Re:OWON already, connect it and switch it on. Then take a report:
 
