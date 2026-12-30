@@ -24,6 +24,7 @@ const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
                also report.txt, which does not hold the serial number
   restart      end the loader and start the app of the scope again; not with an unfinished bootloader or app
   install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze] [--untested-display] [--dry]
+               not for a scope whose board has no Re:OWON image yet: start and backup work there;
                the first install and every update: the bootloader, the app, the restore image for FPGA slot B and the image
                of FPGA slot A out of the release file; a bootloader that the scope has already is not written again; at
                the end of an update the scope restarts and loads the new FPGA image itself: switch it off and on if the
@@ -37,8 +38,8 @@ FILE           the release file REOWON.UPP; its loader must be the one that raml
 --backup DIR   a backup of this scope as it is now, taken with the backup command
 --drive FILE   an image for the drive
 --fpga-b FILE  an image for FPGA slot B in place of the restore image of the release file; --unfreeze is its switch
---owon-file FILE  OWON's V8.8.2 update file, for an ORIGINAL_DIR that was taken after the update by Scope.upp:
-               the app of the original firmware comes from it
+--owon-file FILE  OWON's V8.8.2 update file for the model of the scope, for an ORIGINAL_DIR that was taken after the
+               update by Scope.upp: the app of the original firmware comes from it
 --untested-display  install on a scope with a display kind that has not been tested on a real scope yet; without it
                install stops there before anything is written
 --dry          of install: check the files and the backup, tell the display kind, open no port

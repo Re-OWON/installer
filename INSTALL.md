@@ -1,8 +1,9 @@
-# Install Re:OWON on an OWON HDS307S
+# Install Re:OWON on an OWON scope
 
 **Read this first**
 
-- Only for the HDS307S. The first install needs the original firmware V8.8.2 (System key, System, About). Another version: connect the scope, the page shows the way.
+- For the HDS307S, HDS272S, HDS272, HDS242S and HDS242. Tried on an HDS307S only. The first install needs the original firmware V8.8.2 (System key, System, About). Another version: connect the scope, the page shows the way.
+- HDS2102S, HDS2102, HDS310S (V4.7.1), HDS2202S, HDS2202 and HDS3202S (V2.5.1): there is no Re:OWON image for their board yet. [What you can do with them](#no-reowon-image-for-your-board-yet).
 - An install can leave a scope that does not start. It has been done on one scope so far, with the tool; the page is tested on a PC only.
 - Keep the charger connected the whole time. Never switch the scope off while something is written.
 - Keep the first backup in two places. **Without it there is no way back**, and the backup of another scope does not replace it.
@@ -34,6 +35,14 @@ If it says that Re:OWON is not made for the board of your scope, or that the sco
 install stops there: a wrong FPGA image could damage the scope. Take the installer and the release file from the same release: it refuses another one.
 
 A release file that you copy to the scope's drive is not installed.
+
+## No Re:OWON image for your board yet
+
+Do steps 1 to 3 above, then switch the scope off and on: it starts the original firmware. Nothing is written to the scope. The start of the loader
+has not been tried on these models. With the tool, steps 2 and 3 are one command: `node cli/reowon.mjs start REOWON.UPP --backup DIR`
+
+The backup comes with `report.txt`: model, version, checksums. It does not hold the serial number. You can send it to us as an
+[issue on GitHub](https://github.com/Re-OWON/firmware/issues). Keep the other files for yourself: they hold the original firmware and the serial number.
 
 ## Go back to the original firmware
 
