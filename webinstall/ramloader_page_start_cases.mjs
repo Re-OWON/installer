@@ -221,9 +221,9 @@ test("start original: connect on V8.5.0 names the version at once and keeps Star
 
 // The maker's file is not in the repository: a made-up app in the same layout, with the pin of that app in place of the maker's.
 const requireHere = createRequire(import.meta.url);
-function loadWith(path, changed) {
+function loadWith(path, changed, [from, to] = ["", ""]) {
   const module = {exports: null}, url = new URL(path, import.meta.url), requireThere = createRequire(url);
-  new Function("module", "require", readFileSync(url, "utf8"))(module, (name) => changed[name] || requireThere(name));
+  new Function("module", "require", readFileSync(url, "utf8").replace(from, to))(module, (name) => changed[name] || requireThere(name));
   return module.exports;
 }
 
@@ -234,7 +234,8 @@ test("start original: a file is named as the maker's update or as another one, a
   plain.set(app, 0xC8 + 40);
   const good = plain.map((byte, i) => byte + KEY[i % 8]), other = good.slice();
   other[other.length - 1] ^= 1;
-  const stockWith = loadWith("../common/rl_stock.js", {"./rl_restore.js": {MAKER_APP_SHA256: sha256(app)}});
+  const restoreWith = loadWith("../common/rl_restore.js", {}, [requireHere("../common/rl_restore.js").MAKER_APP_SHA256, sha256(app)]);
+  const stockWith = loadWith("../common/rl_stock.js", {"./rl_restore.js": restoreWith});
   const core = loadWith("./rl_page_state.js", {"./rl_page_start.js": {...requireHere("./rl_page_start.js"), updateFileText: stockWith.updateFileText}});
   const rig = await newUnit(), stock = rig.startsFromStock({idn: new TextEncoder().encode("OWON,HDS307S,1,V8.5.0")}), c = controllerOn(rig, {}, core);
   ok(await rig.run(c.connect()));

@@ -528,7 +528,7 @@ class Controller {
   // What the page says of the flash as it was read; null: it holds our whole firmware, or a part that an install of this page still owes.
   flashMessage() {
     if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;
-    return partOnly(this.state) && !this.state.unwritten ? this.state.flash.sentence : null;
+    return (partOnly(this.state) && !this.state.unwritten) || wholeFirmware(this.state.flash) === "loader" ? this.state.flash.sentence : null;
   }
 
   // What the three parts of the flash hold, read from the scope. A scope that holds one whole firmware has no way back that is begun.
@@ -771,7 +771,7 @@ class Controller {
     if (!isLost(err)) {
       await ignoringErrors(async () => { await this.session.sayHello(longestPieceS(this.session.hello)); await this.readFlash(); });
       const whole = this.state.flash && wholeFirmware(this.state.flash);
-      if (whole === "original") this.set({message: ORIGINAL_FIRMWARE});
+      if (["original", "loader"].includes(whole)) this.set({message: this.flashMessage()});
       if (whole === "ours") this.set({backup: "none"});            // nothing was written: the backup is still the scope's, only the HELLO ended its proof
     }
     throw err;

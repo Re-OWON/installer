@@ -478,6 +478,15 @@ CASES["restore: the release file is dropped behind the way back"] = async () => 
 
 for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));
 
+test("connect: a loader that runs from the flash in the place of the app is not called the original firmware", async () => {
+  const rig = await originalUnit((internal) => {                  // as our Scope.upp leaves it: toolchain/package/loader_start.py START_CODE_BYTES
+    internal.set([0x52, 0x4C, 0x44, 0xD2], RLRestore.ORIGINAL.appAt + 0x80);
+  }), c = pageOn(rig, RL);
+  ok(await rig.run(c.connect()));
+  same([c.state.message, banner(c), RL.leaveWarning(c.state)],
+    ["The loader runs from the scope's flash. Make the backup.", "Take a backup of the scope, or load the folder of an earlier one.", null]);
+});
+
 // ---- changed copies of the page's state file: the named case fails on each
 const CHANGED = [
   {what: "the button does not ask for a backup", noticedBy: NO_BACKUP, how: (err) => err.actual.ok === false && !err.actual.blocked,

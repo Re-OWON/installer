@@ -9,6 +9,7 @@ import atexit
 import concurrent.futures
 import contextlib
 import functools
+import hashlib
 import json
 import os
 import re
@@ -19,10 +20,14 @@ import sys
 import tempfile
 import time
 import traceback
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "common"))
+sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "package"))
+import upp  # noqa: E402
+from loader_start import START_CODE_BYTES  # noqa: E402
 from loader_on_pty import (  # noqa: E402
     APP_AT, AREA_AT, CHIP_BYTES, NODE, ORIGINAL_APP_AT, RECORD_AT, EngineUnit, FrameSplitter, LoaderOnPty, kind_code, running_image, wire,
     with_payload)
@@ -143,6 +148,51 @@ def the_three_streams(tool=None):
 
 def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_flag():
     the_three_streams()
+
+
+MAKER_APP_BYTES = 458684             # the app section of the maker's V8.8.2 file; the bytes here are made up
+
+
+def put_the_loader_package_into(paths):
+    """The original backup as it is after the update by our Scope.upp: start code and loader image in the place of the app."""
+    data = bytearray(file_of(paths, "original", "internal.bin"))
+    data[ORIGINAL_APP_AT:RECORD_AT] = b"\xFF" * (RECORD_AT - ORIGINAL_APP_AT)
+    struct.pack_into("<II", data, ORIGINAL_APP_AT, 0x20002000, 0x0800C809)
+    struct.pack_into("<I", data, ORIGINAL_APP_AT + START_CODE_BYTES, 0xD2444C52)              # ramloader/src/image_header.rs MAGIC
+    with open(os.path.join(paths["original"], "internal.bin"), "wb") as f:
+        f.write(data)
+    path = os.path.join(paths["original"], "manifest.json")
+    with open(path, encoding="utf-8") as f:
+        record = json.load(f)
+    record["files"]["internal.bin"].update(crc32="%08x" % zlib.crc32(data), sha256=hashlib.sha256(data).hexdigest())
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(record, f)
+
+
+def update_file(paths, name, app):
+    path = os.path.join(paths["tmp"], name)
+    with open(path, "wb") as f:
+        f.write(upp.encode(upp.stock_package(app)))
+    return path
+
+
+def test_a_backup_with_the_loader_in_the_place_of_the_app_needs_the_update_file_of_the_maker():
+    """Without it the way back writes the loader and calls it the original firmware."""
+    app = struct.pack("<II", 0x20008000, 0x0800C901) + bytes(i * 7 % 251 for i in range(MAKER_APP_BYTES - 8))
+    pin = "23f322cc4e8a143450fb2d9317530d2cc31cbee430ed073ee417b1fd859151c8"
+    with changed_tool("rl_restore.js", pin, hashlib.sha256(app).hexdigest(), running_image()) as tool, installed_unit() as (loader, paths, unit):
+        put_the_loader_package_into(paths)
+        good, other = update_file(paths, "maker.upp", app), update_file(paths, "other.upp", app[:-1] + b"\0")
+        command = ("restore", paths["original"], "--backup", paths["now"])
+        one_sentence(reowon(loader, *command, tool=tool), "holds no original firmware: name the V8.8.2 update file of the maker")
+        one_sentence(reowon(loader, *command, "--maker-file", other, tool=tool), "other.upp is not the V8.8.2 update file of the maker")
+        assert loader.kinds == [], loader.kinds
+        run = reowon(loader, *command, "--maker-file", good, tool=tool)
+        assert run.returncode == 0 and run.stderr == "", (run.stdout, run.stderr)
+        want = app + b"\xFF" * (RECORD_AT - ORIGINAL_APP_AT - len(app))
+        sent = [(command, bytes(data)) for command, area, _start, data in loader.streams if area == "app"]
+        assert sent == [("CHECK", want), ("WRITE", want)], [(command, len(data)) for command, data in sent]
+        assert unit.bytes_of("internal", ORIGINAL_APP_AT, len(want)) == want and unit.layout() == "original", unit.layout()
 
 
 def both_backups_of_another_unit(tool=None):
@@ -334,8 +384,8 @@ MUTANTS = (
      the_three_streams, "The loader is not ready for .*With FPGA slot A of the original firmware in the flash:"),
     ("range one byte short", "rl_restore.js", "internal.subarray(0, ORIGINAL.appAt)}", "internal.subarray(0, ORIGINAL.appAt - 1)}",
      the_three_streams, "range lies outside the area .*With FPGA slot A and the app of the original firmware in the flash:"),
-    ("app range one byte short", "rl_restore.js", "internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt)}",
-     "internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt - 1)}",
+    ("app range one byte short", "rl_restore.js", "return internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt);",
+     "return internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt - 1);",
      the_three_streams, r"^range of CHECK app"),
     ("other unit's backup accepted", "rl_session.js", "const isOfUnit = (manifest, hello) =>", "const isOfUnit = (manifest, hello) => true ||",
      both_backups_of_another_unit, r"^\(0, "),

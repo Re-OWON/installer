@@ -25,7 +25,7 @@ const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
                of FPGA slot A out of the release file; a bootloader that the scope has already is not written again; at
                the end of an update the scope restarts and loads the new FPGA image itself: switch it off and on if the
                screen stays dark; at the end of the first install it switches itself off: press the power key
-  restore ORIGINAL_DIR --backup DIR
+  restore ORIGINAL_DIR --backup DIR [--maker-file FILE]
                back to the original firmware: the bootloader, the app and FPGA slot A out of ORIGINAL_DIR, the backup
                taken before the first install of this scope; switch the scope off and on after it
 FILE           the release file REOWON.UPP; its loader must be the one that ramloader.pin beside this program names
@@ -34,6 +34,8 @@ FILE           the release file REOWON.UPP; its loader must be the one that raml
 --backup DIR   a backup of this scope as it is now, taken with the backup command
 --drive FILE   an image for the drive
 --fpga-b FILE  an image for FPGA slot B in place of the restore image of the release file; --unfreeze is its switch
+--maker-file FILE  the V8.8.2 update file of the maker, for an ORIGINAL_DIR that was taken after the update by Scope.upp:
+               the app of the original firmware comes from it
 --untested-display  install on a scope with a display kind that has not been tested on a real scope yet; without it
                install stops there before anything is written
 --dry          of install: check the files and the backup, tell the display kind, open no port
@@ -45,6 +47,7 @@ const EVERY_COMMAND = {port: {type: "string"}, record: {type: "string"}};
 const AREA_OPTIONS = {"fpga-b": "fpga_b", drive: "drive"};       // option of a file of its own -> area
 const TEXT = {type: "string"};
 const INSTALL_OPTIONS = {backup: TEXT, unfreeze: {type: "boolean"}, "untested-display": {type: "boolean"}, dry: {type: "boolean"}, ...Object.fromEntries(Object.keys(AREA_OPTIONS).map((name) => [name, TEXT]))};
+const RESTORE_OPTIONS = {backup: TEXT, "maker-file": TEXT};
 
 function statusText(hello, status, image) {
   const hex = (n) => RLWire.hex8(n);
@@ -130,12 +133,12 @@ class Writes {
 async function restoreInput(options, dir) {
   const pin = await readPin();
   const original = await new DiskFolder(dir).readAll(), backup = await new DiskFolder(options.backup).readAll();
-  await RLRestore.checkFiles(original, dir, backup, options.backup);
-  return {pin, original, backup};
+  const name = options["maker-file"], makerFile = name === undefined ? null : {name, blob: await fileBytes(name)};
+  return {pin, original, backup, app: await RLRestore.checkFiles(original, dir, backup, options.backup, makerFile)};
 }
 
-async function restoreRun(session, options, {original, backup}, dir) {
-  const plan = await RLRestore.planRestore(session, original, dir, backup, options.backup);
+async function restoreRun(session, options, {original, backup, app}, dir) {
+  const plan = await RLRestore.planRestore(session, original, dir, backup, options.backup, undefined, app);
   return RLRestore.restore(session, plan, (item) => console.log(
     `Wrote ${item.length} bytes of the original firmware to ${RLSession.AREA_LABEL[item.area]}; the loader confirmed the CRC-32 ${RLWire.hex8(item.crc32)}.`));
 }
@@ -213,14 +216,14 @@ const COMMANDS = {
   }},
   restart: {operands: 0, options: {}, run: restart},
   install: {operands: 1, options: INSTALL_OPTIONS, input: installInput, log: Writes, run: install},
-  restore: {operands: 1, options: {backup: TEXT}, complete: (options) => options.backup !== undefined, input: restoreInput, run: restoreRun,
-    again: (dir) => RLRestore.toolAgain(`reowon.mjs restore ${dir} --backup NEW_DIR`)},
+  restore: {operands: 1, options: RESTORE_OPTIONS, complete: (options) => options.backup !== undefined, input: restoreInput, run: restoreRun,
+    again: (options, dir) => RLRestore.toolAgain(`reowon.mjs restore ${dir} --backup NEW_DIR${options["maker-file"] ? ` --maker-file ${options["maker-file"]}` : ""}`)},
 };
 
 // {command, operands, options}, or null for a command line that is not in USAGE.
 function commandLine(argv) {
   let parsed;
-  try { parsed = parseArgs({args: argv, options: {...EVERY_COMMAND, ...INSTALL_OPTIONS}, allowPositionals: true}); } catch (err) { return null; }
+  try { parsed = parseArgs({args: argv, options: {...EVERY_COMMAND, ...INSTALL_OPTIONS, ...RESTORE_OPTIONS}, allowPositionals: true}); } catch (err) { return null; }
   const [name, ...operands] = parsed.positionals, options = parsed.values;
   if (!Object.hasOwn(COMMANDS, name ?? "")) return null;
   const command = COMMANDS[name], allowed = Object.keys(options).every((option) => Object.hasOwn(EVERY_COMMAND, option) || Object.hasOwn(command.options, option));
@@ -279,7 +282,7 @@ async function main(argv) {
       await port.close();
       console.log("Reading the state of the scope.");
       const deadlineS = session && session.hello ? RLRestore.longestPieceS(session.hello) : RLWire.replyDeadlineS();
-      const again = command.again(...operands), state = await restoreState(binding, options.port, again, deadlineS);
+      const again = command.again(options, ...operands), state = await restoreState(binding, options.port, again, deadlineS);
       told = `${stopped ? "Stopped." : told} ${state ?? `${RLRestore.stateNotRead(again)}\n${NO_ANSWER_TWICE}`}`;
     }
     console.error(told);
