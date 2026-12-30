@@ -15,7 +15,8 @@ and `backup` and `install` again. No serial port of a device and no unit is open
 
 With --from-update-file the first start is not a loader in the RAM: the flash is what the original bootloader leaves of our Scope.upp (its app area
 = the app section of loader_start.py, all else of DUMP), and the run begins at its jump into that section; and the flash of the first cut, behind the
-interim page 0, runs from the reset vector until `status` has its answer: page 0, start code, loader.
+interim page 0, runs from the reset vector until `status` has its answer: page 0, start code, loader. Both begin with PA1 (power hold) low, and it
+must be high before the start code copies the loader.
 
 Usage: ramloader_e2e_tool.py ELF DUMP BOOTLOADER APP [--from-update-file] [--after-cut] [--update-app APP2] [--round-trip | --made-backup] [--fault NAME]
   ELF: cargo build --release --bin hds307s-ramloader in hds307s/ramloader (any build: nothing here knows an address of it)
@@ -207,6 +208,8 @@ class ToolBench(M.Bench):
     def job(self):
         try:
             self.step("enumeration", self.enumeration)
+            if self.m.start is not M.Start.IN_RAM:
+                self.step("power hold before the loop of the start code", self.power_held)
             for name, args, wanted in self.commands:
                 self.step(name, lambda: self.command(self.label + name, args, wanted))
             self.finished = True

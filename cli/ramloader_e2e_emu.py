@@ -75,8 +75,9 @@ class Start(enum.Enum):
     RESET = FLASH_BASE                           # a power-on: whatever page 0 holds
 
 
-# What the original bootloader leaves at its jump: PLL, SysTick and watchdog on, the ports A, B, D, E, SPI0 and USART0 clocked. HYPOTHESIS: its
-# interrupts change nothing, the start code masks them first; none is delivered here.
+# What the original bootloader leaves at its jump: PLL, SysTick and watchdog on, the ports A, B, D, E, SPI0 and USART0 clocked, PA1 (power hold) a
+# low output, as at every power-on that is not the end of an update. HYPOTHESIS: its interrupts change nothing, the start code masks them before it
+# writes the RAM; none is delivered here.
 AT_JUMP, AT_JUMP_APB2EN = dict(E.CLEAN, vtor=FLASH_BASE, pll=True, wdt=True, syst=True), 0x506C
 
 
@@ -202,6 +203,7 @@ class Machine:
         self.to_host, self.to_cpu = threading.Semaphore(0), threading.Semaphore(0)
         self.finished, self.ended, self.quiet, self.problems = False, None, 0, []
         self.polls, self.answered, self.client = 0, 0, None
+        self.hold, self.held_at_copy = None, None  # the PowerHold of a start from the flash; PA1 as the first word of the loader reaches the RAM
         self.end, self.unfinished = End.RUNS_ON, []       # how the image stopped; if by OFF or RESET: the memories with a write not complete
 
     # ---- client side
@@ -301,6 +303,12 @@ class Machine:
                 self.end, self.st["stop"] = End.OFF, "idle"
                 self.mu.emu_stop()
 
+    def on_copy(self, uc, access, addr, size, value, ud):
+        """The first write to the link address: the start code begins its loop over the image."""
+        leave_it_block(uc)
+        if self.held_at_copy is None:
+            self.held_at_copy = self.hold.output and self.hold.high
+
     def on_adc_read(self, uc, access, addr, size, value, ud):
         """ADC0 (GD32F30x manual): a calibration or conversion is over at the next read; the two results are chosen:
         battery 4.0 V, supply 3.3 V. HYPOTHESIS: no time passes in a conversion."""
@@ -333,6 +341,9 @@ class Machine:
             E.set_state(mu, st, E.Monitor(), dict(state, sp=self.word(self.start.value)))
             if self.start is Start.UPDATE_FILE:
                 self.put(B.RCU_APB2EN, AT_JUMP_APB2EN)
+            self.hold = PowerHold(output=self.start is Start.UPDATE_FILE)
+            self.hold.prepare(mu, st)
+            mu.hook_add(UC_HOOK_MEM_WRITE, self.on_copy, begin=link, end=link + 3)
         E.skip_delays(mu, st, E.Monitor(), self.image, link)
         mu.mem_map(INFO, 0x1000)
         mu.mem_write(INFO, self.info)
@@ -512,6 +523,11 @@ class Bench:
         if self.port.usb_id != USB_ID:
             raise StepFail("USB id %04x:%04x" % self.port.usb_id)
 
+    def power_held(self):
+        """The power hold of a start from the flash: the user may let go of the power key before the loader itself runs."""
+        if not self.m.held_at_copy:
+            raise StepFail("PA1 is low when the start code begins the loop over the loader: the scope goes off with the power key")
+
     def power_problems(self):
         if self.m.end is not End.OFF or self.off_is_the_end:
             return []
@@ -579,10 +595,11 @@ def start_bootloader(log, name, flash, drive, want_app, after=None):
 
 
 class PowerHold:
-    """The power hold PA1 of a start: its level and mode as the start code sets them (GPIOx_CTL0, _OCTL, _BOP, _BC)."""
+    """The power hold PA1 of a start: its level and mode as the start code sets them (GPIOx_CTL0, _OCTL, _BOP, _BC). It begins low; `output`:
+    its mode at the begin."""
 
-    def __init__(self):
-        self.high, self.output, self.dropped = False, False, False
+    def __init__(self, output=False):
+        self.high, self.output, self.dropped = False, output, False
 
     def prepare(self, mu, st):
         mu.hook_add(UC_HOOK_MEM_WRITE, self.on_write, begin=GPIOA, end=GPIOA + 0x1F)
