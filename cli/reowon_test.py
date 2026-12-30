@@ -291,7 +291,7 @@ def test_help_prints_the_usage_and_ends_well():
     for args in (["--help"], ["install", "--help"]):
         run = node(pinned_tool(running_image()), *args)
         assert (run.returncode, run.stderr) == (0, "") and run.stdout.startswith("usage: reowon.mjs"), (args, run.returncode, run.stderr)
-        for command in ("start FILE [--console PATH] [--dry]", "status ", "backup DIR",
+        for command in ("start FILE [--backup DIR] [--console PATH] [--dry]", "status ", "backup DIR",
                         "install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze]", "restore ORIGINAL_DIR --backup DIR"):
             assert "\n  " + command in run.stdout, (command, run.stdout)
 
