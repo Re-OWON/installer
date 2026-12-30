@@ -1,15 +1,13 @@
 // Cases of the page tests: the start of the loader from our app and from the rescue, on the fake console of rl_start_fake.mjs; the loader that
 // then answers is the engine of the loader. Run by ramloader_page_test.mjs.
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
-import {createRequire} from "node:module";
 import RL from "./rl_page_state.js";
 import RLStart from "../common/rl_start.js";
 import RLStock from "../common/rl_stock.js";
 import StockWebTransport from "./stock_web_transport.js";
 import ReowonStockStream from "../common/stock_v8_8_2.js";
 import {makeImage, uncheckedImage} from "../common/rl_start_fake.mjs";
-import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, raises, test, same, html, releaseFile} from "./ramloader_page_harness.mjs";
+import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, raises, test, same, html, releaseFile, makersCore} from "./ramloader_page_harness.mjs";
 import {STOCK_IDN_REPLY} from "./ramloader_page_rig.mjs";
 
 const {STARTERS, RESCUE_REFUSALS} = RLStart;
@@ -219,24 +217,8 @@ test("start original: connect on V8.5.0 names the version at once and keeps Star
   same(stock.sent, [IDN()]);
 });
 
-// The maker's file is not in the repository: a made-up app in the same layout, with the pin of that app in place of the maker's.
-const requireHere = createRequire(import.meta.url);
-function loadWith(path, changed, [from, to] = ["", ""]) {
-  const module = {exports: null}, url = new URL(path, import.meta.url), requireThere = createRequire(url);
-  new Function("module", "require", readFileSync(url, "utf8").replace(from, to))(module, (name) => changed[name] || requireThere(name));
-  return module.exports;
-}
-
 test("start original: a file is named as the maker's update or as another one, and nothing is sent", async () => {
-  const app = Uint8Array.from({length: 500}, (_, i) => i * 7), KEY = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
-  const plain = new Uint8Array(0xC8 + 40 + app.length), fields = new DataView(plain.buffer);
-  [[0x20, 0, 0xC8, 40], [0x60, 1, 0xC8 + 40, app.length]].forEach(([at, ...row]) => row.forEach((value, i) => fields.setUint32(at + 4 * i, value, true)));
-  plain.set(app, 0xC8 + 40);
-  const good = plain.map((byte, i) => byte + KEY[i % 8]), other = good.slice();
-  other[other.length - 1] ^= 1;
-  const restoreWith = loadWith("../common/rl_restore.js", {}, [requireHere("../common/rl_restore.js").MAKER_APP_SHA256, sha256(app)]);
-  const stockWith = loadWith("../common/rl_stock.js", {"./rl_restore.js": restoreWith});
-  const core = loadWith("./rl_page_state.js", {"./rl_page_start.js": {...requireHere("./rl_page_start.js"), updateFileText: stockWith.updateFileText}});
+  const {core, good, other} = makersCore(Uint8Array.from({length: 500}, (_, i) => i * 7));
   const rig = await newUnit(), stock = rig.startsFromStock({idn: new TextEncoder().encode("OWON,HDS307S,1,V8.5.0")}), c = controllerOn(rig, {}, core);
   ok(await rig.run(c.connect()));
   const WRONG = "This is not the maker's V8.8.2 update: do not copy it to the scope.";

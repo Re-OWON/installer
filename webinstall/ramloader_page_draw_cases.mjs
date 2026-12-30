@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import RLStart from "../common/rl_start.js";
-import {test, same, ok, html, newUnit, controllerOn, releaseFile, releaseBytes, RELEASE, PAGE_PIN, RELEASE_PIN, releaseServer, MemDir} from "./ramloader_page_harness.mjs";
+import {test, same, ok, html, newUnit, originalUnit, controllerOn, fileOf, makersCore, loaderPackageOf, releaseFile, releaseBytes, RELEASE, PAGE_PIN, RELEASE_PIN, releaseServer, MemDir} from "./ramloader_page_harness.mjs";
 
 // ---- the page's own script on elements that keep only what it sets and asks
 class Element {
@@ -34,7 +34,7 @@ function drawnPage(web = {protocol: "file:"}) {
   const page = new Function("RL", "document", "window", "navigator", `${script}\nreturn RLPage;`)(RL,
     {createElement: (tag) => new Element(tag), getElementById: () => app}, {addEventListener() {}, showDirectoryPicker() {}, location: {protocol: web.protocol}, fetch: web.fetch}, {serial: {}});
   const named = (node) => node.id || node.textContent;
-  return {app, text: (id) => app.querySelector(`[data-id="${id}"]`).textContent,
+  return {app, draw: page.draw, text: (id) => app.querySelector(`[data-id="${id}"]`).textContent,
     // what is filled after the state is drawn: [the controls, the cards]
     filled(state) {
       page.draw(state);
@@ -59,6 +59,23 @@ test("drawing: the way back names what a power cut in its two short moments leav
   const parts = text.split("In two short moments of that write a power cut leaves a scope that does not start at all; it then needs the opened case and a debug probe.");
   assert.equal(parts.length, 2);
   assert.ok(parts[0].includes("Back to the original firmware") && parts[1].startsWith(tick), parts[1].slice(0, 100));
+});
+
+test("drawing: card 4 has the field for the maker's update file only for a backup without an original app, and shows the chosen file", async () => {
+  const {core, good} = makersCore(new Uint8Array(500)), field = (page) => page.app.querySelector('[data-id="makerFile"]').hidden;
+  for (const needed of [false, true]) {
+    const rig = await originalUnit(needed ? loaderPackageOf("HDS307S") : undefined), c = controllerOn(rig, {}, core), page = drawnPage(), backup = new MemDir();
+    ok(await rig.run(c.connect()));
+    ok(await rig.run(c.backupFolder(backup)));
+    ok(await rig.run(c.chooseOriginalFolder(backup)));
+    same([page.filled(c.state), field(page)], [[[needed ? "file-maker" : "confirm-restore"], ["card-restore"]], !needed]);
+    if (!needed) continue;
+    ok(await c.chooseMakerFile(fileOf("Scope.upp", good)));
+    same([page.filled(c.state), page.text("makerName")], [[["confirm-restore"], ["card-restore"]], "Scope.upp"]);
+    ok(c.removeOriginal());
+    page.draw(c.state);
+    same([field(page), page.text("makerName")], [true, ""]);
+  }
 });
 
 test("drawing: with the original firmware connected, and on every step to Install, the one filled control is the one that NEXT STEP names", async () => {

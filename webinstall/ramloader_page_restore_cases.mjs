@@ -9,7 +9,7 @@ import RLRestore from "../common/rl_restore.js";
 import RLStart from "../common/rl_start.js";
 import {blob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {SLOT_A, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
-  bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore} from "./ramloader_page_harness.mjs";
+  bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore, makersCore, loaderPackageOf} from "./ramloader_page_harness.mjs";
 
 const {STARTERS} = RLStart;
 const CHIPS = ["internal.bin", "option.bin", "drive.bin", "fpga.bin"];
@@ -95,10 +95,10 @@ async function loaderAgain(rig, c, starter, known = true) {
 }
 
 // The first install by the page on a unit with the original firmware, its backup in the folder `original`; the unit restarts at the end.
-async function firstInstall(core) {
-  const rig = await originalUnit(), start = chips(), c = pageOn(rig, core), original = folder("before-the-install");
+async function firstInstall(core, change) {
+  const rig = await originalUnit(change), start = chips(), c = pageOn(rig, core), original = folder("before-the-install");
   ok(await rig.run(c.connect()));
-  assert.equal(c.state.message, ORIGINAL_FIRMWARE);
+  assert.equal(c.state.message, change ? "The loader runs from the scope's flash. Make the backup." : ORIGINAL_FIRMWARE);
   ok(await rig.run(c.backupFolder(original)));
   await chooseToInstall(c);
   ok(await rig.run(c.install()));
@@ -479,9 +479,7 @@ CASES["restore: the release file is dropped behind the way back"] = async () => 
 for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));
 
 test("connect: a loader that runs from the flash in the place of the app is not called the original firmware", async () => {
-  const rig = await originalUnit((internal) => {                  // as our Scope.upp leaves it: toolchain/package/loader_start.py START_CODE_BYTES
-    internal.set([0x52, 0x4C, 0x44, 0xD2], RLRestore.ORIGINAL.appAt + 0x80);
-  }), c = pageOn(rig, RL);
+  const rig = await originalUnit(loaderPackageOf("HDS307S")), c = pageOn(rig, RL);
   ok(await rig.run(c.connect()));
   same([c.state.message, banner(c), RL.leaveWarning(c.state)],
     ["The loader runs from the scope's flash. Make the backup.", "Take a backup of the scope, or load the folder of an earlier one.", null]);
@@ -492,8 +490,7 @@ test("behind the update by our Scope.upp the backup tells the model: another one
   const only = "Re:OWON is not installed. The scope holds only the loader now.";
   for (const [model, stop] of [["HDS307S", null], ["HDS272S", `This scope is a HDS272S: ${only}`], ["", `The backup does not name the model of this scope: ${only}`]]) {
     const rig = await originalUnit((internal) => {
-      internal.set([0x52, 0x4C, 0x44, 0xD2], RLRestore.ORIGINAL.appAt + 0x80);
-      internal.set(new TextEncoder().encode(`${model}\0`), RLRestore.MODEL_AT);
+      loaderPackageOf(model)(internal);
       internal.set([0, 1], RL.DISPLAY_AT.type1);                  // an untested display: another model is not asked about it
     }), c = pageOn(rig, RL);
     ok(await rig.run(c.connect()));
@@ -508,6 +505,28 @@ test("behind the update by our Scope.upp the backup tells the model: another one
       await refusedBy(rig, c, stop);
     } else assert.equal(RL.nextStep(c.state).id, "confirmDisplay");
   }
+});
+
+// The faults: the way back stops for good because the app of the maker cannot be given, or it writes the loader or another file as the app.
+test("restore: behind an install over our Scope.upp card 4 asks for the maker's update file, refuses another one and writes the app of the right one", async () => {
+  const app = Uint8Array.from({length: 40000}, (_, i) => i * 7 % 251);
+  app.set([0, 0x80, 0, 0x20, 1, 0xC9, 0, 8]);                     // the stack 0x20008000 and the reset vector 0x0800C901
+  const {core, good, other} = makersCore(app), {rig, c, start, original} = await firstInstall(core, loaderPackageOf("HDS307S"));
+  await loaderAgain(rig, c, STARTERS.app);
+  ok(await rig.run(c.chooseOriginalFolder(original)));
+  ok(await rig.run(c.backupFolder(folder("now"))));
+  const next = () => [core.nextStep(c.state).id, core.nextControl(c.state), banner(c)];
+  const asks = ["chooseMakerFile", "chooseMakerFile", "Choose the maker's V8.8.2 update file in step 4."];
+  same(next(), asks);
+  ok(c.setRestoreConfirmed(true));
+  assert.equal(core.blockedBy(c.state, "restore"), "Choose the maker's V8.8.2 update file first.");
+  const refused = await c.chooseMakerFile(fileOf("other.upp", other));
+  same([refused.ok, refused.text, next()], [false, "other.upp is not the V8.8.2 update file of the maker for the HDS307S: nothing is written.", asks]);
+  ok(await c.chooseMakerFile(fileOf("Scope.upp", good)));
+  same([next()[0], c.state.restore.original], ["restore", {name: "before-the-install", needsMakerFile: true, makerFile: "Scope.upp"}]);
+  ok(await rig.run(c.restoreOriginal()));
+  start["internal.bin"].fill(0xFF, RLRestore.ORIGINAL.appAt, RECORD.at).set(app, RLRestore.ORIGINAL.appAt);
+  endedAt(c, start);
 });
 
 // ---- changed copies of the page's state file: the named case fails on each

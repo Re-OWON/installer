@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {EngineUnit} from "../ramloader/host/engine_unit.mjs";
 import {FakeConsole, makeImage} from "../common/rl_start_fake.mjs";
+import RLRestore from "../common/rl_restore.js";
 import RLStock from "../common/rl_stock.js";
 import ReowonStockStream from "../common/stock_v8_8_2.js";
 
@@ -47,6 +48,12 @@ export const releasePin = (pagePin) => JSON.stringify({...JSON.parse(pagePin), s
 
 
 const ORIGINAL = {bytes: 0x8004, crc: 0xD859BAE6, erasedTo: 0x7D000};   // its app: ORACLE.original_app_at
+
+// For originalUnit: the unit as our Scope.upp leaves it, the loader in the place of the app (toolchain/package/loader_start.py START_CODE_BYTES).
+export const loaderPackageOf = (model) => (internal) => {
+  internal.set([0x52, 0x4C, 0x44, 0xD2], RLRestore.ORIGINAL.appAt + 0x80);
+  internal.set(new TextEncoder().encode(`${model}\0`), RLRestore.MODEL_AT);
+};
 
 export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: RL.KINDS, areas: RL.AREAS, bootWriteS: ORACLE.boot_write_s});
