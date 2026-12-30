@@ -456,7 +456,7 @@ MUTANTS = (
     ("app range one byte short", "rl_restore.js", "return internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt);",
      "return internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt - 1);",
      the_three_streams, r"^range of CHECK app"),
-    ("other unit's backup accepted", "rl_session.js", "const isOfUnit = (manifest, hello) =>", "const isOfUnit = (manifest, hello) => true ||",
+    ("other unit's backup accepted", "rl_session.js", "const sameChips = (a, b) =>", "const sameChips = (a, b) => true ||",
      both_backups_of_another_unit, r"^\(0, "),
 )
 

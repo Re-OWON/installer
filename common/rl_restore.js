@@ -4,7 +4,7 @@
    two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, sha256Hex, view, Failure, Refused, ORIGINAL_FLAG} = wire;
-const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup, tagOf, textAt, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, hasImage, noImageText, boardRefusal} = core;
+const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, sameChips, wholeBackup, verifyBackup, tagOf, textAt, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, hasImage, noImageText, boardRefusal} = core;
 
 /* Offsets in internal.bin. codeBytes, codeCrcs: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
@@ -22,6 +22,9 @@ const ORDER = ["fpga_a", "app", "boot"];                  // the loader takes th
 
 const NOT_ORIGINAL = (where, why) => `The backup in ${where} does not hold the original firmware (${why}): name the backup taken before the ` +
   "first install of this scope.";
+// An original backup that was taken while the loader could not read the FPGA flash.
+const NO_ORIGINAL_FPGA = (where) => `The backup in ${where} does not hold the FPGA flash, which could not be read when it was taken: nothing is written. ` +
+  "Name another backup taken before the first install of this scope.";
 // What helps where a file of the original backup is missing or damaged.
 const OTHER_COPY = "use another copy of the backup taken before the first install, a new one does not hold the original firmware";
 // The folder of the original backup cannot be used: only another folder helps.
@@ -85,9 +88,8 @@ async function owonApp({name, blob}, {model, tag}) {
 async function checkFiles(original, originalWhere, now, nowWhere, owonFile = null) {
   const first = await wholeBackup(original, originalWhere, null, OTHER_COPY).catch((err) => { throw err instanceof Failure ? new OriginalUnfit(err.message) : err; });
   const second = await wholeBackup(now, nowWhere);
-  for (const id of ["chip_id", "jedec_drive", "jedec_fpga"]) {
-    if (first[id] !== second[id]) throw new Failure(`The backups in ${originalWhere} and ${nowWhere} are of two different scopes: nothing is written.`);
-  }
+  if (!sameChips(first, second)) throw new Failure(`The backups in ${originalWhere} and ${nowWhere} are of two different scopes: nothing is written.`);
+  if (!first.files["fpga.bin"]) throw new OriginalUnfit(NO_ORIGINAL_FPGA(originalWhere));
   const internal = original["internal.bin"];
   if (internal.length < ORIGINAL.recordAt + ORIGINAL.recordBytes) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its internal flash file is too short"));
   const foreign = otherScope(internal, originalWhere, now["internal.bin"], nowWhere);

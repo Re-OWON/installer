@@ -5,7 +5,7 @@ const RLSession = ((wire) => {
 const {
   WIRE, AREAS, ACCESS, REASONS, DEADLINE, TOOL, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view,
   reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, replyDeadlineS, commitDeadlineS, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
-  UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, Link,
+  UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, helloTrailer, Link,
 } = wire;
 
 // ---------------------------------------------------------------- the session
@@ -94,7 +94,12 @@ class Hello {
       this.areas[v.getUint8(at)] = {code: v.getUint8(at), access: v.getUint8(at + 1), start: v.getUint32(at + 2, true),
         length: v.getUint32(at + 6, true), unitBytes: v.getUint32(at + 10, true)};
     }
+    const {unreadable, fpgaIdRead} = helloTrailer(payload.subarray(HELLO_HEAD + count * ROW_BYTES));
+    this.unreadable = unreadable; this.fpgaIdRead = fpgaIdRead;
   }
+
+  // The chips of the unit, as a manifest names them (sameChips).
+  chips() { return {chip_id: hex8(this.chipId), jedec_drive: toHex(this.jedecDrive), jedec_fpga: toHex(this.jedecFpga), fpga_id_read: this.fpgaIdRead}; }
 
   row(name) {
     const row = this.areas[AREAS[name]];
@@ -110,6 +115,9 @@ class Hello {
   }
 
   unfinishedNames() { return unfinishedAreas(this.unfinished); }
+
+  // The areas that the loader does not read on this unit: their chip is too small, does not answer or is in use by the FPGA.
+  unreadableNames() { return unfinishedAreas(this.unreadable); }
 }
 
 function isoDate() { return new Date().toISOString().slice(0, 19) + "+00:00"; }
@@ -141,7 +149,9 @@ class Session {
 
   async connect() {
     this.installed = false;
-    return this.sayHello(replyDeadlineS());
+    const hello = await this.sayHello(replyDeadlineS());
+    // The loader looks at the lines of the FPGA flash at each HELLO: the FPGA may have been using them only then. Before any backup proof, which a HELLO ends.
+    return hello.fpgaIdRead ? hello : this.sayHello(replyDeadlineS());
   }
 
   async sayHello(deadlineS) {
@@ -249,17 +259,16 @@ class Session {
     }
   }
 
-  // ---- backup: every file of BACKUP_FILES, then manifest.json last. `store` keeps the files (see FolderStore, DownloadStore).
+  /* ---- backup: every file of BACKUP_FILES, then manifest.json last. `store` keeps the files (see FolderStore, DownloadStore). A file with an area that
+     the loader does not read is left out, and the manifest names its areas in `unreadable`. */
   async backup(store) {
     const earlier = await store.manifest();
     if (earlier !== null) throw new Failure(`${await this.whatItHolds(earlier)}: nothing was written into it, choose another folder.`);
-    const files = {};
-    for (const [name, areas] of TOOL.BACKUP_FILES) files[name] = await this.backupFile(store, name, areas);
-    const h = this.hello;
+    const files = {}, h = this.hello, unreadable = h.unreadableNames();
+    for (const [name, areas] of TOOL.BACKUP_FILES) if (!leftOut(name, areas, unreadable)) files[name] = await this.backupFile(store, name, areas);
     const areaTable = {};
     for (const r of Object.values(h.areas)) areaTable[AREA_NAMES[r.code]] = {start: r.start, length: r.length, unit_bytes: r.unitBytes, access: r.access};
-    const record = {chip_id: hex8(h.chipId), jedec_drive: toHex(h.jedecDrive), jedec_fpga: toHex(h.jedecFpga), loader_version: h.version,
-      protocol: h.protocol, date: this.date(), files, areas: areaTable};
+    const record = {...h.chips(), loader_version: h.version, protocol: h.protocol, date: this.date(), files, areas: areaTable, unreadable};
     await store.put("manifest.json", new TextEncoder().encode(JSON.stringify(record, null, 2)));
     return record;
   }
@@ -268,7 +277,7 @@ class Session {
   async whatItHolds(bytes) {
     const manifest = readManifest(bytes);
     if (manifest === null) return "This folder already holds a backup, and its manifest.json is not readable";
-    if (!isOfUnit(manifest, this.hello)) return "This folder already holds a backup of another scope";
+    if (!sameChips(manifest, this.hello.chips())) return "This folder already holds a backup of another scope";
     const stored = manifest.files["internal.bin"], now = await this.crc("internal", 0, this.hello.row("internal").length);
     if (!stored || stored.crc32 !== hex8(now)) return "This folder already holds a backup of another state of this scope's flash, which may be the only good one";
     return "This folder already holds a backup of this scope as it is now";
@@ -534,21 +543,27 @@ function readManifest(bytes) {
   } catch (err) { return null; }
 }
 
-const isOfUnit = (manifest, hello) => manifest.chip_id === hex8(hello.chipId) && manifest.jedec_drive === toHex(hello.jedecDrive) &&
-  manifest.jedec_fpga === toHex(hello.jedecFpga);
+/* Whether two records (a manifest, Hello.chips) name the same chips. The ID of the FPGA flash counts only when the loader read it both times:
+   while the FPGA uses the lines it does not. The manifest of an older loader does not say so: it always read the ID. */
+const sameChips = (a, b) => a.chip_id === b.chip_id && a.jedec_drive === b.jedec_drive &&
+  (a.fpga_id_read === false || b.fpga_id_read === false || a.jedec_fpga === b.jedec_fpga);
+
+// Whether a backup goes without the file `name` of these areas. Never without the internal flash: it is the proof to the loader.
+const leftOut = (name, areas, unreadable = []) => name !== "internal.bin" && areas.some((area) => unreadable.includes(area));
 
 /* `files`: name -> bytes READ FROM THE DISK. Checks them against manifest.json (length, CRC-32, SHA-256) and against `expected` (the
-   record of a backup taken in this session, when there is one); needs no unit. Returns the manifest. `helps`: what to do about a missing or
+   record of a backup taken in this session, when there is one); needs no unit. Returns the manifest: only the files it names were compared. `helps`: what to do about a missing or
    damaged file, as a clause, for a backup that cannot be taken again. */
 async function wholeBackup(files, where, expected = null, helps = null) {
   const manifest = files["manifest.json"] ? readManifest(files["manifest.json"]) : null;
   if (manifest === null) throw new Failure(NO_BACKUP_FILES(where, helps));
-  for (const [name] of TOOL.BACKUP_FILES) {
+  for (const [name, areas] of TOOL.BACKUP_FILES) {
     const data = files[name], want = manifest.files[name];
+    if (!want && !(expected && expected[name]) && leftOut(name, areas, manifest.unreadable)) continue;
     if (!data || !want) throw new Failure(NO_BACKUP_FILES(where, helps));
     const got = await describeFile(data);
     if (!sameFile(got, want)) throw new Failure(`The backup in ${where} is damaged: ${name} differs from its manifest; ${helps ?? "take a new backup"}.`);
-    if (expected && !sameFile(got, expected[name])) throw new Failure(`The saved file ${name} is not the one just read from the scope: save the backup again.`);
+    if (expected && !(expected[name] && sameFile(got, expected[name]))) throw new Failure(`The saved file ${name} is not the one just read from the scope: save the backup again.`);
   }
   return manifest;
 }
@@ -557,7 +572,7 @@ async function wholeBackup(files, where, expected = null, helps = null) {
    in wholeBackup. */
 async function verifyBackup(files, hello, where, expected = null, helps = null) {
   const manifest = await wholeBackup(files, where, expected, helps);
-  if (!isOfUnit(manifest, hello)) throw new Failure(`The backup in ${where} is of another scope: its chip and flash ids differ from this one's.`);
+  if (!sameChips(manifest, hello.chips())) throw new Failure(`The backup in ${where} is of another scope: its chip and flash ids differ from this one's.`);
   if (manifest.files["internal.bin"].length !== hello.row("internal").length) {
     throw new Failure(`The backup in ${where} has another internal flash size than the loader reports.`);
   }
@@ -757,7 +772,7 @@ function checkAppFile(name, data, loadAddress, row) {
 
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
-  requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
+  requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, sameChips, wholeBackup, verifyBackup,
   BOARDS, hasImage, noImageText, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };

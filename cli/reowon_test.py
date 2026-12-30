@@ -146,9 +146,9 @@ def test_the_backup_holds_the_chips_and_its_manifest_describes_them():
             record = json.load(f)
         assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", record["date"]), record["date"]
         head = [loader.hello[name] for name in ("chip_id", "jedec_drive", "jedec_fpga", "loader_version", "protocol")]
-        assert head[0] == "%08x" % unit.chip_id and list(record.items())[:5] == list(zip(
-            ("chip_id", "jedec_drive", "jedec_fpga", "loader_version", "protocol"), head)), record
-        assert list(record)[5:] == ["date", "files", "areas"], list(record)
+        assert head[0] == "%08x" % unit.chip_id and list(record.items())[:6] == list(zip(
+            ("chip_id", "jedec_drive", "jedec_fpga", "fpga_id_read", "loader_version", "protocol"), [*head[:3], True, *head[3:]])), record
+        assert list(record)[6:] == ["date", "files", "areas", "unreadable"] and record["unreadable"] == [], list(record)
         assert record["areas"] == {name: dict(zip(("access", "start", "length", "unit_bytes"), area)) for name, area in loader.areas.items()}
         assert sorted(os.listdir(ours)) == sorted(["manifest.json", *record["files"]]) == sorted(["manifest.json", *CHIP_BYTES])
         for name, areas in {"internal.bin": ["internal"], "option.bin": ["opt"], "drive.bin": ["drive"], "fpga.bin": ["fpga_a", "gap", "fpga_b"]}.items():

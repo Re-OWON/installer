@@ -11,6 +11,8 @@ const FPGA_IMAGE_BYTES = 742437;                          // the length of an im
 /* The flash chips that an install writes to (ramloader/src/spi_flash.rs chip_fits): the ids of the drive, and the bytes that the FPGA slots need. The
    third byte of an id is the size as a power of two. */
 const DRIVE_IDS = ["c22017", "c84017"], FPGA_FLASH_BYTES = 0x200000;
+const DRIVE_BYTES = 0x800000;                             // what a backup holds of a drive: ramloader/src/layout.rs, the area DRIVE
+const FPGA_BUSY = "The FPGA flash was not read: the FPGA was using its lines.";
 const SEND_REPORT = "nothing was written. You can send us report.txt: see INSTALL.md.";
 const NOT_ASKED = "not asked in this run";
 
@@ -24,10 +26,23 @@ const manifestOf = (files) => JSON.parse(new TextDecoder().decode(files["manifes
 const bootloaderUnknown = (internal, areas) => !ORIGINAL.codeCrcs.includes(crc32(internal.subarray(0, ORIGINAL.codeBytes))) &&
   !Object.values(areas).some((row) => row.access);
 
-function chipReasons({jedec_drive: drive, jedec_fpga: fpga}) {
-  const power = parseInt(fpga.slice(4), 16), fits = power < 32 && 2 ** power >= FPGA_FLASH_BYTES;
+// The size of a chip as its ID tells it; 0: the ID tells none.
+function chipBytes(id) { const power = parseInt(id.slice(4), 16); return power < 32 ? 2 ** power : 0; }
+
+/* What the backup of this manifest does not hold, one sentence each. A manifest of an older loader names nothing: that loader read every area or ended
+   the backup. */
+function notSaved({jedec_drive: drive, jedec_fpga: fpga, fpga_id_read: asked, unreadable = []}) {
+  return [
+    unreadable.includes("drive") ? `The drive was not saved: its flash chip (ID ${drive}) is too small or does not answer.`
+      : chipBytes(drive) > DRIVE_BYTES ? "Only the first 8 MB of the drive were saved." : null,
+    asked === false ? FPGA_BUSY : unreadable.includes("fpga_a") ? `The FPGA flash was not saved: its flash chip (ID ${fpga}) does not answer.` : null,
+  ].filter(Boolean);
+}
+
+function chipReasons({jedec_drive: drive, jedec_fpga: fpga, fpga_id_read: asked}) {
+  const fits = chipBytes(fpga) >= FPGA_FLASH_BYTES;
   return [DRIVE_IDS.includes(drive) ? null : `The installer does not know the drive flash of this scope (ID ${drive}): ${SEND_REPORT}`,
-    fits ? null : `The FPGA flash of this scope (ID ${fpga}) is too small or of unknown size: ${SEND_REPORT}`];
+    asked === false ? `${FPGA_BUSY} So ${SEND_REPORT}` : fits ? null : `The FPGA flash of this scope (ID ${fpga}) is too small or of unknown size: ${SEND_REPORT}`];
 }
 
 /* Whether an install may write to the scope of the whole backup `files` (name -> bytes); it needs no scope. `boards`: as in boardRefusal of rl_session.js.
@@ -51,8 +66,9 @@ function usedLength(bytes) {
 /* `files`: name -> bytes of a whole backup. `asked`: {idn, tag, version} of identifyStock, or null when this run did not start the loader from the
    original firmware (a page that was loaded again, a backup of its own). `gate`: installGate of the files. */
 function reportText(files, asked, {reasons, display}) {
-  const internal = files["internal.bin"], fpga = files["fpga.bin"].subarray(0, FPGA_IMAGE_BYTES), {model, tag} = identityOf(internal);
-  const manifest = manifestOf(files), code = internal.subarray(0, ORIGINAL.codeBytes), known = !bootloaderUnknown(internal, manifest.areas);
+  const internal = files["internal.bin"], {model, tag} = identityOf(internal), manifest = manifestOf(files);
+  const fpga = manifest.files["fpga.bin"] ? files["fpga.bin"].subarray(0, FPGA_IMAGE_BYTES) : null;       // a folder may hold a file of a broken backup
+  const code = internal.subarray(0, ORIGINAL.codeBytes), known = !bootloaderUnknown(internal, manifest.areas);
   return [
     "Report of a scope, made with its backup. It does not hold the serial number.",
     `*IDN?: ${asked ? asked.idn : NOT_ASKED}`,
@@ -65,8 +81,9 @@ function reportText(files, asked, {reasons, display}) {
     `Display bytes: ${Object.values(core.DISPLAY_AT).map((at) => `0x${hexText(at, 5)}=${hexText(internal[at], 2)}`).join(" ")}`,
     display.text,
     `Drive flash ID: ${manifest.jedec_drive}`,
-    `FPGA flash ID: ${manifest.jedec_fpga}`,
-    `FPGA image: CRC-32 ${crcText(fpga)} of the first ${fpga.length} bytes`,
+    `FPGA flash ID: ${manifest.fpga_id_read === false ? "not read" : manifest.jedec_fpga}`,
+    `FPGA image: ${fpga ? `CRC-32 ${crcText(fpga)} of the first ${fpga.length} bytes` : "not saved"}`,
+    ...notSaved(manifest).filter((sentence) => !reasons.some((reason) => reason.startsWith(sentence))),
     ...(reasons.length ? reasons.map((reason) => `Why nothing is installed: ${reason}`) : ["Nothing speaks against an install."]),
   ].join("\n") + "\n";
 }
@@ -80,7 +97,7 @@ function reportFiles(layout, files, asked) {
   return [...bootloader, [REPORT_NAME, new TextEncoder().encode(reportText(files, asked, gate))]];
 }
 
-return {installGate, reportFiles};
+return {installGate, notSaved, reportFiles};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_restore.js") : RLRestore);
 if (typeof module === "object") module.exports = RLReport;

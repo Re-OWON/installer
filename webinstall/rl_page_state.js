@@ -567,20 +567,22 @@ class Controller {
   // ---- the backup
   backupFolder(dir) {
     return this.act("backupFolder", async () => {
-      const store = new FolderStore(dir), record = await this.session.backup(store), files = await store.readAll();
+      const store = new FolderStore(dir), record = await this.session.backup(store), files = await store.readAll(), left = report.notSaved(record);
       this.record = record.files;
       await this.proveFrom(files, "the folder", record.files);
       await this.keepReport(files, store);
-      this.set({message: "The backup is saved in the folder, read back from the disk and found equal to what the scope holds."});
+      this.set({message: ["The backup is saved in the folder, read back from the disk and found equal to what the scope holds.", ...left].join(" ")});
     });
   }
 
   backupDownload() {
     return this.act("backupDownload", async () => {
       const files = {}, store = new DownloadStore((name, data) => { files[name] = data; this.download(name, data); });
-      this.record = (await this.session.backup(store)).files;
+      const record = await this.session.backup(store);
+      this.record = record.files;
       await this.keepReport(files, store);
-      this.set({backup: "saved", message: "The backup files were handed to the browser for download: choose the saved files now, to compare them with the scope."});
+      this.set({backup: "saved", message: ["The backup files were handed to the browser for download: choose the saved files now, to compare them with the scope.",
+        ...report.notSaved(record)].join(" ")});
     });
   }
 
