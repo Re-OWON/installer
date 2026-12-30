@@ -73,7 +73,7 @@ import reowon_rig  # noqa: E402
 from boot_own_app_emu import FpgaNor, Nor  # noqa: E402
 from flashmap import APP_BASE, CALIBRATION, FLASH_BASE, ORIGINAL_APP_BASE, RECORD_BYTES, STATUS_PAGE  # noqa: E402
 from heavy_guard import heavy_guard  # noqa: E402
-from loader_on_pty import made_up_fpga  # noqa: E402
+from loader_on_pty import ORIGINAL_IMAGE_BYTES, ORIGINAL_IMAGE_CRC, made_up_fpga  # noqa: E402
 from ramloader_model import JUMP_RECORD, JUMP_RECORD_AT  # noqa: E402
 
 NODE = shutil.which("node")
@@ -173,7 +173,8 @@ class ToolBench(M.Bench):
         out = os.path.join(self.bed.work, "%s%d.out" % (self.label.replace(" ", "_").replace(":", ""), self.runs))
         self.open_port(1)
         end = RUNS_ON
-        argv = [NODE, "--import", SLOW_CLOCK, self.bed.tool, "--port", os.ttyname(self.slave), *args]
+        yes = self.bed.yes_to_the_image(self.m.fpga.image) if args[0] == "install" else []
+        argv = [NODE, "--import", SLOW_CLOCK, self.bed.tool, "--port", os.ttyname(self.slave), *args, *yes]
         with open(out, "w") as f, subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT) as child:
             self.child, self.since = child, time.monotonic()
             try:
@@ -293,6 +294,12 @@ class Bed:
 
     def install(self, backup, end=OFF):
         return "install", ["install", self.release, "--backup", self.folder(backup)], end
+
+    def yes_to_the_image(self, fpga):
+        """The option an install needs on the FPGA flash `fpga`: slot A holds neither the image of this release file nor the original image of the
+        board `parallel`. So it is on the made-up flash of Bench."""
+        known = fpga.startswith(self.fpga_image) or zlib.crc32(fpga[:ORIGINAL_IMAGE_BYTES]) == ORIGINAL_IMAGE_CRC
+        return [] if known else ["--unknown-original-image"]
 
     def restore(self, original, now):
         return "restore", ["restore", self.folder(original), "--backup", self.folder(now)], RUNS_ON
