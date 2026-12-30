@@ -451,7 +451,8 @@ drivers were replaced in parts built side by side: "alone" is a part on the stat
 | way back, power-off when idle | 21736 | 2840 |
 | FPGA slot B with its jump record, a reason for a busy bus | 22472 | 2104 |
 | install or way back again after a power cut that left our marker and no reset vector, image of `ramloader.pin` | 23104 | 1472 |
-| the original app over the loader's own copy (present) | 24404 | 172 |
+| the original app over the loader's own copy | 24404 | 172 |
+| a part of a sign of another app is taken, one reader for the words of a buffer (present) | 24272 | 304 |
 
 The start code of an update file (128 B) and the image must fit the 24 KB the loader replaces as one: a link assert
 refuses an image above 24,448 bytes.
