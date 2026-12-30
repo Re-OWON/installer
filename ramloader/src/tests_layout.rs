@@ -7,7 +7,7 @@ use crate::areas;
 use crate::crc::{Crc, CrcUnit, SoftUnit};
 use crate::flash::{BootFlash, FlashFault};
 use crate::formats::{
-    APP_MAGIC, BOOT_MARKER, BOOT_MARKER_AT, ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC, is_original,
+    APP_MAGIC, BOOT_MARKER, BOOT_MARKER_AT, ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS, is_original,
     is_ours,
 };
 use crate::fpga_image as image;
@@ -94,14 +94,19 @@ pub(crate) fn original_bootloader() -> Vec<u8> {
 
 /// These bytes, one word short of the original bootloader, with made-up vectors and the word that
 /// gives the whole its CRC-32.
-pub(crate) fn with_original_crc(mut code: Vec<u8>) -> Vec<u8> {
+pub(crate) fn with_original_crc(code: Vec<u8>) -> Vec<u8> {
+    with_code_crc(code, ORIGINAL_CODE_CRCS[0])
+}
+
+/// As `with_original_crc`, for any CRC-32 of the whole.
+pub(crate) fn with_code_crc(mut code: Vec<u8>, crc: u32) -> Vec<u8> {
     assert_eq!(code.len() as u32, ORIGINAL_CODE_BYTES - 4);
     // Made-up vectors of a program at the flash base: a stack in RAM and a Thumb entry in page 0.
     code[..4].copy_from_slice(&crate::layout::RAM_END.to_le_bytes());
     code[4..8].copy_from_slice(&(FLASH_BASE + 0x101).to_le_bytes());
     let mut unit = SoftUnit::new();
     Crc::start(&mut unit).feed(&mut unit, &code);
-    let mut state = !ORIGINAL_CODE_CRC;
+    let mut state = !crc;
     for _ in 0..32 {
         state = if state >> 31 == 1 { ((state ^ 0xEDB8_8320) << 1) | 1 } else { state << 1 };
     }
@@ -185,7 +190,7 @@ fn writable(table: &protocol::AreaTable) -> Vec<(protocol::Area, Access)> {
 
 #[test]
 fn unknown_flash_every_area_is_read_only() {
-    // no marker, no record magic, and one bit away from the known original bootloader
+    // no marker, no record magic, and one bit away from a known original bootloader
     for at in [0, 0x40, ORIGINAL_CODE_BYTES as usize - 1] {
         let mut chip = Flash::erased();
         chip.0[..ORIGINAL_CODE_BYTES as usize].copy_from_slice(&original_bootloader());

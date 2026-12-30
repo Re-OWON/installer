@@ -16,10 +16,12 @@ pub const BOOT_MARKER_AT: u32 = FLASH_BASE + 0x40;
 /// The 8 bytes of the marker as two words.
 pub const BOOT_MARKER: [u32; 2] = [u32::from_le_bytes(*b"REOW"), u32::from_le_bytes(*b"BOOT")];
 
-/// Bytes of the original bootloader, from the flash base on.
+/// Bytes of the original bootloader, from the flash base on. The code of the second one of
+/// `ORIGINAL_CODE_CRCS` is shorter; the erased bytes behind it count.
 pub const ORIGINAL_CODE_BYTES: u32 = 0x8004;
-/// CRC-32 of these bytes in the one version that may be replaced.
-pub const ORIGINAL_CODE_CRC: u32 = 0xD859_BAE6;
+/// CRC-32 of these bytes in the versions that may be replaced and written back: the one of the
+/// boards with a parallel converter bus and the one of the boards with an LVDS converter.
+pub const ORIGINAL_CODE_CRCS: [u32; 2] = [0xD859_BAE6, 0xDD12_52DB];
 
 /// Whose flash layout the chip holds, by the flash alone. It decides what may be written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,10 +44,10 @@ pub fn is_ours(chip: &impl BootFlash) -> bool {
         || chip.word(RECORD) == APP_MAGIC
 }
 
-/// The known original bootloader is whole at the flash base. It takes the CRC unit.
+/// A known original bootloader is whole at the flash base. It takes the CRC unit.
 pub fn is_original<C: BootFlash + CrcUnit>(chip: &mut C) -> bool {
     chip.kick();
-    crc::of_flash(chip, FLASH_BASE, ORIGINAL_CODE_BYTES) == ORIGINAL_CODE_CRC
+    ORIGINAL_CODE_CRCS.contains(&crc::of_flash(chip, FLASH_BASE, ORIGINAL_CODE_BYTES))
 }
 
 /// Initial stack pointer inside the RAM, reset vector a Thumb address inside the image.

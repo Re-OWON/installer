@@ -1,11 +1,12 @@
 //! An image that is in the flash already, sent to a unit whose layout is not ours: its WRITE passes
 //! and does no flash operation, and it opens no later stream that writes.
 
-use super::boot::{Backup, below_the_app, original_boot, send};
+use super::boot::{Backup, behind_the_app, below_the_app, original_boot, send};
 use super::*;
 use crate::engine::tests::fpga_image;
+use crate::formats::{Layout, ORIGINAL_CODE_BYTES};
 use crate::protocol::{AreaSet, UNFREEZE};
-use crate::tests_layout::original_bootloader;
+use crate::tests_layout::{original_bootloader, with_code_crc};
 
 /// A bootloader nobody here knows: vectors that start it, no marker of ours, no known CRC.
 fn unknown_bootloader() -> Bytes {
@@ -127,5 +128,24 @@ fn a_bootloader_that_is_not_ours_is_not_replaced_behind_an_equal_original_app() 
         assert_eq!(send(&mut eng, &backup.streams()), Err((Reason::ReadOnly, 0)));
         assert_eq!(below_the_app(&mut eng), before);
         assert!(eng.device_mut().ops.is_empty());
+    }
+}
+
+/// A unit with either known bootloader can be installed and get that bootloader back; with a third
+/// one it is only read, and that one is not written back.
+#[test]
+fn both_known_bootloaders_are_taken_and_a_third_one_is_not() {
+    for (crc, known) in [(0xD859_BAE6, true), (0xDD12_52DB, true), (0xD859_BAE7, false)] {
+        let mut backup = Backup::new();
+        let end = ORIGINAL_CODE_BYTES as usize;
+        let code = with_code_crc(backup.boot[..end - 4].to_vec(), crc);
+        backup.boot[..end].copy_from_slice(&code);
+        let found = foreign(&backup.boot, &backup).found_layout();
+        assert_eq!(found, if known { Layout::Original } else { Layout::Unknown }, "{crc:#x}");
+        let mut eng = behind_the_app(&backup);
+        let before = below_the_app(&mut eng);
+        let answer = original_boot(&backup.boot).check_and_write(&mut eng);
+        assert_eq!(answer, if known { Ok(Stage::Done) } else { Err((Reason::CrcMismatch, crc)) });
+        assert!(below_the_app(&mut eng) == if known { backup.boot } else { before }, "{crc:#x}");
     }
 }

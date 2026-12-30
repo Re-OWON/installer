@@ -374,11 +374,11 @@ impl<'a, D: Device> Engine<'a, D> {
         let (addr, idx, filled) = (s.window_addr(), s.window_index(), s.filled);
         // the running CRC with this window, the bytes after its last whole word included
         let (unit, _) = self.device.boot_parts();
-        // only the one original bootloader `formats` knows is taken, by the CRC of its code
+        // only an original bootloader `formats` knows is taken, by the CRC of its code
         let code_end = s.original_code_end().unwrap_or(0);
         s.running.feed(unit, &self.scratch.buf[..code_end]);
         let code = s.running.so_far(unit);
-        if code_end != 0 && code != formats::ORIGINAL_CODE_CRC {
+        if code_end != 0 && !formats::ORIGINAL_CODE_CRCS.contains(&code) {
             return Err(refuse(Reason::CrcMismatch, code));
         }
         s.running.feed(unit, &self.scratch.buf[code_end..filled]);

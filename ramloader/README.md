@@ -217,7 +217,7 @@ part-written slot is never a valid image) and the failsafe slot, and the read-ba
 This is weaker than "the whole unit in RAM before its erase" and is stated so on purpose.
 
 **Bootloader write** (`src/engine/commit.rs`). The whole image arrives in RAM (`bootwrite::BOOT_BUFFER`, 22 KB); a
-longer one is `OutOfRange`, off our layout BOOT is `ReadOnly`, except over the known original
+longer one is `OutOfRange`, off our layout BOOT is `ReadOnly`, except over a known original
 bootloader (CRC-32 of its code, `formats::is_original`): HELLO then lists BOOT as whole and all else read only, and a
 COMMIT replaces it ("Over the original bootloader" below).
 
@@ -269,7 +269,7 @@ original flag, in this order; each is cut from the backup of that same unit, and
   stays erased: the 16 bytes at 0x0807CFF0 are not restored, also when a backup holds bytes there. The first page is
   always written. Its vectors must be those of an app at 0x0800C800 (`NotReady`).
 - Stream 3 is the backup from the flash base to the app, the bytes behind the code included. Any other start or length
-  is `OutOfRange`. Its first 0x8004 bytes must have the CRC-32 of the one known original bootloader, else the CHECK
+  is `OutOfRange`. Its first 0x8004 bytes must have the CRC-32 of a known original bootloader, else the CHECK
   ends with `CrcMismatch` (detail = the CRC-32 found). Its WRITE is `NotReady` unless a WRITE of stream 2 has finished
   since this loader started and no APP write erased anything since, and while another area is unfinished; it is
   `ImageChanged` when the loader's code is not the one of its start. The host therefore always sends 1, 2, 3.
