@@ -95,7 +95,7 @@ refused with `BadPayload`.
 
 | kind | command | request payload | reply payload |
 |---|---|---|---|
-| 1 | HELLO | protocol u8 (= 1) | protocol u8, loader_version u16, battery_mv u16, chip_id u32, jedec_drive 3 B, jedec_fpga 3 B, unfinished u16 (area set), count u8, then `count` rows of 14 B: area u8, access u8, start u32, length u32, unit_bytes u32; behind the rows unreadable u16 (area set, below) |
+| 1 | HELLO | protocol u8 (= 1) | protocol u8, loader_version u16, battery_mv u16, chip_id u32, jedec_drive 3 B, jedec_fpga 3 B, unfinished u16 (area set), count u8, then `count` rows of 14 B: area u8, access u8, start u32, length u32, unit_bytes u32; behind the rows the trailer (below): unreadable u16 (area set), fpga_id_read u8 |
 | 2 | CRC | area u8, offset u32, length u32 (length >= 1, offset+length no overflow) | crc u32: the CRC-32 the loader computes over those bytes of the area |
 | 3 | READ | area u8, offset u32, length u32 (1 to 1024) | the bytes (the payload is exactly `length` long) |
 | 4 | CHECK | data piece | progress |
@@ -115,9 +115,17 @@ be done to it is the loader's area table; HELLO lists it. `access` in a row: 0 r
 `start` is a bus address for the internal flash and a byte offset in the chip for the two SPI flashes.
 The `unfinished` set has bit n for area code n.
 
-**unreadable** (HELLO) is the set of areas whose flash chip the loader does not read, by the ID in the same reply: the
-drive when the third byte of its ID names less than 8 MB or no size (`0x17` to `0x1F` are read), the areas of the FPGA flash when no
-chip answers. A backup leaves these areas out. New fields of HELLO come behind the last one: a host ignores bytes it does not know.
+**Trailer** (HELLO): 3 bytes at 18 + 14 * `count`; new fields come behind them.
+
+| offset | field | |
+|---|---|---|
+| 0 | unreadable u16 | the areas whose flash chip the loader does not read: a backup leaves them out |
+| 2 | fpga_id_read u8 | 1: `jedec_fpga` is what the flash of the FPGA answered; 0: the SPI1 bus was busy, so nobody asked it and `jedec_fpga` is `FF FF FF` |
+
+The drive is in `unreadable` when the third byte of its ID names less than 8 MB or no size (`0x17` to `0x1F` are read).
+The areas of the FPGA flash are in it when no chip answers or the bus was busy; the next HELLO looks at the bus again.
+A host that does not know the trailer ignores it: it sees the same reply as before, on a busy bus with the ID `FF FF FF`, and a
+read of an area in `unreadable` is refused with `FlashFault`.
 
 **jump_record** (STATUS): what the last finished WRITE of FPGA_B found at 0x0D0000, where the FPGA looks for the
 record that leads it to slot B when slot A does not load. 0 no such WRITE since the loader started; 1 written: the
