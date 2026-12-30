@@ -46,6 +46,16 @@ bootloader of your scope, `bootloader.bin` comes too: a copy of that bootloader,
 serial number. You can send both to us as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues). Keep the other files for yourself:
 they hold the original firmware and the serial number.
 
+## Test the HDS2102 or the HDS310S for us
+
+If your scope runs Re:OWON already, connect it and switch it on. Then take a report:
+
+- Page: press "Connect", then "Start the loader", then "Back up into a folder…".
+- Tool: `node cli/reowon.mjs start REOWON.UPP --backup DIR`
+
+Before the loader starts, the installer reads the link to the ADC for about 20 seconds. Then send us `report.txt` out of the folder as an
+[issue on GitHub](https://github.com/Re-OWON/firmware/issues). It does not hold the serial number. Afterwards switch the scope off and on.
+
 ## Go back to the original firmware
 
 You need the first backup, taken before the first install.
