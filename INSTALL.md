@@ -2,7 +2,7 @@
 
 **Read this first**
 
-- Only for the HDS307S with the original firmware V8.8.2 (System key, System, About). Another version: connect the scope, the page shows the way.
+- Only for the HDS307S. The first install needs the original firmware V8.8.2 (System key, System, About). Another version: connect the scope, the page shows the way.
 - An install can leave a scope that does not start. It has been done on one scope so far, with the tool; the page is tested on a PC only.
 - Keep the charger connected the whole time. Never switch the scope off while something is written.
 - Keep the first backup in two places. **Without it there is no way back**, and the backup of another scope does not replace it.
