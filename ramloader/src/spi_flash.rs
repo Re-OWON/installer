@@ -11,21 +11,34 @@ use core::ops::Range;
 #[cfg(test)]
 mod tests;
 
-/// The drive chips of the board, both 8 MB with 4 KB sectors: Macronix MX25L64 and GigaDevice
-/// GD25Q64. Any other ID (a dead bus reads all zeros or all ones) is no drive.
+/// The drive chips the loader writes, both 8 MB with 4 KB sectors: Macronix MX25L64 and GigaDevice
+/// GD25Q64. Any other chip is read at most (`chip_reads`).
 const DRIVE_IDS: [[u8; 3]; 2] = [[0xC2, 0x20, 0x17], [0xC8, 0x40, 0x17]];
 
-/// Whether the chip with this ID holds everything the area table puts into `space`. The third byte
-/// of an ID is the size as a power of two; one that is no such code (0x20 and above) is refused as
-/// a small chip is, because writes behind the end of a chip wrap to its start. The drive has to be
-/// one the loader opens.
+/// Whether the ID names a size of `bytes` or more. The third byte of an ID is the size as a power
+/// of two; one that is no such code (0x20 and above) counts as a small chip, because an address
+/// behind the end of a chip wraps to its start. A bus without a chip (all zeros, all ones) is none.
+fn names_room_for(id: [u8; 3], bytes: u32) -> bool {
+    1u32.checked_shl(u32::from(id[2])).is_some_and(|size| size >= bytes)
+}
+
+/// Whether the loader may write to the chip with this ID: it holds everything the area table puts
+/// into `space`, and the drive is one of `DRIVE_IDS`.
 pub fn chip_fits(space: Space, id: [u8; 3]) -> bool {
     match space {
         Space::Internal => true,
         Space::Spi0 => DRIVE_IDS.contains(&id),
-        Space::Spi1 => {
-            1u32.checked_shl(u32::from(id[2])).is_some_and(|bytes| bytes >= fpga_image::SPI1_SIZE)
-        }
+        Space::Spi1 => names_room_for(id, fpga_image::SPI1_SIZE),
+    }
+}
+
+/// Whether the loader reads the chip with this ID. The plain read command is the same for every
+/// maker, so a drive of another type is read when it holds the drive area.
+pub fn chip_reads(space: Space, id: [u8; 3]) -> bool {
+    match space {
+        Space::Internal => true,
+        Space::Spi0 => names_room_for(id, DRIVE_BYTES),
+        Space::Spi1 => chip_answers(id),
     }
 }
 
@@ -49,12 +62,12 @@ pub struct Drive<B> {
 }
 
 impl<B: NorBus> Drive<B> {
-    /// Reads the ID of the chip on `bus`; only a chip of `DRIVE_IDS` is a drive. The error is the
-    /// ID of the other one, all ones when the bus is stuck.
-    pub fn open(bus: B) -> Result<Self, [u8; 3]> {
+    /// Reads the ID of the chip on `bus`, all ones when the bus is stuck. The ID decides what the
+    /// chip is used for: `chip_reads` and `chip_fits`.
+    pub fn open(bus: B) -> Self {
         let mut nor = Nor::new(bus, DRIVE_BUSY_CYCLES);
         let id = nor.read_id().unwrap_or([0xFF; 3]);
-        if DRIVE_IDS.contains(&id) { Ok(Drive { nor, id }) } else { Err(id) }
+        Drive { nor, id }
     }
 
     pub fn id(&self) -> [u8; 3] {
@@ -62,12 +75,15 @@ impl<B: NorBus> Drive<B> {
     }
 
     pub fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), FlashFault> {
+        if !chip_reads(Space::Spi0, self.id) {
+            return Err(FlashFault);
+        }
         Self::check_range(address, buf.len())?;
         self.nor.read(address, buf)
     }
 
     pub fn erase_sector(&mut self, address: u32) -> Result<(), FlashFault> {
-        if !address.is_multiple_of(DRIVE_SECTOR) {
+        if !chip_fits(Space::Spi0, self.id) || !address.is_multiple_of(DRIVE_SECTOR) {
             return Err(FlashFault);
         }
         Self::check_range(address, DRIVE_SECTOR as usize)?;
@@ -77,6 +93,9 @@ impl<B: NorBus> Drive<B> {
     /// Programs `data` inside one erased page and reads it back.
     pub fn program_page(&mut self, address: u32, data: &[u8]) -> Result<(), FlashFault> {
         Self::check_range(address, data.len())?;
+        if !chip_fits(Space::Spi0, self.id) {
+            return Err(FlashFault);
+        }
         if (address % PROGRAM_PAGE) as usize + data.len() > PROGRAM_PAGE as usize {
             return Err(FlashFault);
         }
@@ -163,7 +182,7 @@ impl<B: NorBus, S: SharedBus> FpgaFlash<B, S> {
     /// The FPGA leaves the bus alone, then a chip answers.
     fn clear_to_use(&mut self) -> Result<(), FlashFault> {
         self.read_cleared = 0..0;
-        if self.shared.is_quiet() && chip_answers(self.read_id()) {
+        if self.shared.is_quiet() && chip_reads(Space::Spi1, self.read_id()) {
             Ok(())
         } else {
             Err(FlashFault)

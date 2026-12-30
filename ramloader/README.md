@@ -95,7 +95,7 @@ refused with `BadPayload`.
 
 | kind | command | request payload | reply payload |
 |---|---|---|---|
-| 1 | HELLO | protocol u8 (= 1) | protocol u8, loader_version u16, battery_mv u16, chip_id u32, jedec_drive 3 B, jedec_fpga 3 B, unfinished u16 (area set), count u8, then `count` rows of 14 B: area u8, access u8, start u32, length u32, unit_bytes u32 |
+| 1 | HELLO | protocol u8 (= 1) | protocol u8, loader_version u16, battery_mv u16, chip_id u32, jedec_drive 3 B, jedec_fpga 3 B, unfinished u16 (area set), count u8, then `count` rows of 14 B: area u8, access u8, start u32, length u32, unit_bytes u32; behind the rows unreadable u16 (area set, below) |
 | 2 | CRC | area u8, offset u32, length u32 (length >= 1, offset+length no overflow) | crc u32: the CRC-32 the loader computes over those bytes of the area |
 | 3 | READ | area u8, offset u32, length u32 (1 to 1024) | the bytes (the payload is exactly `length` long) |
 | 4 | CHECK | data piece | progress |
@@ -114,6 +114,10 @@ be done to it is the loader's area table; HELLO lists it. `access` in a row: 0 r
 1 written whole only, 2 written in erase units, 3 written in erase units and only with the unfreeze flag.
 `start` is a bus address for the internal flash and a byte offset in the chip for the two SPI flashes.
 The `unfinished` set has bit n for area code n.
+
+**unreadable** (HELLO) is the set of areas whose flash chip the loader does not read, by the ID in the same reply: the
+drive when the third byte of its ID names less than 8 MB or no size (`0x17` to `0x1F` are read), the areas of the FPGA flash when no
+chip answers. A backup leaves these areas out. New fields of HELLO come behind the last one: a host ignores bytes it does not know.
 
 **jump_record** (STATUS): what the last finished WRITE of FPGA_B found at 0x0D0000, where the FPGA looks for the
 record that leads it to slot B when slot A does not load. 0 no such WRITE since the loader started; 1 written: the
@@ -168,8 +172,8 @@ The rules:
   session (`NotChecked`), the battery reading is at or above the flash floor (`BatteryLow`), the backup
   proof was accepted (`NotReady`), the chip answers (`FlashFault`), the SPI1 bus is quiet (`BusBusy`) and the flash chip
   that the area lies in fits (the areas of the internal flash ask neither, so a scope with a dead drive still takes an app): the third byte of the FPGA flash id names a size of 2 MB or more (`0x15` to `0x1F`), and the drive is a chip the loader
-  opens (`C22017`, `C84017`); else `FlashFault` with the chip and its id. COMMIT asks for both chips, so a scope with another
-  chip is refused before its bootloader is replaced. A drive the loader does not open fails every read, with the same detail.
+  writes (`C22017`, `C84017`); else `FlashFault` with the chip and its id. COMMIT asks for both chips, so a scope with another
+  chip is refused before its bootloader is replaced. A drive of another type is read when it is large enough (`unreadable` above); one that is not fails every read, with the same detail.
   The area rule, range and unfreeze flag are the area table's (`ReadOnly`, `OutOfRange`). A WRITE consumes
   its CHECK: a second WRITE of the same stream needs its own CHECK first (no CHECK outlives a WRITE
   or an accepted COMMIT).

@@ -132,7 +132,7 @@ fn loader_image() -> LoaderImage {
 /// statics (`run` reads `ENGINE` back). `adc` is `(&RCU, GPIOC, ADC0)`. Called once.
 fn build_engine(
     internal: Internal,
-    drive: Result<Drive<SpiBus>, [u8; 3]>,
+    drive: Drive<SpiBus>,
     fpga: FpgaFlash<SpiBus, FpgaBus>,
     clock: Clock,
     adc: (&pac::RCU, pac::GPIOC, pac::ADC0),

@@ -114,6 +114,8 @@ pub struct Hello {
     /// Areas whose write was started and not finished.
     pub unfinished: AreaSet,
     pub areas: AreaTable,
+    /// Areas whose flash chip the loader does not read: a backup leaves them out.
+    pub unreadable: AreaSet,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,7 +281,8 @@ fn put_hello(hello: &Hello, put: &mut Put) -> Result<(), Full> {
     put.bytes(&hello.jedec_fpga)?;
     hello.unfinished.put(put)?;
     put.u8(u8::try_from(hello.areas.iter().count()).map_err(|_| Full)?)?;
-    hello.areas.iter().try_for_each(|info| info.put(put))
+    hello.areas.iter().try_for_each(|info| info.put(put))?;
+    hello.unreadable.put(put)
 }
 
 fn get_hello(get: &mut Get) -> Result<Hello, Fault> {
@@ -305,6 +308,7 @@ fn get_hello(get: &mut Get) -> Result<Hello, Fault> {
         jedec_fpga,
         unfinished,
         areas,
+        unreadable: AreaSet::get(get).ok_or(Fault::Value)?,
     })
 }
 

@@ -144,6 +144,7 @@ mod tests {
                 jedec_fpga: [0; 3],
                 unfinished,
                 areas: AreaTable::new(),
+                unreadable: AreaSet::new(),
             }),
             Kind::Crc => Reply::Crc { crc: 0 },
             Kind::Read => Reply::Read(&[]),

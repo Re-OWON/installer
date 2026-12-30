@@ -41,7 +41,7 @@ use crate::layout::{self, Grant, Rule, Space};
 use crate::protocol::{
     Area, AreaSet, Handler, Hello, JumpRecord, Phase, Range, Reason, Reply, Request, Status,
 };
-use crate::spi_flash::chip_fits;
+use crate::spi_flash::{chip_fits, chip_reads};
 use crate::swap;
 
 /// The working window: the 4 KB RAM block. A drive sector (4 KB) and two app pages fit; the FPGA
@@ -345,13 +345,16 @@ impl<'a, D: Device> Engine<'a, D> {
         if chip_fits(space, id) { Ok(()) } else { Err(chip_refusal(space, id)) }
     }
 
-    /// The refusal of a read that failed. A drive the loader does not open fails every read, and
+    /// The refusal of a read that failed. A drive the loader does not read fails every read, and
     /// its ID says more than the address.
     fn read_refusal(&mut self, space: Space, fault: ReadFault) -> Refuse {
-        match space {
-            Space::Spi0 => self.chip_ok(space).err().unwrap_or(fault.into()),
-            Space::Internal | Space::Spi1 => fault.into(),
+        if space == Space::Spi0 {
+            let id = self.device.jedec(space);
+            if !chip_reads(space, id) {
+                return chip_refusal(space, id);
+            }
         }
+        fault.into()
     }
 }
 
@@ -402,15 +405,18 @@ impl<'a, D: Device> Engine<'a, D> {
             Layout::Original => areas::original_table(),
             Layout::Unknown => areas::table(false),
         };
+        let jedec_drive = self.device.jedec(Space::Spi0);
+        let jedec_fpga = self.device.jedec(Space::Spi1);
         Reply::Hello(Hello {
             protocol: crate::protocol::PROTOCOL_VERSION,
             loader_version: crate::image_header::LOADER_VERSION,
             battery_mv: battery_mv.unwrap_or(0).min(u32::from(u16::MAX)) as u16,
             chip_id: self.device.chip_id(),
-            jedec_drive: self.device.jedec(Space::Spi0),
-            jedec_fpga: self.device.jedec(Space::Spi1),
+            jedec_drive,
+            jedec_fpga,
             unfinished: self.unfinished,
             areas,
+            unreadable: unreadable(jedec_drive, jedec_fpga),
         })
     }
 
@@ -500,6 +506,19 @@ impl<'a, D: Device> Engine<'a, D> {
         }
         Ok(crc.finish(self.device.boot_parts().0))
     }
+}
+
+/// The areas in flash chips the loader does not read, by the IDs of the chips.
+fn unreadable(drive: [u8; 3], fpga: [u8; 3]) -> AreaSet {
+    let mut set = AreaSet::new();
+    for &area in Area::ALL {
+        let space = areas::geometry(area).space;
+        let id = if space == Space::Spi0 { drive } else { fpga };
+        if !chip_reads(space, id) {
+            set.insert(area);
+        }
+    }
+    set
 }
 
 /// Read length for a sub-read: whole words for the internal flash.

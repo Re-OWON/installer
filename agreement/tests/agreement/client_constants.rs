@@ -162,7 +162,10 @@ fn client_hello_layout_is_that_of_the_loader() {
         jedec_fpga: [0; 3],
         unfinished: AreaSet::new(),
         areas: AreaTable::new(),
+        unreadable: AreaSet::new(),
     });
-    assert_entries(SESSION, "HELLO_HEAD", [("", payload(&hello).len())]);
+    // behind the rows: the set `unreadable`, which the client does not read
+    let head = payload(&hello).len() - 2;
+    assert_entries(SESSION, "HELLO_HEAD", [("", head)]);
     assert_entries(SESSION, "ROW_BYTES", [("", AreaInfo::WIRE_LEN)]);
 }

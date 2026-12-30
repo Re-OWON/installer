@@ -171,7 +171,7 @@ impl SharedBus for Bus {
 
 fn drive() -> (Drive<Bus>, Bus) {
     let bus = chip(GD25Q64);
-    let drive = Drive::open(bus.clone()).unwrap_or_else(|_| panic!("a known chip"));
+    let drive = Drive::open(bus.clone());
     bus.events();
     (drive, bus)
 }
@@ -186,18 +186,31 @@ fn command(bytes: &[u8]) -> Event {
 }
 
 #[test]
-fn only_the_two_drive_chips_are_a_drive() {
-    for (id, known) in [
-        (GD25Q64, true),
-        ([0xC2, 0x20, 0x17], true),
-        ([0xC8, 0x40, 0x16], false),
-        ([0; 3], false),
-        ([0xFF; 3], false),
+fn a_drive_of_another_type_is_read_when_it_is_large_enough_and_never_written() {
+    let refused = Err(FlashFault);
+    for (id, read, write) in [
+        (GD25Q64, Ok(()), Ok(())),
+        ([0xC2, 0x20, 0x17], Ok(()), Ok(())),
+        ([0xEF, 0x40, 0x17], Ok(()), refused),
+        ([0xEF, 0x40, 0x18], Ok(()), refused),
+        ([0xC8, 0x40, 0x16], refused, refused),
+        // no size code
+        ([0xEF, 0x40, 0x20], refused, refused),
+        ([0; 3], refused, refused),
+        ([0xFF; 3], refused, refused),
     ] {
         let bus = chip(id);
-        let drive = Drive::open(bus.clone());
+        bus.cells.borrow_mut().insert(0x7F_FFFF, 0x5A);
+        let mut drive = Drive::open(bus.clone());
         assert_eq!(bus.events(), [command(&[0x9F, 0, 0, 0])]);
-        assert_eq!(drive.map(|d| d.id()), if known { Ok(id) } else { Err(id) });
+        assert_eq!(drive.id(), id);
+        let mut buf = [0];
+        assert_eq!(drive.read(0x7F_FFFF, &mut buf), read, "{id:02X?}");
+        assert_eq!(buf[0] == 0x5A, read.is_ok(), "{id:02X?}");
+        bus.events();
+        assert_eq!(drive.erase_sector(0), write, "{id:02X?}");
+        assert_eq!(drive.program_page(0, &[1]), write, "{id:02X?}");
+        assert_eq!(bus.events().is_empty(), write.is_err(), "refused before the bus moves");
     }
 }
 

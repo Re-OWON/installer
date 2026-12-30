@@ -403,11 +403,11 @@ fn a_write_is_refused_for_a_wrong_chip_of_its_own_area_only() {
     }
 }
 
-/// A drive the loader does not open fails every read; the backup stops there and has to say why.
+/// A drive the loader does not read fails every read, and the refusal has to say why.
 #[test]
-fn a_read_of_an_unknown_drive_names_its_id_and_one_of_a_known_drive_the_address() {
+fn a_read_of_a_drive_that_is_too_small_names_its_id_and_one_of_another_drive_the_address() {
     let first = Range { area: Area::Drive, offset: 0x1000, length: 1024 };
-    for (id, detail) in [([0xEF, 0x40, 0x17], 0xD0EF_4017), ([0xC2, 0x20, 0x17], 0x1000)] {
+    for (id, detail) in [([0xEF, 0x40, 0x16], 0xD0EF_4016), ([0xEF, 0x40, 0x17], 0x1000)] {
         let mut eng = ready();
         eng.device_mut().jedec_drive = id;
         eng.device_mut().fail_read = Some((Space::Spi0, 0x1000));

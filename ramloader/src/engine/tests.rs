@@ -1255,6 +1255,32 @@ fn hello_reports_our_layout_and_the_passed_ids() {
     assert_eq!(hello.areas.find(Area::App).unwrap().access, Access::Whole);
 }
 
+/// The fault: a backup of a board with another drive chip stops at the drive, or stores bytes that
+/// a small chip repeats, and the owner has no copy of the rest.
+#[test]
+fn hello_names_the_drive_as_unreadable_only_when_its_chip_is_too_small_or_silent() {
+    let first = Range { area: Area::Drive, offset: 0, length: 4 };
+    for (id, reads) in [
+        ([0xC8, 0x40, 0x17], true),
+        ([0xEF, 0x40, 0x17], true),
+        ([0xEF, 0x40, 0x16], false),
+        ([0xFF; 3], false),
+    ] {
+        let mut eng = fresh_not_ours();
+        eng.device_mut().jedec_drive = id;
+        let Reply::Hello(hello) = eng.handle(Request::Hello { protocol: 1 }) else {
+            panic!("HELLO answers HELLO");
+        };
+        assert_eq!(hello.jedec_drive, id);
+        for &area in Area::ALL {
+            let left_out = area == Area::Drive && !reads;
+            assert_eq!(hello.unreadable.contains(area), left_out, "{area:?} {id:02X?}");
+        }
+        let read = eng.handle(Request::Read(first));
+        assert_eq!(matches!(read, Reply::Read(_)), reads, "{id:02X?}");
+    }
+}
+
 #[test]
 fn hello_is_read_only_off_our_layout() {
     let mut eng = fresh_not_ours();

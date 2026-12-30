@@ -163,6 +163,11 @@ fn every_reply_round_trips() {
             set
         },
         areas: full_table(),
+        unreadable: {
+            let mut set = AreaSet::new();
+            set.insert(Area::Drive);
+            set
+        },
     };
     let progress = Progress { next_offset: 0x2000, stage: Stage::Done };
     let status = Status {

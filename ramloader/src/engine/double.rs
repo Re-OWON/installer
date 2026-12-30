@@ -14,6 +14,7 @@ use crate::flash::{BootFlash, ReadFault};
 use crate::formats;
 use crate::fpga_image;
 use crate::layout::{self, Space};
+use crate::spi_flash::chip_reads;
 use std::boxed::Box;
 use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut, Range};
@@ -302,6 +303,9 @@ impl Fake {
 impl Memories for Fake {
     fn read(&mut self, space: Space, addr: u32, buf: &mut [u8]) -> Result<(), ReadFault> {
         let covered = addr..addr + buf.len() as u32;
+        if space == Space::Spi0 && !chip_reads(space, self.jedec_drive) {
+            return Err(ReadFault { address: addr }); // spi_flash.rs `Drive::read`
+        }
         if self.fail_read.is_some_and(|(bad, at)| bad == space && covered.contains(&at)) {
             return Err(ReadFault { address: addr });
         }
