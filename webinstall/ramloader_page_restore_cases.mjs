@@ -6,8 +6,9 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import RL from "./rl_page_state.js";
 import RLRestore from "../common/rl_restore.js";
+import RLSession from "../common/rl_session.js";
 import RLStart from "../common/rl_start.js";
-import {blob, fpgaBlob} from "./ramloader_page_rig.mjs";
+import {blob, fpgaBlob, tagField} from "./ramloader_page_rig.mjs";
 import {SLOT_A, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
   bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore, owonCore, loaderPackageOf} from "./ramloader_page_harness.mjs";
 
@@ -476,6 +477,33 @@ CASES["restore: the release file is dropped behind the way back"] = async () => 
   assert.deepEqual([c.state.release, c.state.files, c.loaderImage], [null, {}, null]);
 };
 
+/* The fault: our FPGA image on a scope with another board, which drives pins of that board from the next power-on. The release file holds
+   the product image and the restore image; the last press is with a restore image of the user's own and no release file. */
+const OTHER_BOARD = "install: a scope with the model tag of another board, or with none, gets no image; the tag of an HDS307S passes";
+CASES[OTHER_BOARD] = async (core) => {
+  const other = (tag) => `This scope has the model tag ${tag}, and Re:OWON is not made for its board: nothing was written.`;
+  const none = "This scope does not name its model tag, so its board is not known: nothing was written.";
+  for (const [tag, stop] of [["HDS272SE_1", null], ["HDS2102_LS", other("HDS2102_LS")], ["HDS2102S_LS", other("HDS2102S_LS")], ["", none]]) {
+    const rig = await originalUnit((internal) => internal.set(tagField(tag), RLSession.TAG_AT)), start = chips(), c = pageOn(rig, core);
+    ok(await rig.run(c.connect()));
+    ok(await rig.run(c.backupFolder(folder("now"))));
+    await chooseToInstall(c);
+    if (!stop) { same([c.state.otherBoard, core.nextStep(c.state).id === "otherBoard"], [null, false]); continue; }
+    const refused = async () => {
+      const sent = rig.written.length;
+      same([core.blockedBy(c.state, "install"), banner(c)], [stop, stop]);
+      same(await rig.run(c.install()), {ok: false, blocked: true, text: stop});
+      same([writes(rig), rig.written.length], [0, sent]);
+    };
+    await refused();
+    ok(c.removeRelease());
+    ok(await c.chooseFile("fpga_b", fileOf("restore.bin", fpgaBlob(20000, 31))));
+    ok(c.setUnfreeze(true));
+    await refused();
+    same(chips(), start);
+  }
+};
+
 for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));
 
 test("connect: a loader that runs from the flash in the place of the app is not called the original firmware", async () => {
@@ -531,6 +559,8 @@ test("restore: behind an install over our Scope.upp card 4 asks for OWON's updat
 
 // ---- changed copies of the page's state file: the named case fails on each
 const CHANGED = [
+  {what: "the button Install does not ask for the board of the scope", noticedBy: OTHER_BOARD, how: (err) => Array.isArray(err.actual) && err.actual[0] !== err.actual[1],
+    from: "      [!s.otherBoard, s.otherBoard],\n", to: ""},
   {what: "the button does not ask for a backup", noticedBy: NO_BACKUP, how: (err) => err.actual.ok === false && !err.actual.blocked,
     from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],\n      [!owonFileMissing(s), NO_OWON_FILE]', to: "[!owonFileMissing(s), NO_OWON_FILE]"},
   {what: "the layout alone says that the scope has the original firmware", noticedBy: BOOT_CUT, how: (err) => err.actual === ORIGINAL_FIRMWARE,

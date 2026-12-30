@@ -51,7 +51,7 @@ def upp_case(name, data):
 def upp_cases():
     app, image = made_up_app(3000, 21), made_up_fpga(70000, 22)
     loader, bootloader = random.Random(23).randbytes(900), random.Random(24).randbytes(1100)
-    good = packer.build(packer.Package(COMMIT, flashmap.APP_BASE, loader, bootloader, app, packer.Fpga(image, 0x1234, 3), made_up_fpga(15000, 24)))
+    good = packer.build(packer.Package(COMMIT, flashmap.APP_BASE, loader, bootloader, app, packer.Fpga(image, 0x1234, 3), made_up_fpga(15000, 24), "parallel"))
     bad_image = bytearray(good)
     bad_image[-1] ^= 1
     bad_header = bytearray(good)

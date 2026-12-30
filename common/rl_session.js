@@ -564,6 +564,33 @@ async function verifyBackup(files, hello, where, expected = null, helps = null) 
   return crc32(files["internal.bin"]);
 }
 
+/* Which scopes an image of ours may be written to. The FPGA loads its image by itself at power-on, so an image for another board drives
+   pins of that board from the next power-on: the model tag of the scope is compared before the first write.
+   BOARDS: board name -> the model tags of the scopes with that board (docs/reverse-engineering/devices/boards.md). The one list of them:
+   toolchain/flash/board_tags.py reads it out of this text, so it stays one JSON object. */
+const BOARDS = {
+  "parallel": ["HDS272SE_1", "HDS272S_1", "HDS272_1", "HDS242S_1", "HDS242_1"]
+};
+// The model tag in internal.bin, in the data that an install only reads: ASCII, ended by a zero.
+const TAG_AT = 0x7D83C, TAG_BYTES = 20;
+
+// The model tag that internal.bin names, or null: a short file, an empty field, no ending zero, a byte that is no printed letter.
+function tagOf(internal) {
+  if (internal.length < TAG_AT + TAG_BYTES) return null;
+  const field = internal.subarray(TAG_AT, TAG_AT + TAG_BYTES), end = field.indexOf(0);
+  return end > 0 && field.subarray(0, end).every((byte) => byte > 0x20 && byte < 0x7F) ? String.fromCharCode(...field.subarray(0, end)) : null;
+}
+
+/* Why no image is written to the scope of the backup file `internal`, as one sentence, or null. `board`: the board that the release file
+   names; null where only files of the user are written: then the tag of any board in BOARDS passes. */
+function boardRefusal(internal, board) {
+  const tag = tagOf(internal);
+  if (tag === null) return "This scope does not name its model tag, so its board is not known: nothing was written.";
+  if (board !== null && !Object.hasOwn(BOARDS, board)) return `The release file is for the board '${board}', which this installer does not know: nothing was written.`;
+  const fits = board === null ? Object.values(BOARDS).some((tags) => tags.includes(tag)) : BOARDS[board].includes(tag);
+  return fits ? null : `This scope has the model tag ${tag}, and Re:OWON is not made for its board: nothing was written.`;
+}
+
 /* The kind of the display, from the internal flash file of a backup. The calibration data, which an install only reads, says it: DISPLAY_AT has the
    offsets in the file, and the first mark that is there counts. `tested`: the settings of this kind
    were tried by hand on a real scope; the build that sends them by itself has not run on one. */
@@ -631,7 +658,8 @@ async function readChosen(fileList) {
 }
 
 // ---------------------------------------------------------------- REOWON.UPP (the reader; the layout is defined in toolchain/package/update_file.py)
-const UPP = {FIELDS: 80, HEADER: 84, VERSION: 3, PARTS: 32, LOAD_ADDRESS: 72};       // offsets: the header CRC-32, the first part, the length/CRC-32 pairs, the load address
+// offsets: the header CRC-32, the first part, the length/CRC-32 pairs, the load address, the board name (ASCII, filled with zeros)
+const UPP = {FIELDS: 96, HEADER: 100, VERSION: 4, PARTS: 32, LOAD_ADDRESS: 72, BOARD: 80, BOARD_BYTES: 16};
 
 function parseUpdateFile(blob) {
   if (blob.length < UPP.HEADER) throw new Error("shorter than a header");
@@ -646,14 +674,16 @@ function parseUpdateFile(blob) {
   const parts = heads.map(({length}) => blob.slice(at, at += length));
   if (parts.some((part, i) => crc32(part) !== heads[i].crc)) throw new Error("image CRC");
   const [loader, bootloader, app, image, restore] = parts;
-  return {commit: toHex(blob.subarray(12, 32)), loadAddress: v.getUint32(UPP.LOAD_ADDRESS, true), loader, bootloader, app, restore,
+  const name = blob.subarray(UPP.BOARD, UPP.BOARD + UPP.BOARD_BYTES), board = String.fromCharCode(...name.subarray(0, name.indexOf(0) < 0 ? name.length : name.indexOf(0)));
+  return {board, commit: toHex(blob.subarray(12, 32)), loadAddress: v.getUint32(UPP.LOAD_ADDRESS, true), loader, bootloader, app, restore,
     fpga: {image, imageId: v.getUint16(76, true), mapRev: v.getUint16(78, true)}};
 }
 
 function isUpdateFile(blob) { return new TextDecoder().decode(blob.subarray(0, 8)) === TOOL.PACKAGE_MAGIC; }
 
 // The reasons of parseUpdateFile are those of update_file.py (the test compares them); the user is told them without the word CRC.
-const UPP_WHY = {"header CRC": "the checksum of its header is wrong", "image CRC": "the checksum of an image is wrong",
+const UPP_WHY = {[`no update file of version ${UPP.VERSION}`]: "it is of another release than this installer: take both from one release",
+  "header CRC": "the checksum of its header is wrong", "image CRC": "the checksum of an image is wrong",
   "empty part": "one of its images is empty"};
 
 // The parts (parseUpdateFile) of the REOWON.UPP `name`; a Failure for a file that is none, is of another version or is damaged.
@@ -705,7 +735,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
-  DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, TAG_AT, tagOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

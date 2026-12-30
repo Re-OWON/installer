@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "package"))
 import flashmap  # noqa: E402
 from loader_start import START_CODE_BYTES  # noqa: E402
 from loader_on_pty import (  # noqa: E402
-    AREA_AT, CHIP_BYTES, DISPLAY_TYPE_AT, NODE, SHORT_AREAS, START_CODE_AT, TYPE_2, EngineUnit, LoaderOnPty, made_up_fpga, payload_of, running_image, wire, with_payload)
+    AREA_AT, CHIP_BYTES, DISPLAY_TYPE_AT, NODE, TAG_AT, TAG_BYTES, SHORT_AREAS, START_CODE_AT, TYPE_2, EngineUnit, LoaderOnPty, made_up_fpga, payload_of, running_image, wire, with_payload)
 from reowon_rig import (  # noqa: E402
     LOADER, changed_tool, loader_image, pin_of, pinned_tool, release, tool_copy)
 
@@ -377,6 +377,48 @@ def test_install_stops_on_another_model_that_holds_only_the_loader():
             run = reowon(loader, "install", upp, "--backup", backup, *dry)
             one_sentence(run, "This scope is an HDS272S: Re:OWON is not installed. The scope holds only the loader now.")
             assert run.stdout == "" and len(loader.kinds) == asked, (run.stdout, loader.kinds[asked:])
+
+
+NO_TAG = "This scope does not name its model tag, so its board is not known: nothing was written."
+OTHER_BOARD = "This scope has the model tag %s, and Re:OWON is not made for its board: nothing was written."
+
+
+def flash_of(unit):
+    """Every chip file of the unit."""
+    return {name: open(unit.path(name), "rb").read() for name in CHIP_BYTES}
+
+
+def install_on_another_board(tool=None):
+    """The fault: our FPGA image on a scope with another board, which drives pins of that board from the next power-on. The scope
+    of the tag HDS2102_LS or HDS2102S_LS has such a board; a scope without a tag cannot be told. The release file holds the product
+    image and the restore image; --fpga-b gives a restore image of the user's own."""
+    for tag, sentence in (b"HDS2102_LS", OTHER_BOARD % "HDS2102_LS"), (b"HDS2102S_LS", OTHER_BOARD % "HDS2102S_LS"), (b"", NO_TAG):
+        unit = EngineUnit()
+        unit.put("cal", TAG_AT, tag.ljust(TAG_BYTES, b"\0"))
+        with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
+            (upp, _), backup = release(tmp), new_backup(loader, tmp)
+            own = os.path.join(tmp, "restore.bin")
+            with open(own, "wb") as f:
+                f.write(made_up_fpga(20000, 31))
+            asked, before = len(loader.kinds), flash_of(unit)
+            for more in [], ["--dry"], ["--fpga-b", own, "--unfreeze"]:
+                run = reowon(loader, "install", upp, "--backup", backup, *more, tool=tool)
+                assert (run.returncode, run.stderr, run.stdout) == (1, sentence + "\n", ""), (run.returncode, run.stderr, run.stdout)
+                assert len(loader.kinds) == asked and flash_of(unit) == before, loader.kinds[asked:]
+
+
+def test_install_writes_nothing_to_a_scope_with_the_tag_of_another_board_or_with_none():
+    install_on_another_board()
+
+
+def test_the_board_case_sees_an_install_that_does_not_stop():
+    with changed_tool("reowon.mjs", "if (otherBoard) throw new RLWire.Failure(otherBoard);", "", running_image()) as tool:
+        try:
+            install_on_another_board(tool)
+        except AssertionError as err:
+            assert str(err).startswith("(0, "), err
+            return
+    raise AssertionError("not seen: an install on a scope of another board that does not stop")
 
 
 def test_the_display_case_sees_an_install_that_does_not_stop():

@@ -240,7 +240,7 @@ class Bed:
 
     def release_file(self, name):
         path, fmt = os.path.join(self.work, name), reowon_rig.update_file
-        package = fmt.Package("0" * 40, APP_BASE, self.loader[0], self.boot, self.app, fmt.Fpga(self.fpga_image, 1, 1), self.restore_image)
+        package = fmt.Package("0" * 40, APP_BASE, self.loader[0], self.boot, self.app, fmt.Fpga(self.fpga_image, 1, 1), self.restore_image, "parallel")
         with open(path, "wb") as f:
             f.write(fmt.build(package))
         return path

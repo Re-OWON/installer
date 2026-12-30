@@ -7,6 +7,7 @@ import {createHash} from "node:crypto";
 import {EngineUnit} from "../ramloader/host/engine_unit.mjs";
 import {FakeConsole, makeImage} from "../common/rl_start_fake.mjs";
 import RLRestore from "../common/rl_restore.js";
+import RLSession from "../common/rl_session.js";
 import RLStock from "../common/rl_stock.js";
 import ReowonStockStream from "../common/stock_v8_8_2.js";
 
@@ -50,6 +51,9 @@ export const releasePin = (pagePin) => JSON.stringify({...JSON.parse(pagePin), s
 const ORIGINAL = {bytes: 0x8004, crc: 0xD859BAE6, erasedTo: 0x7D000};   // its app: ORACLE.original_app_at
 
 // For originalUnit: the unit as our Scope.upp leaves it, the loader in the place of the app (toolchain/package/loader_start.py START_CODE_BYTES).
+// The 20 bytes of the model tag `tag` in internal.bin (rl_session.js TAG_AT); "" = a scope that names none.
+export const tagField = (tag) => Uint8Array.from({length: 20}, (_, i) => tag.charCodeAt(i) || 0);
+
 export const loaderPackageOf = (model) => (internal) => {
   internal.set([0x52, 0x4C, 0x44, 0xD2], RLRestore.ORIGINAL.appAt + 0x80);
   internal.set(new TextEncoder().encode(`${model}\0`), RLRestore.MODEL_AT);
@@ -58,6 +62,7 @@ export const loaderPackageOf = (model) => (internal) => {
 export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: RL.KINDS, areas: RL.AREAS, bootWriteS: ORACLE.boot_write_s});
   unit.chips["internal.bin"][RL.DISPLAY_AT.type1] = 1;             // a display of type 1
+  unit.chips["internal.bin"].set(tagField("HDS272SE_1"), RLSession.TAG_AT);                     // an HDS307S: a scope of the board `parallel`
   const originalFpga = Buffer.from(unit.chips["fpga.bin"]);
   withFpgaHeader(unit.chips["fpga.bin"]);            // a unit with our bootloader and app has our image in FPGA slot A, too: our whole firmware
 

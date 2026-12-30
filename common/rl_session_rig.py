@@ -331,7 +331,7 @@ def make_upp(tmp, name="REOWON.UPP", load_address=flashmap.APP_BASE, app=made_up
     path = os.path.join(tmp, name)
     with open(path, "wb") as f:
         f.write(update_file.build(update_file.Package("0123456789abcdef" * 2 + "01234567", load_address, loader, made_up_bootloader(5000, 5),
-                                                      app, update_file.Fpga(image, 0x1234, 3), made_up_fpga(30000, 24))))
+                                                      app, update_file.Fpga(image, 0x1234, 3), made_up_fpga(30000, 24), "parallel")))
     return path, app, image
 
 

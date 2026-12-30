@@ -76,6 +76,8 @@ async function installInput(options, path) {
   }
   const otherModel = RLRestore.otherModel(backup["internal.bin"]);
   if (otherModel) throw new RLWire.Failure(otherModel);
+  const otherBoard = RLSession.boardRefusal(backup["internal.bin"], parts.board);
+  if (otherBoard) throw new RLWire.Failure(otherBoard);
   requireTestedDisplay(RLSession.displayKind(backup["internal.bin"]), options["untested-display"]);
   return {pin, backup, files};
 }
