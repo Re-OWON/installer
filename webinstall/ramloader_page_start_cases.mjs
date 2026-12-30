@@ -7,8 +7,8 @@ import RLStock from "../common/rl_stock.js";
 import StockWebTransport from "./stock_web_transport.js";
 import ReowonStockStream from "../common/stock_v8_8_2.js";
 import {makeImage, uncheckedImage} from "../common/rl_start_fake.mjs";
-import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, raises, test, same, html, releaseFile, owonCore} from "./ramloader_page_harness.mjs";
-import {STOCK_IDN_REPLY} from "./ramloader_page_rig.mjs";
+import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, raises, test, same, html, releaseFile, owonCore, originalUnit, MemDir} from "./ramloader_page_harness.mjs";
+import {STOCK_IDN_REPLY, otherBoardOf} from "./ramloader_page_rig.mjs";
 
 const {STARTERS, RESCUE_REFUSALS} = RLStart;
 const NEXT = {
@@ -184,7 +184,7 @@ const GUIDE = " The file: V8.8.2 update for the HDS307S (https://en.owon.com.cn/
 const OLDER = (version) => `The scope runs the original firmware ${version}. ${ONLY}: update the scope to it first.`;
 const NO_WAY = (version) => `The scope runs the original firmware ${version}. ${ONLY}, and the scope's own update does not lead there: ` +
   "Re:OWON cannot be installed on this scope yet.";
-const UNKNOWN = (reply) => `The scope answered *IDN? with ${JSON.stringify(reply)}, which is not an original firmware this installer can launch; nothing was sent.`;
+const UNKNOWN = (reply) => `The scope answered *IDN? with ${JSON.stringify(reply.replace(",1,", ",(serial number removed),"))}, which is not an original firmware this installer can launch; nothing was sent.`;
 
 test("start original: every *IDN? answer is one case with its sentence, and the launch module comes only for the version of its model", async () => {
   for (const [reply, kind, text] of [
@@ -252,6 +252,54 @@ test("start original: a loader port the browser does not list asks for a second 
   assert.deepEqual([c.state.link, RL.nextStep(c.state).text], ["started", CHOOSE_AGAIN]);
   ok(await rig.run(c.connect()));
   assert.equal(c.state.link, "connected");
+});
+
+// ---- a scope whose board has no Re:OWON image yet, and report.txt with the answers of the original firmware
+const NO_IMAGE = "There is no Re:OWON image for the board of the HDS2102S yet, so nothing is written to the scope. Take a backup: report.txt comes with it.";
+const SAVED = "The backup is saved. Nothing was written to the scope: switch it off and on, it then starts the original firmware.";
+const SERIAL = "12345678";
+
+// The page behind the start from the original firmware and the second Connect.
+async function startedAgain(rig, opts, image = makeImage()) {
+  rig.startsFromStock(opts);
+  const c = controllerOn(rig, {pin: JSON.stringify({...JSON.parse(PAGE_PIN), sha256: sha256(image)})});
+  ok(await rig.run(c.connect()));
+  const told = RL.nextStep(c.state).text;
+  ok(await c.chooseRelease(releaseFile({loader: image})));
+  ok(await rig.run(c.startLoader()));
+  assert.equal(c.state.link, "started");
+  ok(await rig.run(c.connect()));
+  return {c, told};
+}
+const linesOf = (bytes) => { const text = new TextDecoder().decode(bytes); assert.ok(!text.includes(SERIAL), text); return text.split("\n"); };
+
+test("start original: a scope whose board has no image yet is told to take a backup, gets report.txt and is switched off; nothing is written", async () => {
+  const rig = await originalUnit(otherBoardOf("HDS2102S", "HDS2102S_LS")), before = await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000});
+  const {c, told} = await startedAgain(rig, {idn: new TextEncoder().encode(`OWON,HDS2102S,${SERIAL},V4.7.1`), tag: "HDS2102S_LS"});
+  assert.ok(told.includes(NO_IMAGE), told);
+  same([RL.nextStep(c.state), RL.nextHeading(c.state), RL.nextControl(c.state)], [{id: "backup", text: NO_IMAGE}, "Next step", "backupFolder"]);
+  assert.equal(RL.neverInstalls(c.state), true);
+  blockedWith(await c.install(), NO_IMAGE);
+  blockedWith(await c.restoreOriginal(), NO_IMAGE);
+  const dir = new MemDir();
+  ok(await rig.run(c.backupFolder(dir)));
+  same(RL.nextStep(c.state), {id: "noImage", text: SAVED});
+  blockedWith(await c.install(), NO_IMAGE);
+  same(linesOf(dir.files.get("report.txt")).slice(1, 6), [`*IDN?: OWON,HDS2102S,(serial number removed),V4.7.1`, ":MODel?: HDS2102S_LS", "Version: V4.7.1",
+    "Model tag: HDS2102S_LS", "Model text: HDS2102S"]);
+  assert.equal(await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000}), before);
+  await c.closePort();
+  const again = controllerOn(rig);                               // the page loaded again while the loader runs
+  ok(await rig.run(again.connect()));
+  same(RL.nextStep(again.state), {id: "backup", text: NO_IMAGE});
+});
+
+test("start original: the downloads of the backup end with report.txt; the serial number is in no line of it", async () => {
+  const rig = await originalUnit(), {c} = await startedAgain(rig, {idn: new TextEncoder().encode(`OWON,HDS307S,${SERIAL},V8.8.2`)});
+  ok(await rig.run(c.backupDownload()));
+  same(c.downloads.map(([name]) => name).slice(-2), ["manifest.json", "report.txt"]);
+  same(linesOf(c.downloads.at(-1)[1]).slice(1, 5), ["*IDN?: OWON,HDS307S,(serial number removed),V8.8.2", ":MODel?: not asked in this run", "Version: V8.8.2",
+    "Model tag: HDS272SE_1"]);
 });
 
 test("start original: a release file whose loader is not the page's keeps Start closed", async () => {

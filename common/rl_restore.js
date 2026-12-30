@@ -4,7 +4,7 @@
    two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, sha256Hex, view, Failure, Refused, ORIGINAL_FLAG} = wire;
-const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup, tagOf, textAt, boardRefusal} = core;
+const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup, tagOf, textAt, TAG_AT, TAG_BYTES, hasImage, boardRefusal} = core;
 
 /* Offsets in internal.bin. codeBytes, codeCrc: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
@@ -44,6 +44,9 @@ const needsOwonFile = (internal) => holdsLoaderPackage(internal.subarray(ORIGINA
 
 // The model that internal.bin names, {model, tag}; each null where the field holds no name.
 const identityOf = (internal) => ({model: textAt(internal, MODEL_AT, MODEL_BYTES), tag: tagOf(internal)});
+
+// The scope is whole, only its board has no image of ours.
+const noImageText = (model) => `There is no Re:OWON image for the board of the ${model} yet, so nothing is written to the scope. Take a backup: report.txt comes with it.`;
 
 /* Why neither the install nor the way back writes to the scope of this backup, or null. Behind the update by our Scope.upp no original firmware
    is left that could tell its model to *IDN?, so the model tag in the backup tells it. */
@@ -183,7 +186,7 @@ function wholeFirmware(state) {
    `again`: the clause that says how to go on; it begins "take a new backup into another folder". */
 function stateSentence(state, again) {
   const whole = wholeFirmware(state), labels = (held) => ORDER.filter((area) => state[area] === held).map((area) => AREA_LABEL[area]).join(" and ");
-  if (state.boot === "unknown") return UNKNOWN_FLASH;
+  if (state.boot === "unknown") return state.noImage ? `${noImageText(state.noImage)} Then switch the scope off and on.` : UNKNOWN_FLASH;
   if (whole === "loader") return "The loader runs from the scope's flash. Make the backup.";
   if (whole === "original") return `All three parts of the original firmware are in the flash. ${SWITCH}`;
   if (whole === "ours") {
@@ -198,7 +201,15 @@ function stateSentence(state, again) {
   return `${holds}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${again}.`;
 }
 
-/* The state of the unit that answers `session`, read now: {fpga_a, app, boot, sentence}. It sends STATUS, CRC and READ only, so it needs
+/* The name of a scope whose bootloader the loader does not know because its board is one without an image of ours, or null: the calibration data
+   names such a board and an original app is in its place. */
+async function scopeWithoutImage(session, state) {
+  if (state.boot !== "unknown" || state.app !== "original") return null;
+  const names = await session.read("internal", TAG_AT, MODEL_AT + MODEL_BYTES - TAG_AT), tag = textAt(names, 0, TAG_BYTES);
+  return tag === null || hasImage(tag) ? null : textAt(names, MODEL_AT - TAG_AT, MODEL_BYTES) ?? tag;
+}
+
+/* The state of the unit that answers `session`, read now: {fpga_a, app, boot, noImage, sentence}. It sends STATUS, CRC and READ only, so it needs
    no proof and writes nothing; a link that is down throws, and then nothing is known before the loader answers again. */
 async function readUnitState(session, again) {
   const hello = session.hello, appBase = hello.row("internal").start + ORIGINAL.appAt;
@@ -207,7 +218,8 @@ async function readUnitState(session, again) {
     bootCodeCrc: await session.crc("internal", 0, ORIGINAL.codeBytes), ownApp: await session.holdsApp(),
     appHead: await session.read("internal", ORIGINAL.appAt, START_CODE_BYTES + IMAGE_MAGIC.length), appBase, slotHead: await session.read("fpga_a", 0, FPGA_HELD.END),
   });
-  return {...state, sentence: stateSentence(state, again)};
+  const read = {...state, noImage: await scopeWithoutImage(session, state)};
+  return {...read, sentence: stateSentence(read, again)};
 }
 
 /* In the place of that state when the loader does not answer; `again` as in stateSentence, or nothing where the page tells the steps. The
@@ -217,7 +229,7 @@ const stateNotRead = (again) => `The state of the scope was not read: do not swi
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
 
-return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, needsOwonFile, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
+return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, noImageText, needsOwonFile, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
   wholeFirmware, stateSentence, readUnitState, stateNotRead, longestPieceS};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;

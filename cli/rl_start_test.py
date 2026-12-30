@@ -362,7 +362,7 @@ def test_a_dry_run_names_the_original_firmware_and_opens_nothing():
 
 def test_a_model_that_was_not_tried_is_told_before_the_stream_and_started():
     """The fault: the owner of another model starts an untried run without a word, or a model with the same app is turned away."""
-    lvds = "the run writes nothing to the scope and saves a backup and report.txt."
+    lvds = "yet, so nothing is written to the scope. Take a backup: report.txt comes with it."
     for model, version, board in ("HDS242", "V8.8.2", False), ("HDS310S", "V4.7.1", True), ("HDS2202S", "V2.5.1", True):
         with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
             run, stock, _ = run_stock(tmp, loader, idn=f"OWON,{model},0001,{version}")
@@ -386,6 +386,7 @@ def test_a_start_with_a_backup_leaves_a_report_without_the_serial_number():
             assert f"*IDN?: OWON,{model},(serial number removed),{version}\n:MODel?: {tag}\nVersion: {version}\n" in report, report
             assert "\nBootloader: CRC-32 " in report and "\nFPGA image: CRC-32 " in report, report
             assert serial not in report, report
+            assert f'*IDN? reply: "OWON,{model},(serial number removed),{version}"' in run.stdout and serial not in run.stdout + run.stderr, run.stdout
 
 
 def test_an_older_original_firmware_is_told_the_way_before_any_packet():

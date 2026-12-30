@@ -580,6 +580,8 @@ function textAt(file, at, bytes) {
   const field = file.subarray(at, at + bytes), end = field.indexOf(0);
   return end > 0 && field.subarray(0, end).every((byte) => byte > 0x20 && byte < 0x7F) ? String.fromCharCode(...field.subarray(0, end)) : null;
 }
+// Whether there is a Re:OWON image for the board of the scopes with this model tag.
+const hasImage = (tag) => Object.values(BOARDS).some((tags) => tags.includes(tag));
 // The model tag that internal.bin names, or null.
 const tagOf = (internal) => textAt(internal, TAG_AT, TAG_BYTES);
 
@@ -589,7 +591,7 @@ function boardRefusal(internal, board) {
   const tag = tagOf(internal);
   if (tag === null) return "This scope does not name its model tag, so its board is not known: nothing was written.";
   if (board !== null && !Object.hasOwn(BOARDS, board)) return `The release file is for the board '${board}', which this installer does not know: nothing was written.`;
-  const fits = board === null ? Object.values(BOARDS).some((tags) => tags.includes(tag)) : BOARDS[board].includes(tag);
+  const fits = board === null ? hasImage(tag) : BOARDS[board].includes(tag);
   return fits ? null : `This scope has the model tag ${tag}, and Re:OWON is not made for its board: nothing was written.`;
 }
 
@@ -737,7 +739,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
-  BOARDS, TAG_AT, textAt, tagOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, hasImage, TAG_AT, TAG_BYTES, textAt, tagOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

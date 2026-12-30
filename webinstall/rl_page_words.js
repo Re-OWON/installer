@@ -19,6 +19,7 @@ const NOTHING_WRITTEN = "Nothing was written to the flash.";
 const START_AGAIN = "Press Connect and start the loader again.";
 const SWITCH_OFF_START = "Switch the scope off and on again, then press Connect and start the loader again.";
 const NO_FOLDER = "This browser cannot save into a folder: take the backup as downloads and choose the saved files again.";
+const NO_IMAGE_SAVED = "The backup is saved. Nothing was written to the scope: switch it off and on, it then starts the original firmware.";
 const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: a file of its own is written only when its switch is on.";
 const BOOT_UNFINISHED = "The bootloader on the scope is not finished: write the bootloader again first, and do not switch the scope off.";
 const BOOT_UNFINISHED_NOW = "The bootloader on the scope is not the file's, it may be half written: do not switch the scope off.";
@@ -74,7 +75,7 @@ const RESTORE_NEXT = {
 };
 
 return {
-  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER,
+  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, CONFIRM_DISPLAY, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,

@@ -53,6 +53,13 @@ const ORIGINAL = {bytes: 0x8004, crc: 0xD859BAE6, erasedTo: 0x7D000};   // its a
 // The 20 bytes of the model tag `tag` in internal.bin (rl_session.js TAG_AT); "" = a scope that names none.
 export const tagField = (tag) => Uint8Array.from({length: 20}, (_, i) => tag.charCodeAt(i) || 0);
 
+// For originalUnit: a scope named `model` with the tag `tag` whose bootloader the loader does not know, as on a board without an image of ours.
+export const otherBoardOf = (model, tag) => (internal) => {
+  internal[0x4000] ^= 1;
+  internal.set(tagField(tag), RLSession.TAG_AT);
+  internal.set(tagField(model), RLRestore.MODEL_AT);
+};
+
 // For originalUnit: the unit as our Scope.upp leaves it, the loader in the place of the app (toolchain/package/loader_start.py START_CODE_BYTES).
 export const loaderPackageOf = (model) => (internal) => {
   internal.set([0x52, 0x4C, 0x44, 0xD2], RLRestore.ORIGINAL.appAt + 0x80);
@@ -151,15 +158,16 @@ export function makeHarness({RL, ORACLE, program, dir}) {
 
   /* A scope on the original firmware V8.8.2 (USB id *:0x1234). It models the firmware's one-transfer-per-command rule: port.readable and
      port.writable are a fresh stream each time (as a real Web Serial port is after close), and a writer's bytes become one transfer only when
-     that writer is closed. *IDN? (one transfer) is answered with `idn` (null: no answer); a transfer of more than one packet (over 64 B, i.e.
+     that writer is closed. *IDN? (one transfer) is answered with `idn` (null: no answer), :MODel? with the model tag `tag`
+     (docs/reverse-engineering/devices/firmware.md); a transfer of more than one packet (over 64 B, i.e.
      two packets coalesced) loses the link, so a held writer that never closes answers nothing and a doubled send fails. After the second start
      packet of the stream the scope jumps to the loader and leaves the USB (unplug), so the loader's port (`rig.port`) then appears. `failAfter`:
      the stream is cut after that many packets (the scope leaves mid-stream). */
   class StockPort extends FakePort {
-    constructor(rig, {idn = STOCK_IDN_REPLY, failAfter = null} = {}) {
+    constructor(rig, {idn = STOCK_IDN_REPLY, tag = "", failAfter = null} = {}) {
       super(rig);
       this.lostAt = null; this.usb = {vendor: rig.vendor, product: RLStock.STOCK_PRODUCT};
-      this.idn = idn; this.failAfter = failAfter; this.received = []; this.sent = []; this.packets = 0; this.starts = 0;
+      this.idn = idn; this.tag = tag; this.failAfter = failAfter; this.received = []; this.sent = []; this.packets = 0; this.starts = 0;
     }
     getInfo() { return {usbVendorId: this.usb.vendor, usbProductId: this.usb.product}; }
 
@@ -196,6 +204,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
       this.sent.push(bytes);
       if (bytes.length > 64) { this.unplug(); return; }          // two packets in one transfer: the firmware loses the link
       if (sameBytes(bytes, new TextEncoder().encode("*IDN?"))) { if (this.idn) this.received.push(this.idn); return; }
+      if (sameBytes(bytes, new TextEncoder().encode(":MODel?"))) { this.received.push(new TextEncoder().encode(this.tag)); return; }
       this.packets++;
       if (this.failAfter !== null && this.packets >= this.failAfter) { this.unplug(); return; }   // the scope leaves mid-stream
       if (sameBytes(bytes, ReowonStockStream.START) && ++this.starts === 2) this.unplug();         // the jump: it now runs the loader
@@ -251,7 +260,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     // The scope runs `starter` (a row of STARTERS) instead of the loader; `faults` as in FakeConsole.
     startsFrom(starter, faults) { return (this.serial.console = new ConsolePort(this, starter, faults)); }
 
-    // The scope runs the original firmware V8.8.2 instead of the loader; `opts` as StockPort (idn, failAfter).
+    // The scope runs the original firmware instead of the loader; `opts` as StockPort (idn, tag, failAfter).
     startsFromStock(opts) { return (this.serial.console = new StockPort(this, opts)); }
 
     async step() {

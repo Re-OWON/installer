@@ -10,9 +10,9 @@ const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup,
   singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, displayKind, boardRefusal} = session;
 const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, startNote, updateFileText} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
-const {OriginalUnfit, needsOwonFile, otherModel, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
+const {noImageText, OriginalUnfit, needsOwonFile, otherModel, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 const {
-  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER,
+  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
   REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, CONFIRM_DISPLAY, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
@@ -53,6 +53,8 @@ function pressStep(s, press) {
   return s.restore.confirmed ? {id: "restore", text: press} : {id: "restoreConfirm", text: RESTORE_NEXT.confirm};
 }
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
+const noImage = (s) => !!s.flash && !!s.flash.noImage;                 // unknown only because the board has no image yet
+const unknownText = (s) => (noImage(s) ? noImageText(s.flash.noImage) : UNKNOWN_FLASH);
 
 function gates(s) {
   const idle = [!s.busy, BUSY];
@@ -69,12 +71,12 @@ function gates(s) {
     loadFiles: [idle, online],
     chooseFile: [idle], chooseRelease: [idle], loadRelease: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle], setDisplayConfirmed: [idle],
     chooseOriginal: [idle], chooseOwonFile: [idle], setRestoreConfirmed: [idle], checkUpdate: [idle],
-    restore: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [!s.afterCommit, BOOT_UNFINISHED],
+    restore: [idle, online, [!unknownFlash(s), unknownText(s)], [!s.afterCommit, BOOT_UNFINISHED],
       [!!s.restore.original, "Choose the folder of the original backup first."],
       [!singleFiles(s).length, "Remove the files chosen in step 3 first: this step writes only the backup."],
       [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],
       [!owonFileMissing(s), NO_OWON_FILE], [s.restore.confirmed, CONFIRM_RISK]],
-    install: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],
+    install: [idle, online, [!unknownFlash(s), unknownText(s)], [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],
       [!s.otherBoard, s.otherBoard],
       [Object.keys(s.files).length > 0, NO_RELEASE],
       [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
@@ -175,8 +177,9 @@ function installStep(s) {
 // The next thing on a scope whose loader answers: {id, text}, without the sentences that stand before it (nextStep).
 function loaderStep(s) {
   const step = (id, text) => ({id, text});
-  if (unknownFlash(s)) return step("unknown", UNKNOWN_FLASH);
+  if (unknownFlash(s) && !noImage(s)) return step("unknown", UNKNOWN_FLASH);
   if (s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
+  if (noImage(s)) return s.backup === "proven" ? step("noImage", NO_IMAGE_SAVED) : step("backup", unknownText(s));
   if (s.backup !== "proven") {
     if (s.afterCommit) return step("backup", "Take a new backup of the scope, or load the folder of an earlier one, then write the bootloader again.");
     if (s.batteryLow && (s.backup === "stale" || restoreChosen(s))) {

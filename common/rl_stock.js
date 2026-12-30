@@ -29,11 +29,11 @@ const MODELS = [
   {model: "HDS3202S", tag: "HDS2202SE_LS", version: "V2.5.1", tried: false, app: APP_V8_8_2},
 ];
 const rowOf = (model) => MODELS.find((row) => row.model === model) ?? null;
-const installs = (row) => Object.values(core.BOARDS).some((tags) => tags.includes(row.tag));
+const installs = (row) => core.hasImage(row.tag);
 
 const UNTRIED = (model) => `The ${model} has not been tried on a real scope yet.`;
-const NO_IMAGE = (model) => `There is no Re:OWON image for the board of the ${model} yet: the run writes nothing to the scope and saves a backup and report.txt. ` +
-  "The report helps us and does not hold the serial number. Keep the backup for yourself: it holds the original firmware and the serial number.";
+const NO_IMAGE = (model) => `${wayBack.noImageText(model)} The report helps us and does not hold the serial number. ` +
+  "Keep the backup for yourself: it holds the original firmware and the serial number.";
 
 // What the owner of an older version does: where the file is, the steps on the scope (key labels of the user manual).
 const UPDATE_GUIDE = {
@@ -90,6 +90,9 @@ function launchModule({app}) {
     : (typeof window !== "undefined" ? window : globalThis)[app.global];
 }
 
+// `text` with an *IDN? answer in it, without the serial number: an owner passes on what the tool prints and report.txt.
+const withoutSerial = (text) => text.replace(/(OWON,[^,]*,)[^,]*,/, "$1(serial number removed),");
+
 // Sends one query and nothing else: the answer as text.
 async function ask(transport, query) {
   await transport.send(new TextEncoder().encode(query));
@@ -116,13 +119,13 @@ async function identifyStock(transport, say = () => {}) {
   const reply = await ask(transport, "*IDN?"), found = classifyIdn(reply);
   if (found.kind === "start") {
     if (startNote(found)) say(startNote(found));
-    const {model, version, row} = found, tag = row.tried ? null : await askTag(transport);
-    return {stream: launchModule(row), asked: {idn: `OWON,${model},(serial number removed),${version}`, tag, version}};
+    const {version, row} = found, tag = row.tried ? null : await askTag(transport);
+    return {stream: launchModule(row), asked: {idn: withoutSerial(reply), tag, version}};
   }
   const stop = stopSentence(found);
   if (stop) throw new Failure(found.kind === "older" ? `${stop} ${guideLine(found.model)}` : stop);
   throw new Failure(reply
-    ? `The scope answered *IDN? with ${JSON.stringify(reply)}, which is not an original firmware this installer can launch; nothing was sent.`
+    ? `The scope answered *IDN? with ${JSON.stringify(withoutSerial(reply))}, which is not an original firmware this installer can launch; nothing was sent.`
     : `The scope did not answer *IDN? within ${STOCK_IDN_MS / 1000} s; it may not be the original firmware, and nothing was sent.`);
 }
 
@@ -136,7 +139,7 @@ async function updateFileText(blob, model) {
   return `This is OWON's ${version} update for the ${model}.`;
 }
 
-return {STOCK_PRODUCT, STOCK_IDN_MS, MODELS, installs, UPDATE_GUIDE, updateFileName, classifyIdn, stopSentence, startNote, askStock, identifyStock, updateFileText};
+return {STOCK_PRODUCT, STOCK_IDN_MS, MODELS, installs, UPDATE_GUIDE, updateFileName, classifyIdn, stopSentence, startNote, askStock, identifyStock, withoutSerial, updateFileText};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_restore.js") : RLRestore);
 if (typeof module === "object") module.exports = RLStock;

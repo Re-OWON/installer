@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {hex, blob, appBlob} from "./ramloader_page_rig.mjs";
 import {raises, DATE, sessionOn, fresh, sha256, crcHex, test, same, bytesOf, fileOf, controllerOn, ok, blockedWith, connectedPage,
-  asked, unit, DirectPort, MemDir, newUnit, DRIVE, SLOT_A, GAP, SLOT_B, choosePart} from "./ramloader_page_harness.mjs";
+  asked, originalUnit, unit, DirectPort, MemDir, newUnit, DRIVE, SLOT_A, GAP, SLOT_B, choosePart} from "./ramloader_page_harness.mjs";
 
 // ---- backup (DONE 1: backup ok, second backup and other unit, one wrong byte)
 test("backup: five files with lengths from HELLO, CRC-32 and SHA-256 of the bytes in the unit, manifest last", async () => {
@@ -74,6 +74,19 @@ test("backup: a disk that keeps a wrong byte is found when the page reads the fi
   dir.corrupt = {name: "drive.bin", at: 7};
   await raises(RL.Failure, () => session.backup(new RL.FolderStore(dir)), "not trusted", "No manifest was written");
   assert.ok(!dir.files.has("manifest.json"));
+});
+
+test("backup: a scope with the original firmware on the loader gets report.txt in the folder and in the downloads, our own none", async () => {
+  const rig = await originalUnit(), c = controllerOn(rig), dir = new MemDir(), own = new MemDir();
+  ok(await rig.run(c.connect()));
+  ok(await rig.run(c.backupFolder(dir)));
+  ok(await rig.run(c.backupDownload()));
+  const report = new TextDecoder().decode(dir.files.get("report.txt"));
+  assert.ok(report.includes("\n*IDN?: not asked in this run\n") && report.includes("CRC-32 D859BAE6 of the first 32772 bytes (known)"), report);
+  assert.equal(new TextDecoder().decode(c.downloads.at(-1)[1]), report);
+  const {rig: ourRig, c: ours} = await connectedPage();
+  ok(await ourRig.run(ours.backupFolder(own)));
+  assert.ok(!own.files.has("report.txt"));
 });
 
 test("controller: no write before a proven backup; a saved backup is proven only by the saved files chosen again", async () => {
