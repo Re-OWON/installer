@@ -3,6 +3,7 @@
 // The serial package comes from installer/cli/package.json (`npm ci` in installer/cli/).
 import {access, mkdir, open, readFile, rename} from "node:fs/promises";
 import {join} from "node:path";
+import {createInterface} from "node:readline";
 import {setTimeout as delay} from "node:timers/promises";
 import {fileURLToPath} from "node:url";
 import RLWire from "../common/rl_wire.js";
@@ -139,6 +140,25 @@ export class NodeSerialPort {
     this.signal.throwIfAborted();
   }
   loaderPin() { return parsePin(this.pin); }
+}
+
+/** The lines that the owner types. `signal`: once it is aborted `line` throws its reason. */
+export class Keyboard {
+  constructor(signal) {
+    this.input = createInterface({input: process.stdin, terminal: false});           // no terminal of its own: Ctrl-C stays a signal of the process
+    this.lines = this.input[Symbol.asyncIterator]();
+    this.stopped = new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), {once: true}));
+    this.stopped.catch(() => {});
+  }
+
+  /** The next line behind `question`, or null when nobody can type (the input has ended). */
+  async line(question) {
+    console.log(question);
+    const {value, done} = await Promise.race([this.lines.next(), this.stopped]);
+    return done ? null : value.trim();
+  }
+
+  close() { this.input.close(); }
 }
 
 /** A backup folder on the disk (the store of Session.backup): a file has its name only when it is complete, and is read back. */

@@ -1,4 +1,5 @@
-//! The constants of the JavaScript client (`installer/common/rl_wire.js`, `rl_session.js`) against
+//! The constants of the JavaScript client (`installer/common/rl_wire.js`, `rl_session.js`,
+//! `rl_rescue.js`) against
 //! `ramloader::protocol`, `image_header`, `app_start` and `layout`. Its waits, resends, baud rate
 //! and file names are its own: the loader has no such value.
 
@@ -11,14 +12,15 @@ use ramloader::image_header;
 use ramloader::layout::PAGE;
 use ramloader::protocol::{
     Access, Area, AreaInfo, AreaSet, AreaTable, CHUNK_HEADER_LEN, DATA_MAX, ERROR_KIND, HEADER_LEN,
-    Hello, IDLE_MS, Kind, MAX_FRAME, MAX_PAYLOAD, ORIGINAL, PROTOCOL_VERSION, REPLY_FLAG, Reason,
-    Reply, RunningImage, SYNC, UNFREEZE,
+    Hello, IDLE_MS, Kind, MAX_FRAME, MAX_PAYLOAD, ORIGINAL, OWN_COPY_APP, OwnCopy, PROTOCOL_VERSION,
+    REPLY_FLAG, Reason, Reply, RunningImage, SYNC, UNFREEZE,
 };
 
 use crate::client::{assert_entries, entries};
 
 const WIRE: &str = "rl_wire.js";
 const SESSION: &str = "rl_session.js";
+const RESCUE: &str = "rl_rescue.js";
 const CRC_LEN: usize = MAX_FRAME - MAX_PAYLOAD - HEADER_LEN;
 
 /// `FpgaA` as `fpga_a`: the client's spelling of a name of the loader.
@@ -177,8 +179,29 @@ fn client_hello_layout_is_that_of_the_loader() {
     let id_read = place(Hello { jedec_fpga: Some([0xFF; 3]), ..none });
     assert_entries(SESSION, "HELLO_HEAD", [("", head)]);
     assert_entries(SESSION, "ROW_BYTES", [("", AreaInfo::WIRE_LEN)]);
-    // the client reads the trailer up to here; `own_copy` follows
-    let trailer =
-        [("UNREADABLE", 0), ("FPGA_ID_READ", id_read - head), ("LENGTH", id_read - head + 1)];
+    // The bytes behind the ID mark: the state, then the three words of the one stream. The words of
+    // the reply itself say which of them is the start, the length and the CRC-32.
+    let state = |own_copy| payload(&Reply::Hello(Hello { own_copy: Some(own_copy), ..none }));
+    let open = state(OwnCopy::Whole);
+    let own_copy = id_read + 1;
+    let [start, length, crc] = OWN_COPY_APP;
+    let place = |value: u32| {
+        let mut words = (own_copy + 1..open.len()).step_by(4);
+        words.find(|&at| open[at..at + 4] == value.to_le_bytes()).unwrap() - head
+    };
+    let trailer = [
+        ("UNREADABLE", 0),
+        ("FPGA_ID_READ", id_read - head),
+        ("LENGTH", own_copy - head),
+        ("OWN_COPY", own_copy - head),
+        ("OWN_COPY_START", place(start)),
+        ("OWN_COPY_LENGTH", place(length)),
+        ("OWN_COPY_CRC", place(crc)),
+        ("OWN_COPY_END", open.len() - head),
+    ];
+    let states = [("OPEN", open[own_copy]), ("REPEAT", state(OwnCopy::Begun)[own_copy])];
+    assert_entries(WIRE, "OWN_COPY", states);
+    let app = [("start", start), ("length", length), ("crc32", crc)];
+    assert_entries(RESCUE, "ORIGINAL_APP", app);
     assert_entries(WIRE, "HELLO_TRAILER", trailer);
 }

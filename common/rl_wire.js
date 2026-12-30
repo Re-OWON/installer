@@ -267,11 +267,22 @@ function refusalSentence(reason, requestKind, detail) {
 
 // ---------------------------------------------------------------- the end of a HELLO reply
 /* The places of the fields behind the area rows of a HELLO reply. An older loader ends at the rows: it leaves out no area and always asks
-   the flash chip of the FPGA for its ID. `unreadable` is a mask of areas like the one of the unfinished areas. */
-const HELLO_TRAILER = {UNREADABLE: 0, FPGA_ID_READ: 2, LENGTH: 3};
+   the flash chip of the FPGA for its ID. `unreadable` is a mask of areas like the one of the unfinished areas. LENGTH: the end of the first two
+   fields; a loader that ends there has no write over its own copy. */
+const HELLO_TRAILER = {UNREADABLE: 0, FPGA_ID_READ: 2, LENGTH: 3, OWN_COPY: 3, OWN_COPY_START: 4, OWN_COPY_LENGTH: 8, OWN_COPY_CRC: 12, OWN_COPY_END: 16};
+// The byte OWN_COPY; every other value is closed.
+const OWN_COPY = {OPEN: 1, REPEAT: 2};
+/* The one write over the loader's own copy in the flash (ramloader/README.md "Over the loader's own copy"): {mustRepeat, start, length, crc32} of the
+   stream in the area app, or null: closed. `mustRepeat`: its last step stopped, and nothing starts until the stream is written again. */
+function ownCopyOf(bytes) {
+  const state = bytes[HELLO_TRAILER.OWN_COPY];
+  if (bytes.length < HELLO_TRAILER.OWN_COPY_END || !Object.values(OWN_COPY).includes(state)) return null;
+  const word = (at) => view(bytes).getUint32(at, true);
+  return {mustRepeat: state === OWN_COPY.REPEAT, start: word(HELLO_TRAILER.OWN_COPY_START), length: word(HELLO_TRAILER.OWN_COPY_LENGTH), crc32: word(HELLO_TRAILER.OWN_COPY_CRC)};
+}
 function helloTrailer(bytes) {
-  if (bytes.length < HELLO_TRAILER.LENGTH) return {unreadable: 0, fpgaIdRead: true};
-  return {unreadable: view(bytes).getUint16(HELLO_TRAILER.UNREADABLE, true), fpgaIdRead: bytes[HELLO_TRAILER.FPGA_ID_READ] !== 0};
+  if (bytes.length < HELLO_TRAILER.LENGTH) return {unreadable: 0, fpgaIdRead: true, ownCopy: null};
+  return {unreadable: view(bytes).getUint16(HELLO_TRAILER.UNREADABLE, true), fpgaIdRead: bytes[HELLO_TRAILER.FPGA_ID_READ] !== 0, ownCopy: ownCopyOf(bytes)};
 }
 
 // ---------------------------------------------------------------- the pinned loader image
@@ -303,18 +314,18 @@ function parsePin(text) {
    `transport` is the one of the tools, {async send(bytes): done when the bytes have left the PC; async receive(ms) -> what arrived
    within ms}. It may wait the whole ms; the early return the loader protocol needs is made here (receiveEarly). `host` is what only this
    page has: now(), async sleep(s), async reopen() and loaderPin() -> the pinned image (NotPinned: none). A request of WRITE_KINDS leaves
-   only after the loader named that image in this session. */
+   only after the loader named that image in this session, or behind acceptOwnCopy. */
 class Link {
   constructor(transport, host, seq = 0) {
     this.transport = transport; this.host = host; this.seq = seq; this.reader = new FrameReader(); this.dropped = 0; this.resent = 0;
-    this.imageIsPinned = false;
+    this.mayWrite = false;
   }
 
   reconnect() { this.reader = new FrameReader(); }
 
   // `exchange` behind the rule of the pin: every request of this page goes through here.
   async ask(kindName, payload, deadlineS) {
-    if (kindName === "HELLO") this.imageIsPinned = false;                 // a new session can be with another loader
+    if (kindName === "HELLO") this.mayWrite = false;                 // a new session can be with another loader
     else if (WRITE_KINDS.includes(kindName)) await this.requirePinnedImage();
     return this.exchange(kindName, payload, deadlineS);
   }
@@ -330,14 +341,18 @@ class Link {
   // NotPinned unless the loader runs the pinned image of the port. Asked once per session, before its first CHECK or BOOT piece (the loader
   // does not name its image while a CHECK or WRITE stream is open).
   async requirePinnedImage() {
-    if (this.imageIsPinned) return;
+    if (this.mayWrite) return;
     const pin = this.host.loaderPin(), running = await this.image();
     if (running === null) throw new NotPinned("The loader does not name its image, so it is not the pinned one: nothing is written. Start the pinned loader.");
     if (IMAGE_FIELDS.some((name) => running[name] !== pin[name])) {
       throw new NotPinned(`The loader that runs is not the pinned one: nothing is written. It has ${imageText(running)}; pinned is ${imageText(pin)}.`);
     }
-    this.imageIsPinned = true;
+    this.mayWrite = true;
   }
+
+  /* For the write over the loader's own copy, once per session: this loader takes no other write then and is the only program of the scope, so it is
+     used whatever the pin says. */
+  acceptOwnCopy() { this.mayWrite = true; }
 
   // What the transport gives for `waitS` seconds, but at the first bytes: a transport that waits its whole ms is asked in slices of
   // RECEIVE_SLICE_S, so a reply is seen at most one slice after it arrived (a transport that returns early is not slowed down).
@@ -398,7 +413,7 @@ return {
   SYNC, WIRE, KINDS, WRITE_KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, RECEIVE_SLICE_S, LOADER_LIMITS,
   KIND_NAMES, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view, reasonOf, Failure, NotPinned, LinkLost,
   Refused, SessionLost, Interrupted, encode, FrameReader, replyDeadlineS, commitDeadlineS, resendTimes, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
-  DOING, UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, CHIP_DETAIL, SENTENCES, batteryFault, refusalSentence, HELLO_TRAILER, helloTrailer, IMAGE_FIELDS, imageText,
+  DOING, UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, CHIP_DETAIL, SENTENCES, batteryFault, refusalSentence, HELLO_TRAILER, OWN_COPY, helloTrailer, IMAGE_FIELDS, imageText,
   parsePin, Link,
 };
 })();

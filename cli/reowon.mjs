@@ -2,7 +2,7 @@
 // The command line tool of the RAM loader, on the same core as the web page (rl_wire.js, rl_session.js). It writes to the scope only through the
 // loader that ramloader.pin beside it names, and with a backup named on the command line. Reads: the scope over the loader's serial port,
 // ramloader.pin, the release file and the files it is given. Writes: the backup folder of `backup`; steps.json of --record; the flash of the
-// scope with `install` and `restore`. `start` is in rl_start_node.mjs.
+// scope with `install`, `restore` and `rescue`, the last one also through the loader that a scope has in the place of its app. `start` is in rl_start_node.mjs.
 // Exit codes: 0 done, 1 a failure or a stop (Ctrl-C, SIGTERM) told in one sentence on stderr, 2 a wrong command line.
 import {existsSync, mkdirSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -12,7 +12,8 @@ import RLSession from "../common/rl_session.js";
 import RLRestore from "../common/rl_restore.js";
 import RLStock from "../common/rl_stock.js";
 import RLReport from "../common/rl_report.js";
-import {DiskFolder, NodeSerialPort, fileBytes, readPin, readRelease, serialBinding, stopSignal} from "./rl_node.mjs";
+import RLRescue from "../common/rl_rescue.js";
+import {DiskFolder, Keyboard, NodeSerialPort, fileBytes, readPin, readRelease, serialBinding, stopSignal} from "./rl_node.mjs";
 import {startCommand} from "./rl_start_node.mjs";
 
 const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
@@ -35,6 +36,10 @@ const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
   restore ORIGINAL_DIR --backup DIR [--owon-file FILE]
                back to the original firmware: the bootloader, the app and FPGA slot A out of ORIGINAL_DIR, the backup
                taken before the first install of this scope; switch the scope off and on after it
+  rescue DIR [--owon-file FILE]
+               for a scope that has only the loader left after the update by Scope.upp, also with a bootloader that is not
+               known: a backup into DIR with report.txt and bootloader.bin, then the original app out of OWON's update
+               file, which it asks for; DIR may hold the backup of this scope as it is now
 FILE           ${RLSession.releaseFileOf(null)}; its loader must be the one that ramloader.pin beside this program names
 --port PATH    the loader's serial port (default: the one with the loader's USB id)
 --record DIR   write what the run did to steps.json in DIR (not of start)
@@ -42,7 +47,7 @@ FILE           ${RLSession.releaseFileOf(null)}; its loader must be the one that
 --drive FILE   an image for the drive
 --fpga-b FILE  an image for FPGA slot B in place of the restore image of the release file; --unfreeze is its switch
 --owon-file FILE  OWON's update file for the model of the scope, for an ORIGINAL_DIR that was taken after the
-               update by Scope.upp: the app of the original firmware comes from it. The version of the file:
+               update by Scope.upp, and of rescue: the app of the original firmware comes from it. The version of the file:
                ${RLStock.updateVersionsText()}
 --untested-display  install on a scope with a display kind that has not been tested on a real scope yet; without it
                install stops there before anything is written
@@ -175,6 +180,72 @@ async function restoreState(binding, path, again, deadlineS) {
   } finally { await port.close(); }
 }
 
+const RESCUE_AGAIN = {
+  [RLRescue.LEFT.LOADER]: "Run the same command again with a new folder.",
+  [RLRescue.LEFT.NOTHING_STARTS]: "Leave it on USB power and run the same command again.",
+  [RLRescue.LEFT.NOT_KNOWN]: "Leave it on USB power, wait 3 minutes and run the same command again.",
+};
+const leftText = (left) => `${RLRescue.LEFT_TEXT[left]} ${RESCUE_AGAIN[left]}`;
+
+// What a rescue has begun, and what to do when it is stopped there.
+class RescueSteps {
+  constructor() { this.left = null; }
+
+  hear({what, done, total, mustRepeat}) {
+    if (what === "own-copy" && mustRepeat) this.left = RLRescue.LEFT.NOTHING_STARTS;
+    else if (what === "check" && done === total) this.left = RLRescue.LEFT.NOT_KNOWN;            // the first piece of its WRITE is the next request
+  }
+
+  sentence() { return this.left ? `Stopped. ${leftText(this.left)}` : "Stopped before the first write: nothing was written; run the same command again."; }
+}
+
+// The app out of the file that is named on the command line or typed in; a wrong one is told and asked for again.
+async function askForApp(keyboard, named) {
+  for (let name = named; ; name = undefined) {
+    name ??= await keyboard.line(`Type the path of OWON's update file for the model of this scope and press Enter. The version of the file: ${RLStock.updateVersionsText()}`);
+    if (name === null) throw new RLWire.Failure("No update file of OWON was named: nothing was sent. Run the same command again with --owon-file FILE.");
+    try { return RLRescue.appFrom({name, blob: await fileBytes(name)}); } catch (err) {
+      if (!(err instanceof RLWire.Failure)) throw err;
+      console.error(err.message);
+    }
+  }
+}
+
+async function rescueBackup(session, dir) {
+  const store = new DiskFolder(dir);
+  if (await store.manifest() === null) console.log(await saveBackup(session, null, dir));
+  return store.readAll();
+}
+
+async function rescue(session, options, _input, dir) {
+  const ownCopy = await RLRescue.needed(session);
+  if (ownCopy === null) return RLRescue.DONE;
+  session.progress({what: "own-copy", mustRepeat: ownCopy.mustRepeat});
+  if (ownCopy.mustRepeat) console.log(RLRescue.LEFT_TEXT[RLRescue.LEFT.NOTHING_STARTS]);
+  const files = ownCopy.mustRepeat ? null : await rescueBackup(session, dir), keyboard = new Keyboard(session.host.signal);
+  try {
+    const app = await askForApp(keyboard, options["owon-file"]);
+    if (files) await RLRescue.present(session, files, dir);
+    return await RLRescue.putBack(session, app, {
+      howOn: RESCUE_AGAIN, onWrite: () => console.log(RLRescue.STAY_ON),
+      onFault: async (text) => await keyboard.line(`${text}\nOr press Enter now: this program then writes it again.`) !== null,
+    });
+  } finally { keyboard.close(); }
+}
+
+// Behind `status` and `backup`, for a scope that nothing else helps.
+function rescueHint({hello}) {
+  if (!hello.ownCopy || !hello.ownCopy.mustRepeat && hello.layout() !== "unknown") return "";
+  return `${hello.ownCopy.mustRepeat ? RLRescue.LEFT_TEXT[RLRescue.LEFT.NOTHING_STARTS] : "The loader stands in the place of the original app."} 'reowon.mjs rescue DIR' puts that app back.`;
+}
+
+async function saveBackup(session, asked, dir) {
+  const store = new DiskFolder(dir), record = await session.backup(store);
+  const files = await store.readAll(), beside = RLReport.reportFiles(session.layout(), files, asked), names = beside.map(([name]) => name).join(" and ");
+  for (const [name, bytes] of beside) await store.put(name, bytes);
+  return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.${RLReport.notSaved(files).map((sentence) => ` ${sentence}`).join("")}${names && ` ${names} ${beside.length > 1 ? "are" : "is"} beside them.`}`;
+}
+
 // The loader replies to RESET before the end; a lost link does not tell whether it had the request.
 async function restart(session) {
   const missing = await session.missingToStart();
@@ -224,15 +295,13 @@ const STOPPED_START = "Stopped: the loader may not run yet; run start again, and
    the run, or read from the scope: `again` is then the clause that says how to go on. */
 const COMMANDS = {
   status: {operands: 0, options: {}, async run(session) {
-    return statusText(session.hello, await session.status(), await session.link.image());
+    return [statusText(session.hello, await session.status(), await session.link.image()), rescueHint(session)].filter(Boolean).join("\n");
   }},
   backup: {operands: 1, options: {}, async run(session, _options, asked, dir) {
-    const store = new DiskFolder(dir), record = await session.backup(store);
-    const files = await store.readAll(), beside = RLReport.reportFiles(session.layout(), files, asked), names = beside.map(([name]) => name).join(" and ");
-    for (const [name, bytes] of beside) await store.put(name, bytes);
-    return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.${RLReport.notSaved(files).map((sentence) => ` ${sentence}`).join("")}${names && ` ${names} ${beside.length > 1 ? "are" : "is"} beside them.`}`;
+    return [await saveBackup(session, asked, dir), rescueHint(session)].filter(Boolean).join(" ");
   }},
   restart: {operands: 0, options: {}, run: restart},
+  rescue: {operands: 1, options: {"owon-file": TEXT}, log: RescueSteps, run: rescue},
   install: {operands: 1, options: INSTALL_OPTIONS, input: installInput, log: Writes, run: install},
   restore: {operands: 1, options: RESTORE_OPTIONS, complete: (options) => options.backup !== undefined, input: restoreInput, run: restoreRun,
     again: (options, dir) => RLRestore.toolAgain(`reowon.mjs restore ${dir} --backup NEW_DIR${options["owon-file"] ? ` --owon-file ${options["owon-file"]}` : ""}`)},
@@ -284,7 +353,7 @@ async function main(argv) {
       console.log(told);
       return end(told, 0);
     }
-    if (writes) writes.files = input.files.length;
+    if (writes && input) writes.files = input.files.length;
     binding = await serialBinding();
     port = new NodeSerialPort(binding, options.port, input && input.pin, signal);
     await port.reopen();

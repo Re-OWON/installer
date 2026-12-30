@@ -93,8 +93,8 @@ class Hello {
       this.areas[v.getUint8(at)] = {code: v.getUint8(at), access: v.getUint8(at + 1), start: v.getUint32(at + 2, true),
         length: v.getUint32(at + 6, true), unitBytes: v.getUint32(at + 10, true)};
     }
-    const {unreadable, fpgaIdRead} = helloTrailer(payload.subarray(HELLO_HEAD + count * ROW_BYTES));
-    this.unreadable = unreadable; this.fpgaIdRead = fpgaIdRead;
+    const {unreadable, fpgaIdRead, ownCopy} = helloTrailer(payload.subarray(HELLO_HEAD + count * ROW_BYTES));
+    this.unreadable = unreadable; this.fpgaIdRead = fpgaIdRead; this.ownCopy = ownCopy;
   }
 
   // The chips of the unit, as a manifest names them (sameChips).
@@ -159,7 +159,7 @@ class Session {
     return this.hello;
   }
 
-  ask(kindName, payload = EMPTY, size = {}) { return this.link.ask(kindName, payload, replyDeadlineS(size.length || 0, size.unitBytes || 0, size.units)); }
+  ask(kindName, payload = EMPTY, size = {}) { return this.link.ask(kindName, payload, Math.max(size.leastS || 0, replyDeadlineS(size.length || 0, size.unitBytes || 0, size.units))); }
 
   // Open the port again, say HELLO, and present the backup proof again (the loader starts a session at HELLO).
   async reconnect(goOn = GO_ON) {
@@ -231,15 +231,15 @@ class Session {
     return out;
   }
 
-  // CHECK, WRITE or BOOT of `data` into the area bytes [start, start + data.length), piece by piece.
-  async stream(command, area, flags, start, data) {
+  // CHECK, WRITE or BOOT of `data` into the area bytes [start, start + data.length), piece by piece. `lastReplyS`: the last reply is waited for at least so long.
+  async stream(command, area, flags, start, data, lastReplyS = 0) {
     const row = this.hello.row(area), total = data.length, crc = crc32(data);
     let offset = 0, resyncs = 0;
     for (;;) {
       const piece = data.subarray(offset, offset + WIRE.PIECE_BYTES), end = offset + piece.length;
       const mayErase = command === "WRITE" ? row.unitBytes : 0;       // any WRITE piece may carry an erase (replyDeadlineS)
       const size = mayErase && area === "boot" && flags & ORIGINAL_FLAG ? {length: total, unitBytes: mayErase, units: ORIGINAL_BOOT_UNITS}
-        : {length: end === total ? total : 0, unitBytes: mayErase};
+        : {length: end === total ? total : 0, unitBytes: mayErase, leastS: end === total ? lastReplyS : 0};
       const payload = concat(pack("BBIIII", AREAS[area], flags, start, offset, total, crc), piece);
       let reply;
       try { reply = await this.ask(command, payload, size); } catch (err) {

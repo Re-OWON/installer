@@ -68,14 +68,20 @@ function otherModel(internal) {
   return other && `${other} The scope holds only the loader now.`;
 }
 
+// The sections of the type APP_TYPE in an update file in OWON's format, {plain, apps}: the file without the key, and their bytes; none of a shorter file.
+function appSections(blob) {
+  if (blob.length < MAKER_FILE.HEADER) return {plain: blob, apps: []};
+  const plain = blob.map((byte, i) => byte - MAKER_FILE.KEY[i % MAKER_FILE.KEY.length]), fields = view(plain);
+  const sections = [MAKER_FILE.TABLE, MAKER_FILE.TABLE + MAKER_FILE.ENTRY].map((at) => [0, 4, 8].map((field) => fields.getUint32(at + field, true)));
+  return {plain, apps: sections.filter(([type]) => type === MAKER_FILE.APP_TYPE).map(([, offset, size]) => plain.subarray(offset, offset + size))};
+}
+
 /* The app section of OWON's update file {name, blob} for the scope {model, tag, version}: identityOf and the version of owonFileText; a Failure for any other file. The files of the
    other models hold the same app, so the tag in the file tells them apart. */
 async function owonApp({name, blob}, {model, tag, version}) {
-  if (blob.length < MAKER_FILE.HEADER) throw new Failure(NOT_OWONS(name, model, version));
-  const plain = blob.map((byte, i) => byte - MAKER_FILE.KEY[i % MAKER_FILE.KEY.length]), fields = view(plain);
-  for (const at of [MAKER_FILE.TABLE, MAKER_FILE.TABLE + MAKER_FILE.ENTRY]) {
-    const [type, offset, size] = [0, 4, 8].map((field) => fields.getUint32(at + field, true)), app = plain.subarray(offset, offset + size);
-    if (type === MAKER_FILE.APP_TYPE && await sha256Hex(app) === OWON_APP_SHA256) {
+  const {plain, apps} = appSections(blob);
+  for (const app of apps) {
+    if (await sha256Hex(app) === OWON_APP_SHA256) {
       const fileTag = textAt(plain, MAKER_FILE.TAG, MAKER_FILE.HEADER - MAKER_FILE.TAG);
       if (fileTag === tag) return app;
       throw new Failure(`${name} is OWON's update file for a scope with the model tag ${fileTag}, and this scope has the tag ${tag}: nothing is written.`);
@@ -142,8 +148,7 @@ async function planRestore(session, original, originalWhere, now, nowWhere, newB
   const proof = await verifyBackup(now, hello, nowWhere);
   const streams = streamsOf(original, hello, originalApp), app = streams.find((stream) => stream.area === "app"), base = hello.row("app").start + app.start;
   if (!startsApp(app.data, base, app.data.length)) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, `no app begins at 0x${hex8(base).toUpperCase()}`));
-  const {batteryMv} = await session.status();
-  if (batteryMv < BATTERY_FLOOR_MV) throw batteryStop(batteryMv);
+  await requireBattery(session);
   await session.link.requirePinnedImage();
   try { await session.prove(proof); } catch (err) {
     if (err instanceof Refused && REASONS[err.reason] === "CrcMismatch") throw new Failure(NOT_PRESENT(nowWhere, newBackup));
@@ -157,6 +162,11 @@ const REASONS_BY_NAME = Object.fromEntries(Object.entries(REASONS).map(([code, n
 // The stop for the battery before the first request that writes: the sentence and the field `battery` of the loader's own refusal (Refused).
 const batteryStop = (batteryMv) => Object.assign(new Failure(wire.refusalSentence(REASONS_BY_NAME.BatteryLow, 0, batteryMv)),
   {battery: wire.batteryFault(REASONS_BY_NAME.BatteryLow, batteryMv)});
+
+async function requireBattery(session) {
+  const {batteryMv} = await session.status();
+  if (batteryMv < BATTERY_FLOOR_MV) throw batteryStop(batteryMv);
+}
 
 const SWITCH = "Switch the scope off and on: it starts the original firmware.";
 
@@ -244,7 +254,7 @@ const stateNotRead = (again) => `The state of the scope was not read: do not swi
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
 
-return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, unreadText, needsOwonFile, owonFileText, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
+return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, unreadText, needsOwonFile, owonFileText, otherModel, OWON_APP_SHA256, appSections, owonApp, BATTERY_FLOOR_MV, requireBattery, SWITCH, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
   wholeFirmware, stateSentence, readUnitState, stateNotRead, longestPieceS};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;
