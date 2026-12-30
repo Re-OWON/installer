@@ -481,9 +481,9 @@ CASES["restore: the release file is dropped behind the way back"] = async () => 
    the product image and the restore image; the last press is with a restore image of the user's own and no release file. */
 const OTHER_BOARD = "install: a scope with the model tag of another board, or with none, gets no image; the tag of an HDS307S passes";
 CASES[OTHER_BOARD] = async (core) => {
-  const other = (tag) => `This scope has the model tag ${tag}, and Re:OWON is not made for its board: nothing was written.`;
+  const other = "There is no Re:OWON image for the board of this scope yet.";
   const none = "This scope does not name its model tag, so its board is not known: nothing was written.";
-  for (const [tag, stop] of [["HDS272SE_1", null], ["HDS2102_LS", other("HDS2102_LS")], ["HDS2102S_LS", other("HDS2102S_LS")], ["", none]]) {
+  for (const [tag, stop] of [["HDS272SE_1", null], ["HDS2102_LS", other], ["HDS2102S_LS", other], ["", none]]) {
     const rig = await originalUnit((internal) => internal.set(tagField(tag), RLSession.TAG_AT)), start = chips(), c = pageOn(rig, core), now = folder("now");
     ok(await rig.run(c.connect()));
     ok(await rig.run(c.backupFolder(now)));
@@ -491,7 +491,8 @@ CASES[OTHER_BOARD] = async (core) => {
     if (!stop) { same([c.state.otherBoard, core.nextStep(c.state).id === "otherBoard"], [null, false]); continue; }
     const refused = async () => {
       const sent = rig.written.length;
-      same([core.blockedBy(c.state, "install"), banner(c)], [stop, stop]);
+      same([core.blockedBy(c.state, "install"), banner(c)], [stop, stop === none ? none : core.nextStep(c.state).text]);
+      same(core.nextStep(c.state).id, stop === none ? "otherBoard" : "noImage");
       same(await rig.run(c.install()), {ok: false, blocked: true, text: stop});
       same([writes(rig), rig.written.length], [0, sent]);
     };
@@ -503,7 +504,7 @@ CASES[OTHER_BOARD] = async (core) => {
     ok(c.removeFile("fpga_b"));
     ok(await rig.run(c.chooseOriginalFolder(now)));               // the way back writes the scope's own files: it stays open
     ok(c.setRestoreConfirmed(true));
-    same([core.blockedBy(c.state, "restore"), core.nextStep(c.state).id, core.blockedBy(c.state, "install")], [null, "restore", stop]);
+    same([core.blockedBy(c.state, "restore"), core.blockedBy(c.state, "install")], [null, stop]);
     same(chips(), start);
   }
 };
@@ -519,9 +520,9 @@ test("connect: a loader that runs from the flash in the place of the app is not 
 
 // The fault: the install or the way back goes onto another model, or the right one is refused, on a scope that has no firmware left to tell its model.
 test("behind the update by our Scope.upp the backup tells the model: one with another board gets no install and no way back", async () => {
-  const only = "nothing was written. The scope holds only the loader now.";
-  for (const [model, stop] of [["HDS307S", null], ["HDS2102S", `This scope has the model tag HDS2102S_LS, and Re:OWON is not made for its board: ${only}`],
-    ["", `This scope does not name its model tag, so its board is not known: ${only}`]]) {
+  const left = "The scope holds only the loader now.";
+  for (const [model, stop] of [["HDS307S", null], ["HDS2102S", `There is no Re:OWON image for the board of the HDS2102S yet, so nothing is written to the scope. Take a backup: report.txt comes with it. ${left}`],
+    ["", `This scope does not name its model tag, so its board is not known: nothing was written. ${left}`]]) {
     const rig = await originalUnit((internal) => {
       loaderPackageOf(model)(internal);
       internal.set([0, 1], RL.DISPLAY_AT.type1);                  // an untested display: another model is not asked about it

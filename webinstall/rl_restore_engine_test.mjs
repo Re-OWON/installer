@@ -91,8 +91,8 @@ async function restoreRun(session, original, {hook = () => {}, now = null, only 
 }
 
 // A unit with the original firmware, its backup, the first install on it. {start: its chips before the install, original: the backup}.
-async function installedUnit(change) {
-  await originalUnit(change);
+async function installedUnit(change, crc) {
+  await originalUnit(change, crc);
   const start = chips(), first = await sessionOn(), original = await install(first);
   assert.equal(first.hello.layout(), "original");
   return {start, original};
@@ -107,8 +107,8 @@ const cutIn = (area, offset) => (step) => {
   unit.fault("reopen_fails", {value: true});
 };
 
-async function roundTrip(change) {
-  const {start, original} = await installedUnit(change);
+async function roundTrip(change, crc) {
+  const {start, original} = await installedUnit(change, crc);
   const session = await loaderStart();
   assert.equal(session.hello.layout(), "ours");
   const result = await restoreRun(session, original);
@@ -167,6 +167,7 @@ if (realDir) {
 } else {
   test("restore: first install, restore, install again: the flash, the status page, the calibration and FPGA slot A equal the start", () => roundTrip());
   test("restore: a backup with other bytes in the 16 bytes of the record: they stay erased and the end says so", () => roundTrip((internal) => { internal[RECORD.at] = 0x12; }));
+  test("restore: the backup of a scope with the bootloader of the LVDS boards is taken and written back", () => roundTrip(undefined, RLRestore.ORIGINAL.codeCrcs[1]));
 
   for (const {area, offset, state, layout, access, oldProof} of CUTS) {
     test(`restore: a cut in the stream of ${area} at ${offset}, a new loader start, a new backup and a second restore end equal to the start`, async () => {

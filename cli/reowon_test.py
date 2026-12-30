@@ -374,12 +374,12 @@ def test_install_stops_on_another_model_that_holds_only_the_loader():
         asked = len(loader.kinds)
         for dry in [], ["--dry"]:
             run = reowon(loader, "install", upp, "--backup", backup, *dry)
-            one_sentence(run, "This scope has the model tag HDS2102S_LS, and Re:OWON is not made for its board: nothing was written. The scope holds only the loader now.")
+            one_sentence(run, OTHER_BOARD % "HDS2102S_LS" + " The scope holds only the loader now.")
             assert run.stdout == "" and len(loader.kinds) == asked, (run.stdout, loader.kinds[asked:])
 
 
 NO_TAG = "This scope does not name its model tag, so its board is not known: nothing was written."
-OTHER_BOARD = "This scope has the model tag %s, and Re:OWON is not made for its board: nothing was written."
+OTHER_BOARD = "There is no Re:OWON image for the board of the %s yet, so nothing is written to the scope. Take a backup: report.txt comes with it."
 
 
 def flash_of(unit):

@@ -573,6 +573,8 @@ const BOARDS = {
 };
 // The model tag in internal.bin, in the data that an install only reads: ASCII, ended by a zero.
 const TAG_AT = 0x7D83C, TAG_BYTES = 20;
+// The name of the model beside it, in the same form.
+const MODEL_AT = 0x7D850, MODEL_BYTES = 20;
 
 // The name of `bytes` letters or fewer at `at`, or null: a short file, an empty field, no ending zero, a byte that is no printed letter.
 function textAt(file, at, bytes) {
@@ -582,6 +584,8 @@ function textAt(file, at, bytes) {
 }
 // Whether there is a Re:OWON image for the board of the scopes with this model tag.
 const hasImage = (tag) => Object.values(BOARDS).some((tags) => tags.includes(tag));
+// What the owner of a scope without one is told; `model`: its name, else its tag.
+const noImageText = (model) => `There is no Re:OWON image for the board of the ${model} yet, so nothing is written to the scope. Take a backup: report.txt comes with it.`;
 // The model tag that internal.bin names, or null.
 const tagOf = (internal) => textAt(internal, TAG_AT, TAG_BYTES);
 
@@ -591,8 +595,8 @@ function boardRefusal(internal, board) {
   const tag = tagOf(internal);
   if (tag === null) return "This scope does not name its model tag, so its board is not known: nothing was written.";
   if (board !== null && !Object.hasOwn(BOARDS, board)) return `The release file is for the board '${board}', which this installer does not know: nothing was written.`;
-  const fits = board === null ? hasImage(tag) : BOARDS[board].includes(tag);
-  return fits ? null : `This scope has the model tag ${tag}, and Re:OWON is not made for its board: nothing was written.`;
+  if (!hasImage(tag)) return noImageText(textAt(internal, MODEL_AT, MODEL_BYTES) ?? tag);
+  return board === null || BOARDS[board].includes(tag) ? null : `This scope has the model tag ${tag}, and Re:OWON is not made for its board: nothing was written.`;
 }
 
 /* The kind of the display, from the internal flash file of a backup. The calibration data, which an install only reads, says it: DISPLAY_AT has the
@@ -739,7 +743,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
-  BOARDS, hasImage, TAG_AT, TAG_BYTES, textAt, tagOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, hasImage, noImageText, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import RLStart from "../common/rl_start.js";
+import RLRestore from "../common/rl_restore.js";
 import RLStock from "../common/rl_stock.js";
 import StockWebTransport from "./stock_web_transport.js";
 import ReowonStockStream from "../common/stock_v8_8_2.js";
@@ -274,14 +275,15 @@ async function startedAgain(rig, opts, image = makeImage()) {
 }
 const linesOf = (bytes) => { const text = new TextDecoder().decode(bytes); assert.ok(!text.includes(SERIAL), text); return text.split("\n"); };
 
-test("start original: a scope whose board has no image yet is told to take a backup, gets report.txt and is switched off; nothing is written", async () => {
-  const rig = await originalUnit(otherBoardOf("HDS2102S", "HDS2102S_LS")), before = await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000});
+for (const [bootloader, crc] of [["the bootloader of the LVDS boards", RLRestore.ORIGINAL.codeCrcs[1]], ["a bootloader that the loader does not know", 0x0BADB007]]) {
+test(`start original: a scope whose board has no image yet, with ${bootloader}, is told to take a backup, gets report.txt and is switched off; nothing is written`, async () => {
+  const rig = await originalUnit(otherBoardOf("HDS2102S", "HDS2102S_LS"), crc), before = await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000});
   const {c, told} = await startedAgain(rig, {idn: new TextEncoder().encode(`OWON,HDS2102S,${SERIAL},V4.7.1`), tag: "HDS2102S_LS"});
   assert.ok(told.includes(NO_IMAGE), told);
   same([RL.nextStep(c.state), RL.nextHeading(c.state), RL.nextControl(c.state)], [{id: "backup", text: NO_IMAGE}, "Next step", "backupFolder"]);
   assert.equal(RL.neverInstalls(c.state), true);
   blockedWith(await c.install(), NO_IMAGE);
-  blockedWith(await c.restoreOriginal(), NO_IMAGE);
+  assert.equal((await c.restoreOriginal()).blocked, true);
   const dir = new MemDir();
   ok(await rig.run(c.backupFolder(dir)));
   same(RL.nextStep(c.state), {id: "noImage", text: SAVED});
@@ -294,6 +296,7 @@ test("start original: a scope whose board has no image yet is told to take a bac
   ok(await rig.run(again.connect()));
   same(RL.nextStep(again.state), {id: "backup", text: NO_IMAGE});
 });
+}
 
 test("start original: the downloads of the backup end with report.txt; the serial number is in no line of it", async () => {
   const rig = await originalUnit(), {c} = await startedAgain(rig, {idn: new TextEncoder().encode(`OWON,HDS307S,${SERIAL},V8.8.2`)});

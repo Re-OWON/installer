@@ -53,9 +53,8 @@ const ORIGINAL = {bytes: RLRestore.ORIGINAL.codeBytes, crc: RLRestore.ORIGINAL.c
 // The 20 bytes of the model tag `tag` in internal.bin (rl_session.js TAG_AT); "" = a scope that names none.
 export const tagField = (tag) => Uint8Array.from({length: 20}, (_, i) => tag.charCodeAt(i) || 0);
 
-// For originalUnit: a scope named `model` with the tag `tag` whose bootloader the loader does not know, as on a board without an image of ours.
+// For originalUnit: a scope named `model` with the tag `tag`.
 export const otherBoardOf = (model, tag) => (internal) => {
-  internal[0x4000] ^= 1;
   internal.set(tagField(tag), RLSession.TAG_AT);
   internal.set(tagField(model), RLRestore.MODEL_AT);
 };
@@ -297,11 +296,12 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   /* A unit with the original firmware: a code of ORIGINAL.bytes with the CRC-32 the loader knows (the last word is solved for it, as in
      ramloader/src/tests_layout.rs with_original_crc), the vectors of its app, a blank page 0x0800C000, no marker and no record,
      and an image that is not ours in FPGA slot A.
-     `change(internal)` alters the flash before the loader starts. */
-  async function originalUnit(change = () => {}) {
+     `change(internal)` alters the flash before the loader starts; `crc`: which bootloader it is, one that is not in RLRestore.ORIGINAL.codeCrcs
+     is a bootloader that the loader does not know. */
+  async function originalUnit(change = () => {}, crc = ORIGINAL.crc) {
     const ours = {...unit.chips}, internal = Buffer.from(ours["internal.bin"]), code = blob(ORIGINAL.bytes - 4, 71);
     withBytes(code, 0, [0, 0, 1, 0x20, 1, 1, 0, 8]);
-    let state = ~ORIGINAL.crc >>> 0;
+    let state = ~crc >>> 0;
     for (let i = 0; i < 32; i++) state = (state >>> 31 ? ((state ^ 0xEDB88320) << 1 | 1) : state << 1) >>> 0;
     internal.fill(0xFF, 0, ORIGINAL.erasedTo);
     internal.set(code, 0);

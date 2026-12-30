@@ -4,7 +4,7 @@
    two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, sha256Hex, view, Failure, Refused, ORIGINAL_FLAG} = wire;
-const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup, tagOf, textAt, TAG_AT, TAG_BYTES, hasImage, boardRefusal} = core;
+const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup, tagOf, textAt, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, hasImage, noImageText, boardRefusal} = core;
 
 /* Offsets in internal.bin. codeBytes, codeCrcs: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
@@ -16,8 +16,6 @@ const OWON_APP_SHA256 = "23f322cc4e8a143450fb2d9317530d2cc31cbee430ed073ee417b1f
 const MAKER_FILE = {KEY: [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92], TABLE: 0x20, ENTRY: 0x40, TAG: 0xA0, HEADER: 0xC8, APP_TYPE: 1};
 // Our Scope.upp puts a start code at appAt and the loader image so many bytes behind it: toolchain/package/loader_start.py START_CODE_BYTES.
 const START_CODE_BYTES = 0x80;
-// The name of the model in internal.bin, which an install only reads: ASCII, ended by a zero.
-const MODEL_AT = 0x7D850, MODEL_BYTES = 20;
 const IMAGE_MAGIC = [0x52, 0x4C, 0x44, 0xD2];             // ramloader/src/image_header.rs MAGIC, as it stands in the flash
 const BATTERY_FLOOR_MV = 3500;                            // ramloader/src/battery.rs: the floor of a write
 const ORDER = ["fpga_a", "app", "boot"];                  // the loader takes the bootloader only after the app, in the same start of it
@@ -44,9 +42,6 @@ const needsOwonFile = (internal) => holdsLoaderPackage(internal.subarray(ORIGINA
 
 // The model that internal.bin names, {model, tag}; each null where the field holds no name.
 const identityOf = (internal) => ({model: textAt(internal, MODEL_AT, MODEL_BYTES), tag: tagOf(internal)});
-
-// The scope is whole, only its board has no image of ours.
-const noImageText = (model) => `There is no Re:OWON image for the board of the ${model} yet, so nothing is written to the scope. Take a backup: report.txt comes with it.`;
 
 /* Why neither the install nor the way back writes to the scope of this backup, or null. Behind the update by our Scope.upp no original firmware
    is left that could tell its model to *IDN?, so the model tag in the backup tells it. */
@@ -186,7 +181,8 @@ function wholeFirmware(state) {
    `again`: the clause that says how to go on; it begins "take a new backup into another folder". */
 function stateSentence(state, again) {
   const whole = wholeFirmware(state), labels = (held) => ORDER.filter((area) => state[area] === held).map((area) => AREA_LABEL[area]).join(" and ");
-  if (state.boot === "unknown") return state.noImage ? `${noImageText(state.noImage)} Then switch the scope off and on.` : UNKNOWN_FLASH;
+  if (state.noImage) return `${noImageText(state.noImage)} Then switch the scope off and on.`;
+  if (state.boot === "unknown") return UNKNOWN_FLASH;
   if (whole === "loader") return "The loader runs from the scope's flash. Make the backup.";
   if (whole === "original") return `All three parts of the original firmware are in the flash. ${SWITCH}`;
   if (whole === "ours") {
@@ -201,10 +197,10 @@ function stateSentence(state, again) {
   return `${holds}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${again}.`;
 }
 
-/* The name of a scope whose bootloader the loader does not know because its board is one without an image of ours, or null: the calibration data
-   names such a board and an original app is in its place. */
+/* The name of a scope with the original firmware whose board has no image of ours, or null: the calibration data names such a board, and either all
+   three parts are original or the original app stands behind a bootloader that the loader does not know. */
 async function scopeWithoutImage(session, state) {
-  if (state.boot !== "unknown" || state.app !== "original") return null;
+  if (wholeFirmware(state) !== "original" && !(state.boot === "unknown" && state.app === "original")) return null;
   const names = await session.read("internal", TAG_AT, MODEL_AT + MODEL_BYTES - TAG_AT), tag = textAt(names, 0, TAG_BYTES);
   return tag === null || hasImage(tag) ? null : textAt(names, MODEL_AT - TAG_AT, MODEL_BYTES) ?? tag;
 }

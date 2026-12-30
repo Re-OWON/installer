@@ -53,7 +53,7 @@ function pressStep(s, press) {
   return s.restore.confirmed ? {id: "restore", text: press} : {id: "restoreConfirm", text: RESTORE_NEXT.confirm};
 }
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
-const noImage = (s) => !!s.flash && !!s.flash.noImage;                 // unknown only because the board has no image yet
+const noImage = (s) => !!s.flash && !!s.flash.noImage;                 // the original firmware, on a board that has no image yet
 const unknownText = (s) => (!noImage(s) ? UNKNOWN_FLASH : s.backup === "proven" ? NO_IMAGE_CLOSED : noImageText(s.flash.noImage));
 
 function gates(s) {
@@ -76,7 +76,7 @@ function gates(s) {
       [!singleFiles(s).length, "Remove the files chosen in step 3 first: this step writes only the backup."],
       [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],
       [!owonFileMissing(s), NO_OWON_FILE], [s.restore.confirmed, CONFIRM_RISK]],
-    install: [idle, online, [!unknownFlash(s), unknownText(s)], [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],
+    install: [idle, online, [!unknownFlash(s) && !noImage(s), unknownText(s)], [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],
       [!s.otherBoard, s.otherBoard],
       [Object.keys(s.files).length > 0, NO_RELEASE],
       [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
@@ -221,7 +221,7 @@ function nextStep(s) {
 const STOPS = ["stopped", "otherModel", "otherBoard"];
 const nextHeading = (s) => STOPS.includes(nextStep(s).id) ? "Stopped" : "Next step";
 // A scope that this page installs nothing on, whatever file is chosen.
-const neverInstalls = (s) => unknownFlash(s) || !!s.otherModel || !!s.otherBoard || (!!stockStop(s) && s.stock.kind !== "older");
+const neverInstalls = (s) => unknownFlash(s) || noImage(s) || !!s.otherModel || !!s.otherBoard || (!!stockStop(s) && s.stock.kind !== "older");
 
 // The control that the text of nextStep(s) names: an action of `gates` with a button, "confirm", "displayConfirm" or "restoreConfirm" (the box of a risk), "switch", or null.
 const CONTROL_OF = {connect: "connect", chooseRelease: "chooseRelease", startLoader: "startLoader", loadFiles: "loadFiles", chooseFiles: "chooseRelease", chooseBoot: "chooseRelease",
