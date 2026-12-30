@@ -31,7 +31,7 @@ const MODELS = [
 const rowOf = (model) => MODELS.find((row) => row.model === model) ?? null;
 const installs = (row) => core.hasImage(row.tag);
 
-const UNTRIED = (model) => `The ${model} has not been tried on a real scope yet.`;
+const UNTRIED = (model) => `This installer has not been tried on a real ${model} yet.`;
 const NO_IMAGE = (model) => `${wayBack.noImageText(model)} The report helps us and does not hold the serial number. ` +
   "Keep the backup for yourself: it holds the original firmware and the serial number.";
 

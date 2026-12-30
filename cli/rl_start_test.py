@@ -367,7 +367,7 @@ def test_a_model_that_was_not_tried_is_told_before_the_stream_and_started():
         with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
             run, stock, _ = run_stock(tmp, loader, idn=f"OWON,{model},0001,{version}")
             assert run.returncode == 0, run.stderr
-            note = run.stdout.index(f"The {model} has not been tried on a real scope yet.")
+            note = run.stdout.index(f"This installer has not been tried on a real {model} yet.")
             assert note < run.stdout.index("stream: ") and (lvds in run.stdout) == board, run.stdout
             assert bytes(stock.received) == b"*IDN?:MODel?" + expected_stream(tmp), len(stock.received)
 

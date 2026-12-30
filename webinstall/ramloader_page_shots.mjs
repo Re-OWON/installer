@@ -11,7 +11,7 @@ import RL from "./rl_page_state.js";
 import RLSession from "../common/rl_session.js";
 import RLStart from "../common/rl_start.js";
 import {makeImage} from "../common/rl_start_fake.mjs";
-import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin, loaderPackageOf, tagField} from "./ramloader_page_rig.mjs";
+import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin, loaderPackageOf, tagField, otherBoardOf} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome, ...only] = process.argv.slice(2);
 const source = readFileSync(htmlPath, "utf8"), PIN = /^const LOADER_PIN = '(.*)';$/m.exec(source)[1];
@@ -51,6 +51,13 @@ async function stockPage(idn) {
   const rig = await newUnit();
   rig.startsFromStock(idn && {idn: new TextEncoder().encode(idn)});
   const p = await page(undefined, rig);
+  await p.ok(p.c.connect());
+  return p;
+}
+
+// A scope whose board has no Re:OWON image yet, the loader running, connected.
+async function noImagePage() {
+  const p = await page(undefined, await originalUnit(otherBoardOf("HDS2102S", "HDS2102S_LS")));
   await p.ok(p.c.connect());
   return p;
 }
@@ -163,6 +170,9 @@ const BUILDERS = {
   "13_original_found": async () => { const p = await page(undefined, await originalUnit()); await p.ok(p.c.connect()); return p.c.state; },
   "original_older": async () => { const p = await stockPage("OWON,HDS307S,1,V8.5.0"); await p.ok(p.c.checkUpdate(fileOf("Scope.upp", new Uint8Array(300)))); return p.c.state; },
   "original_newer": async () => (await stockPage("OWON,HDS307S,1,V9.0.0")).c.state,
+  "no_image_before_the_start": async () => (await stockPage("OWON,HDS2102S,1,V4.7.1")).c.state,
+  "no_image_before_the_backup": async () => (await noImagePage()).c.state,
+  "no_image_backup_saved": async () => { const p = await noImagePage(); await p.ok(p.c.backupFolder(new MemDir())); return p.c.state; },
   "24_stock_firmware_connected": async () => (await stockPage()).c.state,
   "27_file_chosen": async () => { const p = await stockPage(); await p.ok(p.c.chooseRelease(releaseFile())); return p.c.state; },
   "28_file_refused": async () => {

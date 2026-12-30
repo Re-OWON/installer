@@ -256,7 +256,8 @@ test("start original: a loader port the browser does not list asks for a second 
 
 // ---- a scope whose board has no Re:OWON image yet, and report.txt with the answers of the original firmware
 const NO_IMAGE = "There is no Re:OWON image for the board of the HDS2102S yet, so nothing is written to the scope. Take a backup: report.txt comes with it.";
-const SAVED = "The backup is saved. Nothing was written to the scope: switch it off and on, it then starts the original firmware.";
+const SAVED = "The backup is saved. Nothing was written to the scope: switch it off and on, it then starts the original firmware. " +
+  "You can send us report.txt: see INSTALL.md.";
 const SERIAL = "12345678";
 
 // The page behind the start from the original firmware and the second Connect.
@@ -284,7 +285,7 @@ test("start original: a scope whose board has no image yet is told to take a bac
   const dir = new MemDir();
   ok(await rig.run(c.backupFolder(dir)));
   same(RL.nextStep(c.state), {id: "noImage", text: SAVED});
-  blockedWith(await c.install(), NO_IMAGE);
+  blockedWith(await c.install(), "There is no Re:OWON image for the board of this scope yet.");
   same(linesOf(dir.files.get("report.txt")).slice(1, 6), [`*IDN?: OWON,HDS2102S,(serial number removed),V4.7.1`, ":MODel?: HDS2102S_LS", "Version: V4.7.1",
     "Model tag: HDS2102S_LS", "Model text: HDS2102S"]);
   assert.equal(await unit.query("bytes", {area: "internal", offset: 0, length: 0x80000}), before);
