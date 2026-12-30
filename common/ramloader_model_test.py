@@ -549,10 +549,11 @@ def test_refused_boot_ends_an_open_check_only_on_a_layout_that_is_not_ours():
 
 
 def test_write_gate_names_the_battery_reading_a_dead_chip_and_a_busy_bus():
-    """engine/mod.rs battery_ok; stream.rs write_gate: chips_ok, the ids of the chip and of both flash chips, after the proof, before the layout."""
+    """engine/mod.rs battery_ok; stream.rs write_gate: chips_ok, the ids of the chip and of the flash chip of the area, after the proof, before the
+    layout."""
     for name, value, area, expected in (("battery_mv", 3400, "drive", ("BatteryLow", 3400)), ("chip_id", 0, "app", ("FlashFault", 0)),
-                                        ("jedec_drive", bytes([0xEF, 0x40, 0x17]), "app", ("FlashFault", 0xD0EF4017)),
-                                        ("jedec_fpga", bytes([0xC8, 0x40, 0x14]), "drive", ("FlashFault", 0xF0C84014)),
+                                        ("jedec_drive", bytes([0xEF, 0x40, 0x17]), "drive", ("FlashFault", 0xD0EF4017)),
+                                        ("jedec_fpga", bytes([0xC8, 0x40, 0x14]), "fpga_b", ("FlashFault", 0xF0C84014)),
                                         ("spi1_quiet", False, "app", ("BusBusy", 0))):
         port, session = proven_session()
         data = {"app": app_blob, "drive": blob, "fpga_b": fpga_blob}[area](900, 96)
@@ -560,6 +561,22 @@ def test_write_gate_names_the_battery_reading_a_dead_chip_and_a_busy_bus():
         setattr(port.model.unit, name, value)
         assert refusal(session, "WRITE", chunk(area, 0, data, data)) == expected, name
         assert port.model.checked and not port.model.erased
+
+
+def test_a_write_asks_no_flash_chip_of_another_area_and_commit_asks_both():
+    """engine/mod.rs chips_ok: a scope with a dead drive chip takes an app and an FPGA image, one with a dead FPGA flash an app and drive files;
+    COMMIT replaces the bootloader of neither."""
+    for name, detail, others in (("jedec_drive", 0xD0FFFFFF, (("app", app_blob), ("fpga_a", fpga_blob))),
+                                 ("jedec_fpga", 0xF0FFFFFF, (("app", app_blob), ("drive", blob)))):
+        port, session = proven_session()
+        setattr(port.model.unit, name, bytes([0xFF] * 3))
+        for area, make in others:
+            data = make(900, 98)
+            session.write_area(area, data)
+            assert port.model.unit.bytes_of(area, 0, len(data)) == data, (name, area)
+        image = boot_blob(3000)
+        session.stream("BOOT", "boot", 0, 0, image)
+        assert refusal(session, "COMMIT", struct.pack("<II", len(image), zlib.crc32(image))) == ("FlashFault", detail), name
 
 
 def test_equal_image_is_not_read_back():

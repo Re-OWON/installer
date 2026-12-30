@@ -166,9 +166,9 @@ The rules:
 
 - WRITE is refused unless a CHECK of the **same** `(area, start, total_length, total_crc)` passed in this
   session (`NotChecked`), the battery reading is at or above the flash floor (`BatteryLow`), the backup
-  proof was accepted (`NotReady`), the chip answers (`FlashFault`), the SPI1 bus is quiet (`BusBusy`) and both flash chips
-  fit: the third byte of the FPGA flash id names a size of 2 MB or more (`0x15` to `0x1F`), and the drive is a chip the loader
-  opens (`C22017`, `C84017`); else `FlashFault` with the chip and its id. COMMIT asks for the same, so a scope with another
+  proof was accepted (`NotReady`), the chip answers (`FlashFault`), the SPI1 bus is quiet (`BusBusy`) and the flash chip
+  that the area lies in fits (the areas of the internal flash ask neither, so a scope with a dead drive still takes an app): the third byte of the FPGA flash id names a size of 2 MB or more (`0x15` to `0x1F`), and the drive is a chip the loader
+  opens (`C22017`, `C84017`); else `FlashFault` with the chip and its id. COMMIT asks for both chips, so a scope with another
   chip is refused before its bootloader is replaced. A drive the loader does not open fails every read, with the same detail.
   The area rule, range and unfreeze flag are the area table's (`ReadOnly`, `OutOfRange`). A WRITE consumes
   its CHECK: a second WRITE of the same stream needs its own CHECK first (no CHECK outlives a WRITE
@@ -228,7 +228,7 @@ COMMIT replaces it ("Over the original bootloader" below).
   bootloader. Any other file is `NotReady` and nothing is left to commit.
 - COMMIT is refused without a whole image or while a stream is open (`WrongPhase`), with another length or CRC-32
   (`CrcMismatch`), without the backup proof, while another area is unfinished or the app is not valid by its record
-  (`NotReady`), below the battery floor (`BatteryLow`), with a wrong flash chip or a busy SPI1 bus (as WRITE), and when the loader's own code in RAM is not the one of its start
+  (`NotReady`), below the battery floor (`BatteryLow`), with either flash chip wrong or a busy SPI1 bus, and when the loader's own code in RAM is not the one of its start
   (`ImageChanged`).
 - After the reply `swap` writes: page 0 first gets the vectors of the app, then the pages that differ, page 0
   last. A power cut leaves the old bootloader, a page 0 that starts the app, or the new bootloader; nothing starts

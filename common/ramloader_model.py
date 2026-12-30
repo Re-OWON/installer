@@ -414,7 +414,7 @@ class LoaderModel:
         if not self.proven or self.unfinished - {"boot"} or not self.unit.starts_alone(self.layout()):
             raise Refusal("NotReady")
         self.battery_ok()
-        self.chips_ok()
+        self.chips_ok("spi1", "spi0")
         if self.image_changed:
             raise Refusal("ImageChanged", self.image.read_only_crc ^ 1)
         self.checked = None                      # engine/mod.rs forget_check: a WRITE behind this needs its CHECK again
@@ -426,16 +426,18 @@ class LoaderModel:
         if self.unit.battery_mv < FLOOR_MV:
             raise Refusal("BatteryLow", self.unit.battery_mv)
 
-    def chips_ok(self):
-        """engine/mod.rs chips_ok, spi_flash.rs chip_fits: the detail is the mark of the chip and its id."""
+    def chips_ok(self, *spaces):
+        """engine/mod.rs chips_ok, spi_flash.rs chip_fits: a WRITE asks the chip of its area, COMMIT both; the detail is the mark of the chip and
+        its id."""
         unit = self.unit
         if unit.chip_id == 0:
             raise Refusal("FlashFault")
         if not unit.spi1_quiet:
             raise Refusal("BusBusy")
         fpga_fits = unit.jedec_fpga[2] < 32 and 1 << unit.jedec_fpga[2] >= SPI1_SIZE
-        for mark, jedec, fits in ((0xF0, unit.jedec_fpga, fpga_fits), (0xD0, unit.jedec_drive, int.from_bytes(unit.jedec_drive, "big") in DRIVE_IDS)):
-            if not fits:
+        drive_fits = int.from_bytes(unit.jedec_drive, "big") in DRIVE_IDS
+        for space, mark, jedec, fits in (("spi1", 0xF0, unit.jedec_fpga, fpga_fits), ("spi0", 0xD0, unit.jedec_drive, drive_fits)):
+            if space in spaces and not fits:
                 raise Refusal("FlashFault", int.from_bytes(bytes([mark]) + jedec, "big"))
 
     def run_commit(self):
@@ -558,7 +560,7 @@ class LoaderModel:
         self.battery_ok()
         if not self.proven or (name == "app" and not self.unit.bootloader_starts() and self.unit.starts_alone("ours")):
             raise Refusal("NotReady")
-        self.chips_ok()
+        self.chips_ok("spi1" if name in FPGA_SLOTS else "spi0" if name == "drive" else "internal")
         if self.layout() != "ours" or (rule == W.ACCESS_UNITS_FLAG and not flags & W.UNFREEZE):
             raise Refusal("ReadOnly")
 

@@ -326,18 +326,18 @@ impl<'a, D: Device> Engine<'a, D> {
         }
     }
 
-    /// The chip answers, nobody else drives the bus of the FPGA flash, and both flash chips hold
-    /// their areas. Every WRITE and the COMMIT ask for both, whatever they write: an install begins
-    /// with the bootloader, and a scope whose chips do not take the rest must keep the old one.
-    fn chips_ok(&mut self) -> Result<(), Refuse> {
+    /// The chip answers, nobody else drives the bus of the FPGA flash, and the flash chips of
+    /// `spaces` hold their areas. A WRITE asks the chip it writes to: a scope with a dead drive
+    /// still takes an app. The COMMIT asks both: an install begins with the bootloader, and a scope
+    /// whose chips do not take the rest must keep the old one.
+    fn chips_ok(&mut self, spaces: &[Space]) -> Result<(), Refuse> {
         if self.device.chip_id() == 0 {
             return Err(refuse(Reason::FlashFault, 0));
         }
         if !self.device.spi1_quiet() {
             return Err(refuse(Reason::BusBusy, 0));
         }
-        self.chip_ok(Space::Spi1)?;
-        self.chip_ok(Space::Spi0)
+        spaces.iter().try_for_each(|&space| self.chip_ok(space))
     }
 
     fn chip_ok(&mut self, space: Space) -> Result<(), Refuse> {

@@ -377,10 +377,10 @@ pub(super) fn put_chip(unit: &mut Fake, space: Space, id: [u8; 3]) {
     }
 }
 
-/// Writes behind the end of a small chip wrap to its start: the image there would be gone. Either
-/// chip stops the WRITE of every area, also of one that lies in the other chip.
+/// Writes behind the end of a small chip wrap to its start: the image there would be gone. A WRITE
+/// asks the chip it writes to and no other: a scope with a dead drive takes an app and an FPGA image.
 #[test]
-fn no_area_is_written_on_a_unit_with_a_wrong_flash_chip() {
+fn a_write_is_refused_for_a_wrong_chip_of_its_own_area_only() {
     let app = app_image(PAGE + 16);
     for (area, img) in spi_streams().into_iter().chain([(Area::App, app)]) {
         for (space, id, detail) in WRONG_CHIPS {
@@ -389,6 +389,11 @@ fn no_area_is_written_on_a_unit_with_a_wrong_flash_chip() {
             assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
             put_chip(eng.device_mut(), space, id);
             let sent = Sent::write(area, &img);
+            if areas::geometry(area).space != space {
+                let written = sent.rest(&mut eng, 0).map(|p| p.stage);
+                assert_eq!(written, Ok(Stage::Done), "{area:?} {id:02X?}");
+                continue;
+            }
             let refused = Err((Reason::FlashFault, detail));
             assert_eq!(sent.piece(&mut eng, 0), refused, "{area:?} {id:02X?}");
             assert!(eng.unfinished.is_empty(), "{area:?} {id:02X?}");

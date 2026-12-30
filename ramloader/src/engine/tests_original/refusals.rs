@@ -51,15 +51,23 @@ fn each_stream_needs_the_battery_the_proof_a_live_chip_and_a_quiet_bus() {
     }
 }
 
+/// The app and the bootloader lie in the internal flash: the way back does not stop between them
+/// over a flash chip that neither is written to.
 #[test]
-fn an_fpga_flash_that_does_not_answer_is_a_flash_fault_for_the_original_image() {
+fn only_the_original_fpga_image_asks_a_flash_chip_and_only_its_own() {
     let backup = Backup::new();
-    let mut eng = before(&backup, 0);
-    let [fpga, ..] = backup.streams();
-    fpga.check(&mut eng).unwrap();
-    eng.device_mut().jedec_fpga = [0xFF; 3];
-    assert_eq!(fpga.all(&mut eng, true), Err((Reason::FlashFault, 0xF0FF_FFFF)));
-    assert!(no_ops(&mut eng));
+    for (nr, sent) in backup.streams().into_iter().enumerate() {
+        let mut eng = before(&backup, nr);
+        sent.check(&mut eng).unwrap();
+        eng.device_mut().jedec_drive = [0xFF; 3];
+        eng.device_mut().jedec_fpga = [0xFF; 3];
+        if sent.area == Area::FpgaA {
+            assert_eq!(sent.all(&mut eng, true), Err((Reason::FlashFault, 0xF0FF_FFFF)));
+            assert!(no_ops(&mut eng));
+            eng.device_mut().jedec_fpga = Fake::new().jedec_fpga;
+        }
+        assert_eq!(sent.all(&mut eng, true), DONE, "stream {nr}");
+    }
 }
 
 /// The CHECK must be of the same area, length and CRC. (The start of each stream is fixed.) Of the

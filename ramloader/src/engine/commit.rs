@@ -12,7 +12,7 @@ use crate::bootwrite::{BOOTLOADER_MAX, stack_pointer_ok};
 use crate::crc;
 use crate::flash::{BootFlash, FlashFault};
 use crate::formats::{self, Layout};
-use crate::layout::{self, APP_BASE, FLASH_BASE, Grant, PAGE};
+use crate::layout::{self, APP_BASE, FLASH_BASE, Grant, PAGE, Space};
 use crate::protocol::{Area, Chunk, Progress, Reason, Reply, Stage};
 use crate::swap;
 
@@ -163,7 +163,7 @@ impl<D: Device> Engine<'_, D> {
         }
         self.may_replace()?;
         self.battery_ok()?;
-        self.chips_ok()?;
+        self.chips_ok(&[Space::Spi1, Space::Spi0])?;
         self.image_intact()?;
         // the write changes the flash that an earlier CHECK compared its windows with
         self.forget_check();

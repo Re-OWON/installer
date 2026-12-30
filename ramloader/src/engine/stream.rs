@@ -275,7 +275,7 @@ impl<'a, D: Device> Engine<'a, D> {
         if loses_the_start {
             return Err(refuse(Reason::NotReady, 0));
         }
-        self.chips_ok()?;
+        self.chips_ok(&[spec.space])?;
         if shape == Shape::OriginalBoot {
             return self.original_boot_gate(equal).map(|()| equal);
         }
