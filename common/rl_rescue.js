@@ -30,11 +30,13 @@ const NOTHING_TO_DO = "The loader does not stand in the place of the original ap
 const OTHER_APP = "The loader wants another app than the one this program knows: the two differ in version, nothing was written.";
 const NOT_THE_FILE = (name) => `${name} is not OWON's update file with the app of the original firmware (the Scope.upp of Re:OWON is not it either): nothing is sent.`;
 
-// A rescue that did not end well. `left`: one of LEFT; the message ends with what the caller's `howOn` says for it.
+const isFlashFault = (err) => err instanceof Refused && REASONS[err.reason] === "FlashFault";
+// What happened. The advice of a refusal can be to start the loader again: it is told only where the scope may be switched off.
+const whyOf = (err, left) => err instanceof LinkLost || err instanceof Refused && left !== LEFT.LOADER && !isFlashFault(err) ? `${err.fact}.` : err.message;
+// A rescue that the Failure `err` ended. `left`: one of LEFT; the message ends with what the caller's `howOn` says for it.
 class RescueStopped extends Failure {
-  constructor(why, left, howOn) { super(`${why} ${LEFT_TEXT[left]} ${howOn[left]}`); this.left = left; }
+  constructor(err, left, howOn) { super(`${whyOf(err, left)} ${LEFT_TEXT[left]} ${howOn[left]}`); this.left = left; }
 }
-const whyOf = (err) => err instanceof LinkLost ? `${err.fact}.` : err.message;
 
 // Whether the whole original app is in the flash.
 const holdsOriginalApp = async (session) => await session.crc("app", ORIGINAL_APP.start, ORIGINAL_APP.length) === ORIGINAL_APP.crc32;
@@ -82,7 +84,7 @@ async function findAgain(session) {
 /* After a lost link or session: true when the whole app is in the flash, false when the same write can go again. The loader forgot the proof at this HELLO,
    and it takes the old one only while no page was written; without its proof only the repeat of the last step is open. */
 async function writtenAfterAll(session, lost, howOn) {
-  const stopped = (left) => new RescueStopped(whyOf(lost), left, howOn);
+  const stopped = (left) => new RescueStopped(lost, left, howOn);
   try {
     const {ownCopy} = await findAgain(session);
     if (await holdsOriginalApp(session)) return true;
@@ -121,11 +123,11 @@ async function putBack(session, app, {howOn, onWrite, onFault}) {
         if (await writtenAfterAll(session, err, howOn)) return DONE;
         reconnects += 1;
         if (reconnects <= TOOL.RECONNECTS) continue;
-      } else if (err instanceof Refused && REASONS[err.reason] === "FlashFault") {
+      } else if (isFlashFault(err)) {
         faults += 1;
         if (faults % FAULTS_UNTIL_TOLD) continue;                      // in the same session, so the proof still holds
       }
-      const stopped = new RescueStopped(whyOf(err), await leftNow(session), howOn);
+      const stopped = new RescueStopped(err, await leftNow(session), howOn);
       if (stopped.left !== LEFT.NOTHING_STARTS || !(await onFault(stopped.message))) throw stopped;
       reconnects = 0;
     }

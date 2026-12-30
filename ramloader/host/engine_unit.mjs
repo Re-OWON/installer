@@ -64,6 +64,12 @@ function framed(frame, payload) {
   return Buffer.concat([head, tail]);
 }
 
+// Whether a CHECK, WRITE or BOOT frame ends its stream.
+function isLastPiece(frame) {
+  const at = PAYLOAD_AT + 6, piece = frame.length - PAYLOAD_AT - PIECE_HEAD - CRC_BYTES;
+  return frame.readUInt32LE(at) + piece === frame.readUInt32LE(at + 4);
+}
+
 /** One run of the program on the files of `dir`. */
 class Loader {
   constructor(program, dir) {
@@ -135,6 +141,7 @@ export class EngineUnit {
     await this.op_stop();
     for (const [name, bytes] of Object.entries(this.chips)) writeFileSync(join(this.dir, name), bytes);
     this.settings = {...SETTINGS}; this.changes = []; this.executed = {}; this.previous = null; this.gone = false;
+    this.lastWriteS = 0;
     this.image = null; this.areaLengths = {}; this.hangAfterCommit = this.noImageKind = false;
     this.readGlitches = []; this.streamGlitches = [];
     this.saveSettings();
@@ -166,6 +173,7 @@ export class EngineUnit {
     const switches = {
       image: (v) => { this.image = v; },
       area_lengths: (v) => { this.areaLengths = v; },         // a unit with smaller chips: HELLO names these lengths, the loader serves the rest as before
+      last_write_s: (v) => { this.lastWriteS = v; },          // the seconds the loader needs for the last piece of a WRITE; its reply comes behind them
       hang_after_commit: (v) => { this.hangAfterCommit = v; }, no_image_kind: (v) => { this.noImageKind = v; },
       commit_fault: (v) => this.set("commit_fault", v ? "9" : "none"), image_changed: (v) => this.set("image", v ? "changed" : "intact"),
     };
@@ -226,6 +234,7 @@ export class EngineUnit {
     const replies = await this.loader.deliver(frame), changes = this.loader.changes.splice(0);
     this.changes.push(...changes);
     this.unanswered = replies.length === 0;
+    if (name === "WRITE" && !repeated && isLastPiece(frame)) this.busyUntil = Math.max(this.t, this.busyUntil) + this.lastWriteS;
     this.take(replies, frame);
     if (name === "COMMIT" && !repeated && replies[4] !== ERROR_KIND) {
       this.busyUntil += this.bootWriteS;

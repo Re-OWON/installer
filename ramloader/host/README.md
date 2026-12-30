@@ -25,6 +25,7 @@ may be stopped at any time and started again on the same files.
 | `image` | `intact`, or `changed`: the CRC unit answers wrong for the bytes of the loader image | `intact` |
 | `cut` | `none`, or `N before`, `N half`, `N after`: the power goes at erase or program N of the flash, counted from 0 at the start of the program, over WRITE and COMMIT. The request it falls into has no reply (that of a COMMIT is sent before its first erase). An N that is over already does nothing | `none` |
 | `commit_fault` | `none`, or `N`: from erase or program N (from 0) of a COMMIT on, each one is a flash fault and changes nothing | `none` |
+| `page_fault` | `none`, or the address of a page of the internal flash, `0x` for hexadecimal: each erase and program in it is a flash fault and changes nothing | `none` |
 
 stderr has `served N replied M unfinished A` at the start and after each piece of input. N and M are all bytes so
 far, so a host knows when no reply will come; A is the codes of the areas the engine calls unfinished, with commas, or `-`.

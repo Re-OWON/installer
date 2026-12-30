@@ -183,7 +183,7 @@ async function restoreState(binding, path, again, deadlineS) {
 const RESCUE_AGAIN = {
   [RLRescue.LEFT.LOADER]: "Run the same command again with a new folder.",
   [RLRescue.LEFT.NOTHING_STARTS]: "Leave it on USB power and run the same command again.",
-  [RLRescue.LEFT.NOT_KNOWN]: "Leave it on USB power, wait 3 minutes and run the same command again.",
+  [RLRescue.LEFT.NOT_KNOWN]: "Leave it on USB power, wait 3 minutes and run the same command again with a new folder.",
 };
 const leftText = (left) => `${RLRescue.LEFT_TEXT[left]} ${RESCUE_AGAIN[left]}`;
 
@@ -191,8 +191,8 @@ const leftText = (left) => `${RLRescue.LEFT_TEXT[left]} ${RESCUE_AGAIN[left]}`;
 class RescueSteps {
   constructor() { this.left = null; }
 
-  hear({what, done, total, mustRepeat}) {
-    if (what === "own-copy" && mustRepeat) this.left = RLRescue.LEFT.NOTHING_STARTS;
+  hear({what, done, total}) {
+    if (what === "own-copy") this.left = RLRescue.LEFT.NOTHING_STARTS;
     else if (what === "check" && done === total) this.left = RLRescue.LEFT.NOT_KNOWN;            // the first piece of its WRITE is the next request
   }
 
@@ -218,18 +218,21 @@ async function rescueBackup(session, dir) {
 }
 
 async function rescue(session, options, _input, dir) {
-  const ownCopy = await RLRescue.needed(session);
-  if (ownCopy === null) return RLRescue.DONE;
-  session.progress({what: "own-copy", mustRepeat: ownCopy.mustRepeat});
-  if (ownCopy.mustRepeat) console.log(RLRescue.LEFT_TEXT[RLRescue.LEFT.NOTHING_STARTS]);
-  const files = ownCopy.mustRepeat ? null : await rescueBackup(session, dir), keyboard = new Keyboard(session.host.signal);
+  const mustRepeat = session.hello.ownCopy?.mustRepeat === true, keyboard = new Keyboard(session.host.signal);
+  const nothingStarts = () => session.progress({what: "own-copy"});
   try {
-    const app = await askForApp(keyboard, options["owon-file"]);
+    if (mustRepeat) { nothingStarts(); console.log(RLRescue.LEFT_TEXT[RLRescue.LEFT.NOTHING_STARTS]); }
+    if (await RLRescue.needed(session) === null) return RLRescue.DONE;
+    const files = mustRepeat ? null : await rescueBackup(session, dir), app = await askForApp(keyboard, options["owon-file"]);
     if (files) await RLRescue.present(session, files, dir);
     return await RLRescue.putBack(session, app, {
       howOn: RESCUE_AGAIN, onWrite: () => console.log(RLRescue.STAY_ON),
-      onFault: async (text) => await keyboard.line(`${text}\nOr press Enter now: this program then writes it again.`) !== null,
+      onFault: async (text) => { nothingStarts(); return await keyboard.line(`${text}\nOr press Enter now: this program then writes it again.`) !== null; },
     });
+  } catch (err) {
+    // nothing was sent, but a scope in which nothing starts must stay on all the same
+    if (!mustRepeat || !(err instanceof RLWire.Failure) || err instanceof RLRescue.RescueStopped) throw err;
+    throw new RLRescue.RescueStopped(err, RLRescue.LEFT.NOTHING_STARTS, RESCUE_AGAIN);
   } finally { keyboard.close(); }
 }
 
@@ -248,7 +251,8 @@ async function saveBackup(session, asked, dir) {
 
 // The loader replies to RESET before the end; a lost link does not tell whether it had the request.
 async function restart(session) {
-  const missing = await session.missingToStart();
+  const missing = await session.missingToStart(), {ownCopy} = session.hello;
+  if (ownCopy && (ownCopy.mustRepeat || missing !== null)) throw new RLWire.Failure(`The scope was not restarted. ${rescueHint(session)}`);
   if (missing !== null) {
     throw new RLWire.Failure(`The scope was not restarted, because ${RLSession.AREA_LABEL[missing]} in it is missing or not whole: ${RLSession.switchOffClause(missing)}.`);
   }

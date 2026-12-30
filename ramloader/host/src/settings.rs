@@ -28,6 +28,9 @@ pub struct Settings {
     /// From this erase or program of a COMMIT on, counted from 0, each one is a flash fault and
     /// changes nothing.
     pub commit_fault: Option<usize>,
+    /// The page of the internal flash at this address takes no erase and no program: each one is a
+    /// flash fault and changes nothing.
+    pub page_fault: Option<u32>,
 }
 
 impl Default for Settings {
@@ -38,6 +41,7 @@ impl Default for Settings {
             image: ImageBytes::Intact,
             cut: None,
             commit_fault: None,
+            page_fault: None,
         }
     }
 }
@@ -84,6 +88,8 @@ impl Settings {
             ("commit_fault", [operation]) => {
                 self.commit_fault = Some(operation.parse().ok()?);
             }
+            ("page_fault", ["none"]) => self.page_fault = None,
+            ("page_fault", [address]) => self.page_fault = Some(number(address)?),
             _ => return None,
         }
         Some(())
@@ -105,7 +111,7 @@ mod tests {
     #[test]
     fn every_setting_is_read_and_a_missing_one_keeps_its_default() {
         let text = "battery_mv = 3400\nchip_id = 0xAB\n\nimage = changed\ncut = 7 half\n\
-            commit_fault = 3";
+            commit_fault = 3\npage_fault = 0x0800C800";
         let cut = Some(Cut { operation: 7, torn: Torn::Half });
         let expected = Settings {
             battery_mv: Some(3400),
@@ -113,6 +119,7 @@ mod tests {
             image: ImageBytes::Changed,
             cut,
             commit_fault: Some(3),
+            page_fault: Some(0x0800_C800),
         };
         assert_eq!(Settings::parse(text), Ok(expected));
         let no_reading = Settings { battery_mv: None, ..Settings::default() };

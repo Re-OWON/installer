@@ -26,6 +26,8 @@ struct Chips {
     changes: Vec<Op>,
     /// From this operation of `fake` on, each one is a flash fault.
     fault_at: Option<usize>,
+    /// The page of the internal flash that takes nothing.
+    page_fault: Option<u32>,
     /// The state of the CRC unit after the read-only bytes of the loader image.
     image_state: u32,
     image: ImageBytes,
@@ -50,9 +52,11 @@ impl Chips {
         }
     }
 
-    /// Whether the settings ask for a flash fault now. It stays: the engine tries a page again.
-    fn faulty(&self) -> bool {
-        self.fault_at.is_some_and(|at| at <= self.fake.ops.len())
+    /// Whether the settings ask for a flash fault at `addr` now. It stays: the engine tries a page
+    /// again.
+    fn faulty(&self, space: Space, addr: u32) -> bool {
+        let of_the_page = space == Space::Internal && self.page_fault == Some(addr & !(PAGE - 1));
+        of_the_page || self.fault_at.is_some_and(|at| at <= self.fake.ops.len())
     }
 
     /// Puts what the engine changed into the files. Without the file write it is a flash fault, so
@@ -100,6 +104,7 @@ impl HostUnit {
             power_gone: Rc::default(),
             changes: Vec::new(),
             fault_at: None,
+            page_fault: None,
             image_state: crc_unit.crc_state(),
             image: ImageBytes::Intact,
         };
@@ -110,6 +115,7 @@ impl HostUnit {
         self.chips.fake.battery_mv = settings.battery_mv;
         self.chips.fake.chip_id = settings.chip_id;
         self.chips.image = settings.image;
+        self.chips.page_fault = settings.page_fault;
         let done = self.chips.fake.ops.len();
         let cut = settings.cut.filter(|cut| done <= cut.operation);
         self.chips.fake.cut = cut.map(|cut| (cut.operation, cut.torn));
@@ -152,14 +158,14 @@ impl BootFlash for Chips {
         self.fake.word(address)
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
-        if self.faulty() {
+        if self.faulty(Space::Internal, page) {
             return Err(FlashFault);
         }
         let done = BootFlash::erase(&mut *self.fake, page);
         self.store(done)
     }
     fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
-        if self.faulty() {
+        if self.faulty(Space::Internal, address) {
             return Err(FlashFault);
         }
         let done = BootFlash::program(&mut *self.fake, address, word);
@@ -195,10 +201,16 @@ impl Memories for HostUnit {
         Ok(())
     }
     fn erase(&mut self, space: Space, addr: u32) -> Result<(), FlashFault> {
+        if self.chips.faulty(space, addr) {
+            return Err(FlashFault);
+        }
         let done = Memories::erase(&mut self.chips.fake, space, addr);
         self.chips.store(done)
     }
     fn program(&mut self, space: Space, addr: u32, data: &[u8]) -> Result<(), FlashFault> {
+        if self.chips.faulty(space, addr) {
+            return Err(FlashFault);
+        }
         let done = Memories::program(&mut self.chips.fake, space, addr, data);
         self.chips.store(done)
     }
