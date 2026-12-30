@@ -14,7 +14,7 @@ description = "Host tests that the RAM loader's own copies of the flash map, for
 ramloader = { path = "../ramloader" }
 boot = { package = "hds307s-boot", path = "../firmware/mcu/boot" }   # layout, app, crc and link.x
 app = { path = "../firmware/mcu/app" }                # low_battery
-fpgamap = { path = "../firmware/mcu/fpgamap" }        # image, spi1bus
+fpgamap = { path = "../firmware/mcu/fpgamap" }        # image, spi1bus, adc_side
 settings = { path = "../firmware/mcu/settings" }      # loader_image
 drivers = { path = "../firmware/mcu/drivers" }        # adc, drive_flash
 # tests/cdc: the register model of `usbd` and the reference device (usb-device + usbd-serial)
