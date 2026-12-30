@@ -22,7 +22,7 @@ from loader_on_pty import made_up_app  # noqa: E402
 from rl_session_rig import make_upp  # noqa: E402
 
 
-TOOL_FILE = re.compile(r"(rl_|reowon|stock_).*\.m?js")
+TOOL_FILE = re.compile(r"(adc_start|rl_|reowon|stock_).*\.m?js")
 
 
 def loader_image(length=1000):

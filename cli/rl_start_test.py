@@ -411,22 +411,24 @@ def test_a_start_with_a_backup_leaves_a_report_without_the_serial_number():
 
 
 def test_a_start_with_a_backup_on_the_board_with_the_adc_link_reports_the_link():
-    """The fault: the owner of a scope with a broken ADC link sends a report that does not say what the link does. Runs for the 20 s of the reading."""
+    """The fault: the owner of a scope with a broken ADC link sends a report that does not say what the link does. Runs for about 50 s, the time of the reading."""
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(running_unit()) as loader:
         port, folder = os.path.join(tmp, "loader"), os.path.join(tmp, "backup")
         with PtyStarter(lambda: os.symlink(loader.path, port), registers={5: 0x0100, 225: 5}) as starter:
             run = whole_tool(tmp, [[starter.path, "5345", "1235"], [port, "5345", "1236"]], "--backup", folder)
         assert run.returncode == 0, run.stderr
-        assert "Reading the link to the ADC for report.txt. This takes about 20 seconds." in run.stdout, run.stdout
+        assert "Reading the link to the ADC for report.txt. This takes about 20 seconds." in run.stdout and "This takes about 40 seconds." in run.stdout, run.stdout
         with open(os.path.join(folder, "report.txt")) as f:
             section = f.read().split("\nADC link: ")[1]
-        assert "\nREG? 5 -> %REG 5 100\n" in section and section.count("\nREG? 225 -> %REG e1 5") == 50, section
+        assert "\nREG? 5 -> %REG 5 100\n" in section and section.count("\nREG? 225 -> %REG e1 5") == 67, section
+        assert "\nGood delays: none. Locked, but not good: 0, 1, 2, 3, 4, 5, 6, 7.\n" in section, section
         assert "\nlane 7 of group B: stuck at 0\n" in section and starter.registers[228] == 0x827D, section
         assert "\nState of the scope part: off.\n" in section and "SCReen" not in section, section
 
 
 def test_a_stop_while_the_lanes_are_tested_puts_the_test_pattern_and_the_lane_pick_back():
-    """The fault: Ctrl-C leaves the ADC with a pattern on which every start of its link fails. Runs for the 20 s of the reading."""
+    """The fault: Ctrl-C leaves the ADC with a pattern on which every start of its link fails. Runs for about 50 s, the time of the reading;
+    the 9 starts of the ADC before the lane test are 83 lines each."""
     with tempfile.TemporaryDirectory() as tmp:
         tool, folder = [], os.path.join(tmp, "backup")
         registers = {5: 0x0100, 225: 5}
@@ -440,7 +442,7 @@ def test_a_stop_while_the_lanes_are_tested_puts_the_test_pattern_and_the_lane_pi
                     run.kill()
         assert (run.returncode, told) == (1, "Stopped: the loader was not started, the scope runs as before.\n"), (run.returncode, told)
         assert [registers[n] for n in (228, 229, 226)] == [0x827D, 0x370, 0], registers
-        assert starter.commands.count("REG") < 30 and "RAMLOAD" not in starter.commands and not os.path.exists(folder), starter.commands
+        assert starter.commands.count("REG") < 9 * 83 + 30 and "RAMLOAD" not in starter.commands and not os.path.exists(folder), starter.commands
 
 
 def test_an_older_original_firmware_is_told_the_way_before_any_packet():

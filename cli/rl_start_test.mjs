@@ -10,6 +10,7 @@ import {join} from "node:path";
 import vm from "node:vm";
 import RLWire from "../common/rl_wire.js";
 import RLSession from "../common/rl_session.js";
+import RLAdcStart from "../common/adc_start.js";
 import RLStartFile from "../common/rl_start.js";
 import {startCommand} from "./rl_start_node.mjs";
 import {TAKE_TIMEOUT_S, makeImage, uncheckedImage, screenPoints, FakeConsole} from "../common/rl_start_fake.mjs";
@@ -245,10 +246,10 @@ function casesOf(RLStart) {
       const unlocked = {...regs, 225: 0};
       for (const [part, registers, state] of [["starting", unlocked, "starting"], ["off", unlocked, "off"], ["starting", regs, "off"]]) {     // the last: a key closed the note
         const down = await app({regs: registers, part});
-        const sent = [...lines, "NOTE?", ...(state === "off" ? ["REG? 225"] : [])];
-        assert.deepEqual([down.state, down.signal, down.fake.sent.slice(0, sent.length), down.reads], [`State of the scope part: ${state}.`, undefined, sent, [20]]);
-        // Words go to the ADC only when the scope part is off and the link is locked.
-        assert.equal(down.fake.sent.length > sent.length, registers === regs);
+        const sent = [...lines, "NOTE?", ...(state === "off" ? ["REG 224 14"] : [])];
+        assert.deepEqual([down.state, down.signal, down.fake.sent.slice(0, sent.length), down.reads], [`State of the scope part: ${state}.`, undefined, sent, state === "off" ? [20, 40] : [20]]);
+        // The ADC is started and gets words only when the scope part is off.
+        assert.equal(down.fake.sent.length > sent.length, state === "off");
         assert.equal(down.all.includes("The lanes were not tested: the link is not locked."), part === "off");
       }
       assert.deepEqual(good.told.slice(0, 4), ["FPGA? -> %FPGA 49 1 30e1 4 1 beef 30e1 4 match 1111 2222 1 fff", "REG? 5 -> %REG 5 100", "NOTE? -> NOTE - -", "REG? 6 -> %REG 6 0"]);
@@ -271,7 +272,7 @@ function casesOf(RLStart) {
         const clock = new Clock(), fake = new FakeConsole(STARTERS.app, clock, {regs: {5: 0x0100, 225: 1}, part: "off", lanes, ...faults});
         const told = await RLStart.askLink({transport: fake, clock, onRead() {}, onSignal: assert.fail});
         const begin = told.findIndex((line) => line.startsWith("Test of the lanes: ")), sent = told.slice(begin).filter((line) => line.includes(" -> ")).map((line) => line.split(" -> ")[0]);
-        assert.deepEqual([fake.adc.bytes, fake.regs[226], fake.sent.some((line) => line.startsWith("REG 224"))], [{CH1: 0x827D, CH2: 0x827D}, 0, false]);
+        assert.deepEqual([fake.adc.bytes, fake.regs[226], told.slice(begin).some((line) => line.startsWith("REG 224"))], [{CH1: 0x827D, CH2: 0x827D}, 0, false]);
         return {fake, sent, lines: told.slice(begin).filter((line) => /^(lane|group|The) /.test(line))};
       };
       const good = await test({}), names = Array.from({length: 16}, (_, n) => `lane ${n % 8} of group ${n < 8 ? "A" : "B"}: `);
@@ -424,7 +425,7 @@ const COMMAND_CASES = {
 };
 
 // ---------------------------------------------------------------- the file as a page loads it, and damaged copies of it
-const SOURCES = ["rl_wire.js", "rl_session.js", "rl_start.js"].map((name) => readFileSync(new URL(`../common/${name}`, import.meta.url), "utf8"));
+const SOURCES = ["rl_wire.js", "rl_session.js", "adc_start.js", "rl_start.js"].map((name) => readFileSync(new URL(`../common/${name}`, import.meta.url), "utf8"));
 
 function theFileLoadsAsAPlainScript() {
   const page = vm.createContext({});
@@ -434,12 +435,12 @@ function theFileLoadsAsAPlainScript() {
 
 // rl_start.js with every `from` replaced (each stands in it once), as a script without module.
 function damaged(...changes) {
-  let source = SOURCES[2];
+  let source = SOURCES[3];
   for (const [from, to] of changes) {
     assert.equal(source.split(from).length, 2, `once in rl_start.js: ${from}`);
     source = source.replace(from, () => to);
   }
-  return new Function("RLWire", "RLSession", "module", `${source}\nreturn RLStart;`)(RLWire, RLSession, undefined);
+  return new Function("RLWire", "RLSession", "RLAdcStart", "module", `${source}\nreturn RLStart;`)(RLWire, RLSession, RLAdcStart, undefined);
 }
 
 // name -> [the case that must fail, the changes]

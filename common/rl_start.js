@@ -1,10 +1,10 @@
 "use strict";
 /* The start of the RAM loader: the PC takes a loader image to our running app, or to our bootloader (the rescue), over the console rows
    RAMLOAD <len>, RAMLOADW <hex offset> <hex bytes>, RAMLOADX (drop the take) and RAMLOADGO (check and start); then the loader's port is
-   waited for and says HELLO. Both starters answer `ok` alike; their refusals differ (STARTERS). Loaded after rl_wire.js and rl_session.js:
-   by a page as a plain script, by rl_start_node.mjs as a module. Opens nothing itself: the transport, the clock and the way to the
+   waited for and says HELLO. Both starters answer `ok` alike; their refusals differ (STARTERS). Loaded after rl_wire.js, rl_session.js and
+   adc_start.js: by a page as a plain script, by rl_start_node.mjs as a module. Opens nothing itself: the transport, the clock and the way to the
    loader's port are passed in (start). */
-const RLStart = ((wire, session) => {
+const RLStart = ((wire, session, adcStart) => {
 const {LOADER_LIMITS, RECEIVE_SLICE_S, TOOL, USB, WIRE, crc32, concat, toHex, hex8, view, Failure, LinkLost} = wire;
 
 // ---------------------------------------------------------------- constants
@@ -24,8 +24,11 @@ const REPLY_PREFIXES = ["RAMLOAD", "ERR"];
 const LINK = {
   BOARD_AT: 5, BOARD: 1,             // the board of the HDS2102 and the HDS310S
   FACTS: [6, 73, 74, 225, 237, 238, 239],
-  STATUS: 225,                       // bit 0: the link is locked now
+  STATUS: 225, LOCKED: 1, LOCK_LOST: 2, SLIP: 4,           // the bits of STATUS: locked now; the lock was lost, the crossing slipped since the last CHECK of adc_start.js
   WATCHED: [225, 239], WATCH_S: 20, EVERY_S: 0.5,
+  DELAYS: 8, SWEEP_S: 40, LOCK_POLL_S: 0.02,
+  STARTED: [225, 237, 238, 239],     // read after a start; 237 and 238 are the lane check of the groups A and B:
+  LANES_OFF: 0xFF, LANE_0_TOGGLED: 0x100,
   SNAP: 232, PICK: 226, PICKS: 8, PICK_STEP: 16, LANES: [233, 234, 235, 236],
   SENDING: 8, SENDING_READS: 5,      // bit 3 of STATUS: a word to the ADC is still going out; how often it is read until it is gone
   WORD: 228, SEND: 229,              // the value of a word to the ADC; the write of its register and its half sends it
@@ -283,9 +286,86 @@ async function askLanes(ask, undo, tell) {
   for (const at of [0, 1]) tell(`group ${"AB"[at]}: ${groupText(levels.slice(8 * at, 8 * at + 8), halves.slice(8 * at, 8 * at + 8))}`);
 }
 
+/* One start of the ADC and its link with this first delay, line by line as the firmware makes it (adc_start.js). A line without its answer ends the start,
+   else a dead console holds up each of its lines for ANSWER_S. -> {delay, missing: that line}, or {delay, seen: the link was locked at the end of the
+   wait, status, groups: the rows of the lane check}. */
+async function startAdc(ask, clock, delay) {
+  const row = async (command) => registerValue(await ask(command));
+  const write = async ([register, value, pauseMs]) => {        // -> the line, when the app did not take it
+    const command = `REG ${register} ${Array.isArray(value) ? value[delay] : value}`;
+    if (await row(command) === null) return command;
+    if (pauseMs) await clock.sleep(pauseMs / 1000);
+    return null;
+  };
+  for (const step of adcStart.STEPS) {
+    const missing = await write(step);
+    if (missing !== null) return {delay, missing};
+  }
+  const end = clock.now() + adcStart.LOCK_LIMIT_MS / 1000, status = `REG? ${LINK.STATUS}`;
+  let seen = false;
+  for (;;) {
+    const value = await row(status);
+    if (value === null) return {delay, missing: status};
+    seen = (value & LINK.LOCKED) !== 0;
+    if (seen || clock.now() >= end) break;
+    await clock.sleep(LINK.LOCK_POLL_S);
+  }
+  const missing = await write(adcStart.CHECK), rows = [];
+  if (missing !== null) return {delay, missing};
+  for (const register of LINK.STARTED) {
+    const value = await row(`REG? ${register}`);
+    if (value === null) return {delay, missing: `REG? ${register}`};
+    rows.push(value);
+  }
+  return {delay, seen, status: rows[0], groups: rows.slice(1, 3)};
+}
+
+// "good", "locked" (but not good), "unlocked" or "unknown": what a start of startAdc came to, judged as the firmware does it (lanes_good in lvds.rs).
+function startResult({missing, status, groups}) {
+  if (missing !== undefined) return "unknown";
+  if (!(status & LINK.LOCKED)) return "unlocked";
+  const good = !(status & (LINK.LOCK_LOST | LINK.SLIP)) && groups.every((word) => (word & (LINK.LANES_OFF | LINK.LANE_0_TOGGLED)) === LINK.LANE_0_TOGGLED);
+  return good ? "good" : "locked";
+}
+
+// A row of the lane check: bit k = lane k did not change together with lane 0, bit 8 = lane 0 changed.
+function checkText(word) {
+  const off = [1, 2, 3, 4, 5, 6, 7].filter((lane) => word >> lane & 1), changes = (word & LINK.LANE_0_TOGGLED) !== 0;
+  if (!off.length) return changes ? "all lanes in step, lane 0 changes" : "all lanes steady";
+  return `lane${off.length > 1 ? "s" : ""} ${off.join(", ")} not in step with lane 0, lane 0 ${changes ? "changes" : "does not change"}`;
+}
+
+function startText(start) {
+  const result = startResult(start), {delay, missing, seen, status, groups} = start;
+  if (result === "unknown") return `Delay ${delay}: not known, the start ended at the line ${missing}, which the scope did not take.`;
+  if (result === "unlocked") return `Delay ${delay}: not good, ${seen ? "locked only for a moment" : "not locked"}.`;          // the rows of the lanes read 0 then
+  const words = ["locked", ...(status & LINK.LOCK_LOST ? ["the lock was lost in between"] : []), ...(status & LINK.SLIP ? ["the crossing to the core clock slipped"] : []),
+    ...groups.map((word, at) => `group ${"AB"[at]}: ${checkText(word)}`)];
+  return `Delay ${delay}: ${result === "good" ? "good" : "not good"}, ${words.join("; ")}.`;
+}
+
+/* The start of the ADC once with each first delay, then once more with the first good one, else with the first that locked, so that the lane test finds the
+   test pattern on. -> what the last start came to (startResult). Only while the scope part is off: the firmware leaves the ADC alone then. A stop has nothing
+   to put back: RUN begins with the levels of LINK_CTL and writes every row of the start again (Step::PowerDown in lvds.rs). */
+async function sweepDelays(ask, clock, tell) {
+  const begin = async (delay, words) => { tell(words); return startAdc(ask, clock, delay); };
+  tell("The scope part is off, so the ADC is now started with each of the 8 delays of its clock, in the way of the firmware.");
+  const starts = [];
+  for (let delay = 0; delay < LINK.DELAYS; delay++) starts.push(await begin(delay, `Start with delay ${delay}:`));
+  starts.forEach((start) => tell(startText(start)));
+  const having = (result) => starts.filter((start) => startResult(start) === result).map((start) => start.delay), good = having("good"), locked = having("locked");
+  const rest = [["Locked, but not good", locked], ["Not locked", having("unlocked")], ["Not known", having("unknown")]].filter(([, delays]) => delays.length);
+  tell([["Good delays", good.length ? good : ["none"]], ...rest].map(([name, delays]) => `${name}: ${delays.join(", ")}.`).join(" "));
+  const [chosen] = [...good, ...locked];
+  if (chosen === undefined) return startResult(starts.at(-1));
+  const last = await begin(chosen, `One more start, with delay ${chosen}, for the test of the lanes:`);
+  tell(startText(last));
+  return startResult(last);
+}
+
 /** What our app says about the link between the ADC and the FPGA, for report.txt: each line that was sent with its answer, unchanged; null on a
  *  board without that link. Asked before the take: the loader restarts the processor. transport, clock: as start; onRead(seconds): the
- *  reading begins and takes about so long; onSignal(): the scope part is up, ask the user SIGNAL_QUESTION -> true: a signal is connected,
+ *  reading begins and takes about so long, once more when the ADC is started with every delay; onSignal(): the scope part is up, ask the user SIGNAL_QUESTION -> true: a signal is connected,
  *  false: go on without one, null: there is nobody to ask. check(): throws when the user stops the reading; what it changed is put back first. */
 async function askLink({transport, clock, onRead, onSignal, check = () => {}}) {
   const told = [];
@@ -321,8 +401,11 @@ async function askLink({transport, clock, onRead, onSignal, check = () => {}}) {
     told.push(`Signal on CH1: ${signal === null ? "nobody was asked" : signal ? "connected, says the user" : "none, says the user"}.`);
     for (const query of LINK.SCREENS) await ask(query);
   } else if (part === "off") {
-    if (registerValue(await ask(`REG? ${LINK.STATUS}`)) % 2 === 1) await askLanes(ask, undo, (line) => { told.push(line); });
-    else told.push("The lanes were not tested: the link is not locked.");
+    const tell = (line) => { told.push(line); };
+    onRead(LINK.SWEEP_S);
+    const result = await sweepDelays(ask, clock, tell);
+    if (result === "good" || result === "locked") await askLanes(ask, undo, tell);
+    else tell(`The lanes were not tested: ${result === "unlocked" ? "the link is not locked" : "it is not known whether the link is locked"}.`);
   }
   return [`State of the scope part: ${part ?? "not known"}.`, ...told];
 }
@@ -449,5 +532,6 @@ async function start(image, starter, {transport, clock, say, loader}) {
 }
 
 return {START, IMAGE_HEADER, STARTERS, RESCUE_REFUSALS, SIGNAL_QUESTION, checked, askLink, waitLoader, connectLoader, reachLoader, start};
-})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
+})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
+  typeof module === "object" ? require("./adc_start.js") : RLAdcStart);
 if (typeof module === "object") module.exports = RLStart;
