@@ -40,6 +40,19 @@ const holdsLoaderPackage = (appArea) => IMAGE_MAGIC.every((byte, i) => appArea[S
 // The same of internal.bin: a way back with this backup needs OWON's update file.
 const needsOwonFile = (internal) => holdsLoaderPackage(internal.subarray(ORIGINAL.appAt));
 
+/* The bytes in internal.bin that name one scope: the serial number, the model tag and the model, three fields side by side that neither an install nor a
+   way back writes. The ids of the chips are the same in many scopes. */
+const SCOPE_NAME = {AT: 0x7D828, END: MODEL_AT + MODEL_BYTES};
+/* Why the original backup `first` is not of the scope of the present backup `second` (both internal.bin), or null. The sentence names the model tags only
+   where they differ, and never the serial number. */
+function otherScope(first, originalWhere, second, nowWhere) {
+  const [a, b] = [first, second].map((internal) => internal.subarray(SCOPE_NAME.AT, SCOPE_NAME.END));
+  if (a.length === b.length && a.every((byte, i) => byte === b[i])) return null;
+  const [was, is] = [first, second].map((internal) => tagOf(internal) ?? "not readable");
+  const tags = was === is ? "" : ` (model tags ${was} and ${is})`;
+  return `The backups in ${originalWhere} and ${nowWhere} are of two different scopes${tags}: nothing is written.`;
+}
+
 // The model that internal.bin names, {model, tag}; each null where the field holds no name.
 const identityOf = (internal) => ({model: textAt(internal, MODEL_AT, MODEL_BYTES), tag: tagOf(internal)});
 
@@ -77,6 +90,8 @@ async function checkFiles(original, originalWhere, now, nowWhere, owonFile = nul
   }
   const internal = original["internal.bin"];
   if (internal.length < ORIGINAL.recordAt + ORIGINAL.recordBytes) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its internal flash file is too short"));
+  const foreign = otherScope(internal, originalWhere, now["internal.bin"], nowWhere);
+  if (foreign) throw new OriginalUnfit(foreign);
   if (!ORIGINAL.codeCrcs.includes(crc32(internal.subarray(0, ORIGINAL.codeBytes)))) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its bootloader is another one"));
   if (!needsOwonFile(internal)) return null;
   const other = otherModel(internal);
