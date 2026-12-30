@@ -2,7 +2,8 @@
 /* The page on a scope whose program is the loader itself behind a bootloader that the loader does not know: the calls of common/rl_rescue.js in its order, and
    what the page shows meanwhile. Loaded after rl_rescue.js, rl_page_unit.js and rl_page_words.js, before rl_page_state.js.
    state.rescue: null, or {chipId, mustRepeat (the last step stopped: no backup, nothing starts), left (what a stopped write left, a LEFT of rl_rescue.js, or
-   null), file (the name of the chosen file of OWON, or null), writing (from the first write to the end), done (the original app is whole)}. */
+   null), file (the name of the chosen file of OWON, or null), writing (from the first write to the end), wrote (this visit began a write), done (the original app
+   is whole)}. Without `wrote` the page does not know whether that app was ever replaced, so it does not say that it is back. */
 const RLPageRescue = ((wire, core, unit, words) => {
 const {Failure, WIRE} = wire, {LEFT, LEFT_TEXT, STAY_ON, DONE, RescueStopped, needed, appFrom, present, putBack} = core;
 const {RESCUE, BACKUP_SENTENCE, LINK_LOST, CHARGE_FIRST} = words;
@@ -22,10 +23,10 @@ async function greet(c) {
     c.set({rescue: null});
     return false;
   }
-  const mustRepeat = !!write && write.mustRepeat;
+  const mustRepeat = !!write && write.mustRepeat, wrote = !!before && before.wrote;
   c.set({link: "connected", unit: unit.describeUnit(c.session), status: c.session.reported, flash: null, fileProblem: null,
-    rescue: {chipId: hello.chipId, mustRepeat, left: mustRepeat ? LEFT.NOTHING_STARTS : null, file: before ? before.file : null, writing: false, done: write === null}});
-  if (write === null) c.set({ended: `${DONE} ${RESCUE.sendIfSaved}`});
+    rescue: {chipId: hello.chipId, mustRepeat, left: mustRepeat ? LEFT.NOTHING_STARTS : null, file: before ? before.file : null, writing: false, wrote, done: write === null}});
+  if (write === null && wrote) c.set({ended: `${DONE} ${RESCUE.sendIfSaved}`});
   return true;
 }
 
@@ -42,7 +43,7 @@ function write(c) {
     c.set({batteryLow: false});
     if (files) await present(c.session, files.files, files.where);
     try {
-      await putBack(c.session, c.rescueApp, {howOn: RESCUE.howOn(LEFT), onWrite: () => patch(c, {writing: true}), onFault: async () => false});
+      await putBack(c.session, c.rescueApp, {howOn: RESCUE.howOn(LEFT), onWrite: () => patch(c, {writing: true, wrote: true}), onFault: async () => false});
     } catch (err) {
       const {writing, left: before} = c.state.rescue, left = err instanceof RescueStopped ? err.left : writing ? LEFT.NOT_KNOWN : before;
       patch(c, {writing: false, left, mustRepeat: left === LEFT.NOTHING_STARTS});
@@ -57,8 +58,8 @@ function write(c) {
 
 // The next step, as nextStep of rl_page_state.js gives it.
 function nextStep(s) {
-  const {mustRepeat, left, file, done} = s.rescue, step = (id, text) => ({id, text});
-  if (done) return step("done", s.ended || DONE);
+  const {mustRepeat, left, file, wrote, done} = s.rescue, step = (id, text) => ({id, text});
+  if (done) return step("done", wrote ? s.ended || DONE : `${RESCUE.whole} ${s.backup === "none" ? RESCUE.saveReport : RESCUE.send}`);
   if (s.link !== "connected") return step("connect", staysOn(s.rescue) ? RESCUE.connectAgain : LINK_LOST);
   if (!mustRepeat && s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
   if (!mustRepeat && s.backup !== "proven") return step("backup", left === LEFT.LOADER ? RESCUE.newBackup : RESCUE.backup);

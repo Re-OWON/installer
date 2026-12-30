@@ -73,7 +73,7 @@ export const hds2102Of = (RL, tag, version = "V4.7.1") => (internal, fpga) => {
 };
 
 // The last 4 bytes, as a little-endian number, that give `head` and them the CRC-32 `crc`.
-function lastWordFor(RL, head, crc) {
+export function lastWordFor(RL, head, crc) {
   let state = ~crc >>> 0;
   for (let i = 0; i < 32; i++) state = (state >>> 31 ? ((state ^ 0xEDB88320) << 1 | 1) : state << 1) >>> 0;
   return (state ^ ~RL.crc32(head)) >>> 0;

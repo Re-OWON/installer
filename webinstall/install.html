@@ -179,7 +179,7 @@ const RLPage = (() => {
 
   function card(id, number, title, ...body) {
     const section = el("section", {class: "card", id: `card-${id}`, "aria-labelledby": `h-${id}`},
-      el("h2", {id: `h-${id}`}, el("span", {class: "step-no", "aria-hidden": "true"}, String(number)), title, el("span", {class: "badge"}, "Next")), ...body);
+      el("h2", {id: `h-${id}`}, el("span", {class: "step-no", "data-id": "stepNumber", "aria-hidden": "true"}, String(number)), title, el("span", {class: "badge"}, "Next")), ...body);
     ui.cards[id] = section;
     return section;
   }
@@ -214,7 +214,7 @@ const RLPage = (() => {
       el("p", {}, "Press Connect and choose the scope in the list of the browser."),
       el("div", {class: "row"}, el("span", {class: "pill", "data-id": "link"}), button("Connect", "connect", () => controller.connect())),
       buildUpdate(),
-      el("ul", {class: "files"}, fileRow("release", "Release file", (file) => controller.chooseRelease(file), () => controller.removeRelease())),
+      el("ul", {class: "files", "data-id": "releaseList"}, fileRow("release", "Release file", (file) => controller.chooseRelease(file), () => controller.removeRelease())),
       el("div", {class: "row"}, button("Start the loader", "startLoader", () => controller.startLoader())),
       el("div", {class: "row"}, button("Read state", "readState", () => controller.readState())),
       el("dl", {class: "facts", "data-id": "unit", hidden: ""},
@@ -322,7 +322,7 @@ const RLPage = (() => {
   function buildRescue() {
     const {url} = RL.UPDATE_GUIDE, input = fileInput("OWON's update file", (chosen) => controller.chooseRescueFile(chosen), "file-rescue");
     return card("rescue", 3, "Put the original app back", el("div", {},
-      el("p", {}, "The original app is in ", el("a", {href: url, target: "_blank", rel: "noopener"}, "OWON's update file for the model of this scope"), `. The version of the file: ${RLStock.updateVersionsText()}`),
+      el("p", {}, "The original app is in ", el("a", {href: url, target: "_blank", rel: "noopener"}, "OWON's update file for the model of this scope"), `. The version of the file: ${RL.updateVersionsText()}`),
       el("div", {class: "row"}, el("label", {for: "file-rescue"}, "OWON's update file:"), gated("chooseRescueFile", input, why()), el("span", {class: "name", "data-id": "rescueName"})),
       el("div", {class: "row"}, button("Write the original app", "rescue", () => controller.rescue(), "danger"))));
   }
@@ -454,8 +454,8 @@ const RLPage = (() => {
     const {rescue} = s, open = !!rescue && !rescue.done;
     show(ui.cards.rescue, open); show(ui.cards.install, !rescue); show(ui.cards.restore, !rescue);
     show(ui.cards.backup, !rescue || !rescue.mustRepeat);
-    show(ui.rows.release.input.closest("ul"), !rescue);
-    set(ui.cards.rescue.querySelector(".step-no"), rescue && rescue.mustRepeat ? "2" : "3");
+    show(text("releaseList", ui.cards.connect), !rescue);
+    set(text("stepNumber", ui.cards.rescue), rescue && rescue.mustRepeat ? "2" : "3");
     set(text("rescueName", ui.cards.rescue), open && rescue.file ? rescue.file : "");
   }
 

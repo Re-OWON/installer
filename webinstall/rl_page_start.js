@@ -156,7 +156,7 @@ async function startLoaderStock(port, image, {onLine, onWait, onAsked}) {
 }
 
 return {WRONG_LOADER_FILE, StreamStopped, SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, WebRelease, startLoader, startLoaderStock, stockCase,
-  UPDATE_GUIDE, updateFileName, updateVersion: stock.updateVersion, stopSentence, updateFileText};
+  UPDATE_GUIDE, updateFileName, updateVersion: stock.updateVersion, stopSentence, updateFileText, updateVersionsText: stock.updateVersionsText};
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
   typeof module === "object" ? require("../common/rl_start.js") : RLStart,
   typeof module === "object" ? require("../common/rl_stock.js") : RLStock,

@@ -9,6 +9,7 @@ import "./ramloader_page_choose_cases.mjs";
 import "./ramloader_page_write_cases.mjs";
 import "./ramloader_page_install_cases.mjs";
 import "./ramloader_page_restore_cases.mjs";
+import "./ramloader_page_rescue_cases.mjs";
 import "./ramloader_page_look_cases.mjs";
 import "./ramloader_page_draw_cases.mjs";
 import "./ramloader_page_pin_cases.mjs";
