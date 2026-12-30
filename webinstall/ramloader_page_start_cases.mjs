@@ -282,6 +282,7 @@ test(`start original: a scope whose board has no image yet, with ${bootloader}, 
   assert.ok(told.includes(NO_IMAGE), told);
   same([RL.nextStep(c.state), RL.nextHeading(c.state), RL.nextControl(c.state)], [{id: "backup", text: NO_IMAGE}, "Next step", "backupFolder"]);
   assert.equal(RL.neverInstalls(c.state), true);
+  assert.equal(c.state.message, null, "no word of a first install");
   blockedWith(await c.install(), NO_IMAGE);
   assert.equal((await c.restoreOriginal()).blocked, true);
   const dir = new MemDir();

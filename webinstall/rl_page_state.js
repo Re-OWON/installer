@@ -491,8 +491,10 @@ class Controller {
     this.judge();
   }
 
-  // What the page says of the flash as it was read; null: it holds our whole firmware, or a part that an install of this page still owes.
+  // What the page says of the flash as it was read; null: it holds our whole firmware, a part that an install of this page still owes, or the
+  // original firmware of a board without an image: the next step says all of that one.
   flashMessage() {
+    if (noImage(this.state)) return null;
     if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;
     return (partOnly(this.state) && !this.state.unwritten) || wholeFirmware(this.state.flash) === "loader" ? this.state.flash.sentence : null;
   }
