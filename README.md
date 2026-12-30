@@ -1,7 +1,7 @@
 # Re:OWON installer
 
-Puts the Re:OWON firmware on an OWON HDS307S, HDS272(S), HDS242(S), HDS2102(S) or HDS310S oscilloscope over USB, updates it, and goes back to
-the original firmware. It has run on an HDS307S only. The release file for the HDS2102(S) and HDS310S has only been simulated.
+Puts the Re:OWON firmware on an OWON HDS307S, HDS272(S), HDS242(S), HDS2102(S), HDS310S, HDS2202(S) or HDS3202S oscilloscope over USB,
+updates it, and goes back to the original firmware. Tried on an HDS307S only.
 To use it, read [INSTALL.md](INSTALL.md).
 
 - `webinstall/`: the web pages. `install.html` is the installer, for a browser with Web Serial: on the web it loads the newest release itself and takes the file for your scope, opened from the disk you choose the file. `webinstall/common` is a link; where links do not work, run `python3 webinstall/site_make.py OUTDIR` and open `OUTDIR/install.html`.

@@ -25,10 +25,10 @@ a:focus-visible { outline: 3px solid var(--ch2); outline-offset: 4px; }
 .state { margin-left: auto; padding: .1rem .6rem; border: 1px solid var(--trig); border-radius: 3px; color: var(--trig); font-size: .875rem; }
 main.wide { padding-top: 2.5rem; padding-bottom: 3rem; }
 .lead { margin-top: 1rem; font-size: 1.2rem; color: var(--soft); }
-.lead + p, .lead + p + p { margin-top: .75rem; }
 .risk { margin: 2rem 0; border-left: 4px solid var(--stop); padding-left: 1.25rem; }
 ul { margin: .6rem 0 2rem; padding-left: 1.2rem; }
 li { margin-top: .35rem; }
+li ul { margin: 0; }
 .start { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
 .button { padding: .8rem 1.4rem; border-radius: 4px; background: var(--ch1); color: #000; font-weight: 700; text-decoration: none; }
 .button:hover { background: #fff; }
@@ -43,13 +43,16 @@ footer a { color: inherit; }
 </header>
 <main class="wide">
   <h1>Installer</h1>
-  <p class="lead">Installs or updates Re:OWON on an OWON HDS307S, HDS272(S), HDS242(S), HDS2102(S) or HDS310S over USB, or puts the original firmware back.</p>
-  <p><strong>HDS2102(S), HDS310S: the release file for these models has only been simulated, it has never run on a scope.</strong> Before you install it, make the backup and <a href="https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md#hds2102s-hds2102-and-hds310s-simulated-only">send us report.txt</a>.</p>
-  <p>HDS2202(S), HDS3202S: there is no Re:OWON image for their board yet. The installer saves a backup and a report and writes nothing to the scope.</p>
-  <p class="risk"><strong>An install can leave a scope that does not start.</strong> This page has not been used on a scope yet, only tested on a PC.</p>
+  <p class="lead">Installs or updates Re:OWON on an OWON HDS307S, HDS272(S), HDS242(S), HDS2102(S), HDS310S, HDS2202(S) or HDS3202S over USB, or puts the original firmware back.</p>
+  <p class="risk"><strong>An install can leave a scope that does not start.</strong> Tried on an HDS307S only, with the command line tool; this page is tested on a PC only.</p>
   <h2>You need</h2>
   <ul>
-    <li>for the first install: the original firmware V8.8.2 on the scope (System key, System, About). Another version: connect the scope, the page shows the way. HDS2102(S), HDS310S: V4.7.1</li>
+    <li>for the first install, the original firmware in this version (System key, System, About):
+      <ul>
+        <li>HDS307S, HDS272(S), HDS242(S): V8.8.2. Another version: connect the scope, the page shows the way.</li>
+        <li>HDS2102(S), HDS310S: V4.7.1</li>
+        <li>HDS2202(S), HDS3202S: V2.5.1</li>
+      </ul></li>
     <li>Chrome, Edge or Chromium on a PC, and a USB cable</li>
     <li>the charger, connected the whole time</li>
     <li>11 MB on the PC for each backup. Without the first backup there is no way back to the original firmware.</li>
