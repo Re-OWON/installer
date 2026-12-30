@@ -20,12 +20,18 @@ const STOCK_BAUD = 115200;        // the original firmware's USB-CDC rate
 // A real clock for the loader wait, in seconds; the console starters use their NodeSerialPort for this.
 const clock = {now: () => performance.now() / 1000, sleep: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000))};
 
+const STOPPED_READING = "Stopped: the loader was not started, the scope runs as before.";
 const readsLink = (seconds) => `Reading the link to the ADC for report.txt. This takes about ${seconds} seconds.`;
 // The question of askLink for a signal: true, false, or null when no terminal is there to answer.
-async function askSignal() {
+async function askSignal(signal) {
   if (!process.stdin.isTTY) return null;
   const terminal = createInterface({input: process.stdin, output: process.stdout});
-  try { return !/^n/i.test((await terminal.question(`${RLStart.SIGNAL_QUESTION}\nPress Enter when the signal is on, or type n and Enter to go on without one: `)).trim()); } finally { terminal.close(); }
+  terminal.on("SIGINT", () => process.kill(process.pid, "SIGINT"));      // Ctrl-C is a key while the terminal asks
+  const question = `${RLStart.SIGNAL_QUESTION}\nPress Enter when the signal is on, or type n and Enter to go on without one: `;
+  try { return !/^n/i.test((await terminal.question(question, {signal})).trim()); } catch (err) {
+    signal.throwIfAborted();
+    throw err;
+  } finally { terminal.close(); }
 }
 const USAGE = `usage: reowon.mjs [--port PATH] start FILE [--backup DIR] [--console PATH] [--dry]
   start FILE       take the RAM loader of the release file (REOWON.UPP) to one scope and start it; the starter is found by its USB id:
@@ -134,8 +140,19 @@ function commandLine(argv) {
   return good ? {file: parsed.positionals[1], backup, console: named, port, dry: only} : null;
 }
 
+// A stop during the questions about the ADC link ends them at the next line; what they changed in the scope is put back before this throws signal.reason.
+async function readLink(port, say, signal, onReading) {
+  onReading(true);
+  try {
+    const link = await RLStart.askLink({transport: port, clock: port, onRead: (seconds) => say(readsLink(seconds)), onSignal: () => askSignal(signal),
+      check: () => signal.throwIfAborted()});
+    signal.throwIfAborted();
+    return {link};
+  } finally { onReading(false); }
+}
+
 // Gives the answers for report.txt: of the original firmware, or {link} of our app for a backup that follows; null: none was asked.
-async function run(line, binding, say) {
+async function run(line, binding, say, signal, onReading) {
   if (line.backup !== null && await new DiskFolder(line.backup).manifest() !== null) {
     throw new Failure(`The folder ${line.backup} already holds a backup: nothing was started, choose another folder.`);
   }
@@ -159,8 +176,7 @@ async function run(line, binding, say) {
         : access(line.port).then(() => [{path: line.port}], () => [])),
       connect: (port) => { loaderPort = new NodeSerialPort(binding, port.path); return RLStart.connectLoader(loaderPort); },
     };
-    const asked = chosen.starter === STARTERS.app && line.backup !== null
-      ? {link: await RLStart.askLink({transport: starterPort, clock: starterPort, onRead: (seconds) => say(readsLink(seconds)), onSignal: askSignal})} : null;
+    const asked = chosen.starter === STARTERS.app && line.backup !== null ? await readLink(starterPort, say, signal, onReading) : null;
     await RLStart.start(image, chosen.starter, {transport: starterPort, clock: starterPort, say, loader});
     return asked;
   } finally {
@@ -171,17 +187,19 @@ async function run(line, binding, say) {
 
 /** `argv`: the whole command line of the tool. Returns null when its command is not `start`, else the exit code: 0 the loader runs (or the
  *  dry run is told), 1 a failure told in one sentence, 2 a wrong command line. `binding`, `say`, `complain`: the serial package, stdout, stderr.
- *  `onBackup({dir, port, asked})`: the loader runs and --backup asks for a backup next. */
-export async function startCommand(argv, {binding = null, say = console.log, complain = console.error, onBackup = () => {}} = {}) {
+ *  `onBackup({dir, port, asked})`: the loader runs and --backup asks for a backup next. `signal` stops the questions about the ADC link; the caller
+ *  hears by `onReading(true)` and `onReading(false)` when they run, and ends the process itself at any other time. */
+export async function startCommand(argv, {binding = null, say = console.log, complain = console.error, onBackup = () => {},
+  signal = new AbortController().signal, onReading = () => {}} = {}) {
   const line = commandLine(argv);
   if (line === undefined) return null;
   if (line === null) { complain(USAGE); return 2; }
   try {
-    const asked = await run(line, binding ?? await serialBinding(), say);
+    const asked = await run(line, binding ?? await serialBinding(), say, signal, onReading);
     if (line.backup !== null) onBackup({dir: line.backup, port: line.port, asked});
     return 0;
   } catch (err) {
-    complain(err instanceof Failure || err.code ? err.message : err.stack);       // a stack is a fault of this tool
+    complain(signal.aborted && err === signal.reason ? STOPPED_READING : err instanceof Failure || err.code ? err.message : err.stack);       // a stack is a fault of this tool
     return 1;
   }
 }

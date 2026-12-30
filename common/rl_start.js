@@ -247,14 +247,15 @@ function groupText(levels, halves) {
 }
 
 /* Which bit of the ADC arrives on which lane: lane n of a group should carry bit n (docs/developer/50-lvds-board.md, section 1). The words change what the
-   ADC sends, so they go out only while the scope part is off and the link is locked; the firmware leaves these registers alone then. */
-async function askLanes(ask, tell) {
+   ADC sends, so they go out only while the scope part is off and the link is locked; the firmware leaves these registers alone then. `undo` is `ask` for
+   the lines that put back what was changed: a stop does not hold them up. */
+async function askLanes(ask, undo, tell) {
   let lost = false;
-  const send = async (half, value) => {            // -> whether the app took it
-    const answers = [await ask(`REG ${LINK.WORD} ${value}`), await ask(`REG ${LINK.SEND} ${half + LINK.PATTERN}`)];
+  const send = async (half, value, say = ask) => {            // -> whether the app took it
+    const answers = [await say(`REG ${LINK.WORD} ${value}`), await say(`REG ${LINK.SEND} ${half + LINK.PATTERN}`)];
     let status;
     for (let n = 0; n < LINK.SENDING_READS; n++) {
-      status = registerValue(await ask(`REG? ${LINK.STATUS}`));
+      status = registerValue(await say(`REG? ${LINK.STATUS}`));
       if (status === null || !(status & LINK.SENDING)) break;
     }
     lost ||= status !== null && status % 2 === 0;
@@ -273,8 +274,8 @@ async function askLanes(ask, tell) {
     const low = await send(LINK.CH1, 0x0000), high = await send(LINK.CH2, 0xFFFF);
     shots.push(await shoot(low && high));
   } finally {
-    await send(LINK.BOTH, LINK.PATTERN_START);
-    await ask(`REG ${LINK.PICK} 0`);
+    await send(LINK.BOTH, LINK.PATTERN_START, undo);
+    await undo(`REG ${LINK.PICK} 0`);
   }
   if (lost) return tell("The link was lost during the test of the lanes: its readings tell nothing about them.");
   const halves = shots.pop(), levels = halves.map((_, lane) => shots.map((shot) => shot[lane]));
@@ -285,10 +286,10 @@ async function askLanes(ask, tell) {
 /** What our app says about the link between the ADC and the FPGA, for report.txt: each line that was sent with its answer, unchanged; null on a
  *  board without that link. Asked before the take: the loader restarts the processor. transport, clock: as start; onRead(seconds): the
  *  reading begins and takes about so long; onSignal(): the scope part is up, ask the user SIGNAL_QUESTION -> true: a signal is connected,
- *  false: go on without one, null: there is nobody to ask. */
-async function askLink({transport, clock, onRead, onSignal}) {
-  const lines = new ConsoleLines(transport, clock), told = [];
-  const ask = async (command) => {
+ *  false: go on without one, null: there is nobody to ask. check(): throws when the user stops the reading; what it changed is put back first. */
+async function askLink({transport, clock, onRead, onSignal, check = () => {}}) {
+  const told = [];
+  const asker = (lines) => async (command) => {
     let answer = null, second = null;
     try {
       answer = LINK.SCREENS.includes(command) ? await lines.askCounted(command, LINK.SCREEN_S) : await lines.ask(command, linkAnswers(command));
@@ -297,6 +298,8 @@ async function askLink({transport, clock, onRead, onSignal}) {
     told.push(`${command} -> ${answer ?? "no answer"}`, ...(second ? [second] : []));
     return answer;
   };
+  const checked = {async send(bytes) { check(); await transport.send(bytes); }, async receive(ms) { check(); return transport.receive(ms); }};
+  const ask = asker(new ConsoleLines(checked, clock)), undo = asker(new ConsoleLines(transport, clock));
   await ask("FPGA?");
   if (registerValue(await ask(`REG? ${LINK.BOARD_AT}`)) >> 8 !== LINK.BOARD) return null;
   onRead(LINK.WATCH_S);
@@ -311,14 +314,14 @@ async function askLink({transport, clock, onRead, onSignal}) {
       if (register === LINK.STATUS) locked &&= value % 2 === 1;
     }
   }
-  try { await snapshot(ask); } finally { await ask(`REG ${LINK.PICK} 0`); }
+  try { await snapshot(ask); } finally { await undo(`REG ${LINK.PICK} 0`); }
   const part = await scopePart(ask, locked);
   if (part === "up") {
     const signal = await onSignal();
     told.push(`Signal on CH1: ${signal === null ? "nobody was asked" : signal ? "connected, says the user" : "none, says the user"}.`);
     for (const query of LINK.SCREENS) await ask(query);
   } else if (part === "off") {
-    if (registerValue(await ask(`REG? ${LINK.STATUS}`)) % 2 === 1) await askLanes(ask, (line) => { told.push(line); });
+    if (registerValue(await ask(`REG? ${LINK.STATUS}`)) % 2 === 1) await askLanes(ask, undo, (line) => { told.push(line); });
     else told.push("The lanes were not tested: the link is not locked.");
   }
   return [`State of the scope part: ${part ?? "not known"}.`, ...told];

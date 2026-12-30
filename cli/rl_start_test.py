@@ -9,6 +9,8 @@ import json
 import os
 import pty
 import select
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -91,10 +93,11 @@ class PtyStarter:
     """The console rows of a starter on a pseudo terminal. `rescue`: its answers name no row (mcu/boot/src/load.rs), else the app's
     (console_ram_loader of mcu/fw/src/console_cmd/ram_loader.rs). RAMLOADGO: `refusal` is answered, else `started()` is called; both
     times the terminal goes, as the port of a scope that restarts or runs the loader. `registers` {number: value}: those of `REG? <n>`, others
-    read 0 and `REG <n> <value>` writes them (`reg` of mcu/console/src/reply/bus.rs)."""
+    read 0 and `REG <n> <value>` writes them (`reg` of mcu/console/src/reply/bus.rs).
+    `heard(line)` is called before a line is answered."""
 
-    def __init__(self, started, rescue=False, refusal=None, registers=None):
-        self.started, self.rescue, self.refusal, self.registers = started, rescue, refusal, registers
+    def __init__(self, started, rescue=False, refusal=None, registers=None, heard=lambda line: None):
+        self.started, self.rescue, self.refusal, self.registers, self.heard = started, rescue, refusal, registers, heard
         self.staged, self.length, self.commands, self.error = bytearray(), None, [], None
         self.master, self.slave = pty.openpty()
         tty.setraw(self.slave)
@@ -138,6 +141,7 @@ class PtyStarter:
     def take(self, line):
         word, _, rest = line.partition(" ")
         self.commands.append(word)
+        self.heard(line)
         if word == "RAMLOAD":
             self.staged, self.length = bytearray(), int(rest)
             self.say("RAMLOAD ok")
@@ -177,8 +181,8 @@ def start(directory, ports, *args, img=LOADER, change=None):
     return node("--input-type=module", "-e", RUN_JS, module, HERE, json.dumps(ports), "start", release(directory, loader=img)[0], *args)
 
 
-def whole_tool(directory, ports, *args, img=LOADER, change=None):
-    """As start(), by reowon.mjs itself: the serial package of the copy opens real ports and lists `ports`, as a USB with these scopes would."""
+def whole_tool_line(directory, ports, *args, img=LOADER, change=None):
+    """The arguments of node for the command by reowon.mjs itself: the serial package of the copy opens real ports and lists `ports`, as a USB with these scopes would."""
     assert change is None
     listed = json.dumps([dict(zip(("path", "vendorId", "productId"), row)) for row in ports])
     lists = ("rl_node.mjs", "  return serial.autoDetect();",
@@ -186,7 +190,11 @@ def whole_tool(directory, ports, *args, img=LOADER, change=None):
     tool = tool_copy(directory, pin_of(img, running_image()), lists)
     with open(os.path.join(os.path.dirname(tool), "rl_node.mjs"), "a", encoding="utf-8") as f:
         f.write('import {existsSync} from "node:fs";\n')
-    return node(tool, "start", release(directory, loader=img)[0], *args)
+    return tool, "start", release(directory, loader=img)[0], *args
+
+
+def whole_tool(*args, **options):
+    return node(*whole_tool_line(*args, **options))
 
 
 def test_the_cases_on_fakes():
@@ -415,6 +423,24 @@ def test_a_start_with_a_backup_on_the_board_with_the_adc_link_reports_the_link()
         assert "\nREG? 5 -> %REG 5 100\n" in section and section.count("\nREG? 225 -> %REG e1 5") == 50, section
         assert "\nlane 7 of group B: stuck at 0\n" in section and starter.registers[228] == 0x827D, section
         assert "\nState of the scope part: off.\n" in section and "SCReen" not in section, section
+
+
+def test_a_stop_while_the_lanes_are_tested_puts_the_test_pattern_and_the_lane_pick_back():
+    """The fault: Ctrl-C leaves the ADC with a pattern on which every start of its link fails. Runs for the 20 s of the reading."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tool, folder = [], os.path.join(tmp, "backup")
+        registers = {5: 0x0100, 225: 5}
+        with PtyStarter(lambda: None, registers=registers, heard=lambda line: line == "REG 228 52428" and tool[0].send_signal(signal.SIGINT)) as starter:
+            line = whole_tool_line(tmp, [[starter.path, "5345", "1235"]], "--backup", folder)
+            with subprocess.Popen([NODE, *line], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as run:
+                tool.append(run)
+                try:
+                    _, told = run.communicate(timeout=60)
+                finally:
+                    run.kill()
+        assert (run.returncode, told) == (1, "Stopped: the loader was not started, the scope runs as before.\n"), (run.returncode, told)
+        assert [registers[n] for n in (228, 229, 226)] == [0x827D, 0x370, 0], registers
+        assert starter.commands.count("REG") < 30 and "RAMLOAD" not in starter.commands and not os.path.exists(folder), starter.commands
 
 
 def test_an_older_original_firmware_is_told_the_way_before_any_packet():

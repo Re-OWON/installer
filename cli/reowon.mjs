@@ -249,11 +249,12 @@ function tellProgress(step) {
   else if (step.total !== undefined && step.done === step.total) console.log(`${step.what === "read" ? "" : `${step.what} `}${step.area}: 100%`);
 }
 
-// `start` has ports of its own and writes no flash: a stop ends the process, which closes them.
+// `start` has ports of its own and writes no flash: a stop ends the process, which closes them. While the ADC link is read startCommand ends itself.
 async function startOrStop(argv, signal, onBackup) {
-  const stopped = () => { console.error(STOPPED_START); process.exit(1); };
+  let reading = false;
+  const stopped = () => { if (!reading) { console.error(STOPPED_START); process.exit(1); } };
   signal.addEventListener("abort", stopped);
-  try { return await startCommand(argv, {onBackup}); } finally { signal.removeEventListener("abort", stopped); }
+  try { return await startCommand(argv, {onBackup, signal, onReading: (now) => { reading = now; }}); } finally { signal.removeEventListener("abort", stopped); }
 }
 
 async function main(argv) {
