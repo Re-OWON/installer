@@ -157,7 +157,7 @@ function click(area, label) {
 }
 
 class Page {
-  constructor(browser, say) { this.browser = browser; this.say = say; this.installing = false; }
+  constructor(browser, say) { this.browser = browser; this.say = say; this.installing = this.stopped = false; }
 
   /** Waits until the page works on nothing and prints what it shows. An install has no limit here: the page has one for each answer of the scope. */
   async settled(step) {
@@ -176,6 +176,7 @@ class Page {
   }
 
   async press(area, label = null) {
+    if (this.stopped) throw new StepFailed("stopped");             // Chrome is being closed: no Install behind a signal
     const refused = await this.browser.run(click, area, label);
     if (refused !== null) throw new StepFailed(`${label ?? area}: ${refused}`);
   }
@@ -236,8 +237,8 @@ async function drive(page, {live, backup}) {
   return (await page.install()).end;
 }
 
-/** One run. `ports`: the permissions of the profile. `beforePage(browser)`: puts the serial ports of the page in place. True: PASS. */
-export async function webInstall({site, release, live, out, ports, beforePage, print = console.log}) {
+/** One run. `ports`: the permissions of the profile. `beforePage(browser)`: runs before the page is loaded. True: PASS. */
+export async function webInstall({site, release, live, out, ports, beforePage = () => {}, print = console.log}) {
   const began = Date.now(), say = (step, text) => print(`[${((Date.now() - began) / 1000).toFixed(1).padStart(6)} s] ${step}: ${text}`);
   mkdirSync(out, {recursive: true});
   const backup = join(out, "backup"), profile = join(out, "chrome");
@@ -246,7 +247,11 @@ export async function webInstall({site, release, live, out, ports, beforePage, p
   writeProfile(profile, server.origin, ports);
   const browser = new Browser(profile), page = new Page(browser, say);
   let stop;
-  const stopped = new Promise((_, failed) => { stop = (signal) => (page.installing ? say(signal, "the scope is being written, the run goes on to its end") : failed(new StepFailed(signal))); });
+  const stopped = new Promise((_, failed) => { stop = (signal) => {
+    if (page.installing) { say(signal, "the scope is being written, the run goes on to its end"); return; }
+    page.stopped = true;
+    failed(new StepFailed(signal));
+  }; });
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   for (const signal of signals) process.on(signal, stop);
   let passed = false;
@@ -255,6 +260,7 @@ export async function webInstall({site, release, live, out, ports, beforePage, p
     const run = async () => {
       await browser.openPage();
       await beforePage(browser);
+      await browser.runBeforePage(`(${choosePermittedPort})()`);
       await browser.goTo(`${server.origin}/install.html`);
       return drive(page, {live, backup});
     };
@@ -283,7 +289,8 @@ function readArguments(args) {
 }
 
 if (import.meta.main) {
+  process.stdout.on("error", () => {});                           // a closed terminal or pipe does not end the run, which may write the scope
   let run = null;
   try { run = readArguments(process.argv.slice(2)); } catch (err) { console.error(`${err.message}\n${USAGE}`); process.exitCode = 2; }
-  if (run) process.exitCode = await webInstall({...run, beforePage: (browser) => browser.runBeforePage(`(${choosePermittedPort})()`)}) ? 0 : 1;
+  if (run) process.exitCode = await webInstall(run) ? 0 : 1;
 }
