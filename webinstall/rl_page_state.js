@@ -241,7 +241,7 @@ function nextControl(s) {
 function unfinishedText(s) {
   const read = !!s.unit && s.unit.unfinished !== null, areas = new Set(read ? s.unit.unfinished : []);
   if (s.afterCommit) areas.add("boot");
-  if (s.unwritten === "app") areas.add("app");
+  if (s.unwritten === "app" || s.rescue?.writing) areas.add("app");
   if (partOnly(s)) for (const area of wayBack.ORDER) if (s.flash[area] === "none") areas.add(area);
   const names = [...areas].map((area) => AREA_LABEL[area]).join(", ");
   if (read) return names || "nothing";
