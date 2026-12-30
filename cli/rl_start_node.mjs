@@ -7,7 +7,7 @@ import {parseArgs} from "node:util";
 import RLWire from "../common/rl_wire.js";
 import RLStart from "../common/rl_start.js";
 import RLStock from "../common/rl_stock.js";
-import {NodeSerialPort, readRelease, serialBinding} from "./rl_node.mjs";
+import {DiskFolder, NodeSerialPort, readRelease, serialBinding} from "./rl_node.mjs";
 
 const {Failure, LinkLost, USB, reasonOf} = RLWire;
 const {START, STARTERS} = RLStart;
@@ -19,12 +19,13 @@ const STOCK_BAUD = 115200;        // the original firmware's USB-CDC rate
 // A real clock for the loader wait, in seconds; the console starters use their NodeSerialPort for this.
 const clock = {now: () => performance.now() / 1000, sleep: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000))};
 
-const USAGE = `usage: reowon.mjs [--port PATH] start FILE [--console PATH] [--dry]
+const USAGE = `usage: reowon.mjs [--port PATH] start FILE [--backup DIR] [--console PATH] [--dry]
   start FILE       take the RAM loader of the release file (REOWON.UPP) to one scope and start it; the starter is found by its USB id:
     the app        the scope running the Re:OWON app
     the rescue     the scope in the Re:OWON bootloader's rescue mode
     the original   a scope with the original firmware, started through the launch module its *IDN? picks (rl_stock.js)
   --console PATH   the serial port of the starter (default: its own id; the app or the rescue first, then the original firmware)
+  --backup DIR     then take a backup of the scope into DIR; not with --dry
   --dry            check the file, tell the starter and port and the expected time, send nothing
   --port PATH      the loader's serial port (default: the one with the loader's USB id)`;
 
@@ -88,7 +89,7 @@ function stockTransport(port) {
 }
 
 // Take `image` to a scope on the original firmware (the launch module its *IDN? picks), then wait for the loader and say HELLO, as for the other starters.
-async function stockStart(image, path, line, binding, say) {
+async function stockStart(image, path, line, binding, say) {      // gives the answers for report.txt
   let port;
   try { port = await binding.open({path, baudRate: STOCK_BAUD}); } catch (err) {
     throw new Failure(`The scope with the original firmware cannot be opened at ${path} (${reasonOf(err)}): connect it, or name its port with --console.`);
@@ -96,8 +97,8 @@ async function stockStart(image, path, line, binding, say) {
   const transport = stockTransport(port);
   let loaderPort = null;
   try {
-    const stockStream = await identifyStock(transport, say);
-    try { await stockStream.launch(transport, image, {log: say}); } catch (err) {
+    const {stream, asked} = await identifyStock(transport, say);
+    try { await stream.launch(transport, image, {log: say}); } catch (err) {
       throw new Failure(`The scope stopped taking the loader stream (${reasonOf(err)}): switch the scope off and on again, then run start again.`);
     }
     const loader = {
@@ -107,29 +108,35 @@ async function stockStart(image, path, line, binding, say) {
       connect: (found) => { loaderPort = new NodeSerialPort(binding, found.path); return RLStart.connectLoader(loaderPort); },
     };
     await RLStart.reachLoader({clock, say, loader});
+    return asked;
   } finally {
     await port.close().catch(() => {});
     if (loaderPort) await loaderPort.close();
   }
 }
 
-// {file, console, port, dry} of a `start` command line, null for a wrong one, undefined for another command.
+// {file, backup, console, port, dry} of a `start` command line, null for a wrong one, undefined for another command.
 function commandLine(argv) {
-  const options = {port: {type: "string"}, console: {type: "string"}, dry: {type: "boolean"}};
+  const options = {port: {type: "string"}, console: {type: "string"}, backup: {type: "string"}, dry: {type: "boolean"}};
   if (parseArgs({args: argv, options, allowPositionals: true, strict: false}).positionals[0] !== "start") return undefined;
   let parsed;
   try { parsed = parseArgs({args: argv, options, allowPositionals: true}); } catch (err) { return null; }
-  const {port = null, console: named = null, dry: only = false} = parsed.values;
-  return parsed.positionals.length === 2 && port !== "" && named !== "" ? {file: parsed.positionals[1], console: named, port, dry: only} : null;
+  const {port = null, console: named = null, backup = null, dry: only = false} = parsed.values;
+  const good = parsed.positionals.length === 2 && ![port, named, backup].includes("") && !(only && backup !== null);
+  return good ? {file: parsed.positionals[1], backup, console: named, port, dry: only} : null;
 }
 
+// Gives the answers of the original firmware for report.txt, or null: our own firmware started the loader, or nothing was started.
 async function run(line, binding, say) {
+  if (line.backup !== null && await new DiskFolder(line.backup).manifest() !== null) {
+    throw new Failure(`The folder ${line.backup} already holds a backup: nothing was started, choose another folder.`);
+  }
   const image = (await readRelease(line.file)).parts.loader;
   RLStart.checked(image);                                     // a bad image is told before a port is looked for
   const chosen = await startPorts(line.console, await binding.list());
-  if (line.dry) { dry(image, chosen, say); return; }
+  if (line.dry) { dry(image, chosen, say); return null; }
   const path = onePath(chosen);
-  if (chosen.starter.stock) { await stockStart(image, path, line, binding, say); return; }
+  if (chosen.starter.stock) return stockStart(image, path, line, binding, say);
   const starterPort = new NodeSerialPort(binding, path);
   let loaderPort = null;
   try {
@@ -145,6 +152,7 @@ async function run(line, binding, say) {
       connect: (port) => { loaderPort = new NodeSerialPort(binding, port.path); return RLStart.connectLoader(loaderPort); },
     };
     await RLStart.start(image, chosen.starter, {transport: starterPort, clock: starterPort, say, loader});
+    return null;
   } finally {
     await starterPort.close();
     if (loaderPort) await loaderPort.close();
@@ -152,13 +160,15 @@ async function run(line, binding, say) {
 }
 
 /** `argv`: the whole command line of the tool. Returns null when its command is not `start`, else the exit code: 0 the loader runs (or the
- *  dry run is told), 1 a failure told in one sentence, 2 a wrong command line. `binding`, `say`, `complain`: the serial package, stdout, stderr. */
-export async function startCommand(argv, {binding = null, say = console.log, complain = console.error} = {}) {
+ *  dry run is told), 1 a failure told in one sentence, 2 a wrong command line. `binding`, `say`, `complain`: the serial package, stdout, stderr.
+ *  `onBackup({dir, port, asked})`: the loader runs and --backup asks for a backup next. */
+export async function startCommand(argv, {binding = null, say = console.log, complain = console.error, onBackup = () => {}} = {}) {
   const line = commandLine(argv);
   if (line === undefined) return null;
   if (line === null) { complain(USAGE); return 2; }
   try {
-    await run(line, binding ?? await serialBinding(), say);
+    const asked = await run(line, binding ?? await serialBinding(), say);
+    if (line.backup !== null) onBackup({dir: line.backup, port: line.port, asked});
     return 0;
   } catch (err) {
     complain(err instanceof Failure || err.code ? err.message : err.stack);       // a stack is a fault of this tool

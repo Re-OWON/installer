@@ -112,11 +112,13 @@ const stockCase = (port) => askStock(StockTransport(port.port, port.clock));
 
 /* Sends `image` to a scope on the original firmware on the open `port` (a WebSerialPort opened by openStock, its reader and writer not taken)
    and starts it through the launch module its *IDN? picks (rl_stock.js): the version is checked first, so only a supported one gets the stream. True/false/Failure as startLoader; the P4
-   sentence for a stream that stops differs from the tool's. `onLine(sent, total)` hears the stream's progress, `onWait()` the port wait. */
-async function startLoaderStock(port, image, {onLine, onWait}) {
+   sentence for a stream that stops differs from the tool's. `onLine(sent, total)` hears the stream's progress, `onWait()` the port wait,
+   `onAsked(asked)` the answers for report.txt. */
+async function startLoaderStock(port, image, {onLine, onWait, onAsked}) {
   checked(image);                                               // a bad loader image is refused before anything is sent
   const transport = StockTransport(port.port, port.clock);
-  const stream = await identifyStock(transport);
+  const {stream, asked} = await identifyStock(transport);
+  onAsked(asked);
   try {
     await stream.launch(transport, image, {progress: (sent, total) => onLine(sent, total)});
   } catch (err) {

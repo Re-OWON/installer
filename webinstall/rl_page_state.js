@@ -2,7 +2,7 @@
 /* What only the web page needs beside the drawing and its port: one pure function from the state of the page to the allowed actions
    (allowedActions) and the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js, rl_page_start.js, rl_page_port.js and rl_page_words.js;
    RL is this file, rl_wire.js, rl_session.js, rl_page_start.js and rl_page_port.js in one object, for the drawing code and the tests. */
-const RL = ((wire, session, pageStart, pagePort, wayBack, words) => {
+const RL = ((wire, session, pageStart, pagePort, wayBack, words, report) => {
 const {
   AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
 } = wire;
@@ -307,6 +307,8 @@ class Controller {
     this.slotAWrittenOn = null;
     // The chip id of the unit that this page met with the original firmware and that was not switched off by the loader since; null: none.
     this.originalOn = null;
+    // The answers of the original firmware from which this page started the loader (identifyStock), for report.txt; null: none.
+    this.asked = null;
     // The way back: the files of both backups ({files, where}), beside the original one OWON's file (`owonFile` {name, blob}, or null).
     this.original = this.present = null;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
@@ -459,6 +461,7 @@ class Controller {
       await port.choose();
       this.port = port;
       const program = programOn(port.port);
+      if (program !== "loader") this.asked = null;
       if (program === "original") { await port.openStock(); this.set({stock: await stockCase(port), link: "original"}); return; }   // only *IDN? is sent
       await port.open();
       if (program === "loader") await this.greetLoader(); else this.set({link: program});
@@ -505,7 +508,7 @@ class Controller {
       const onLine = (done, total) => this.set({progress: {what: "loader", area: null, done, total}});
       const onWait = () => this.set({progress: {what: "loader-wait", area: null, done: 0, total: 0}});
       const started = this.state.link === "original"
-        ? startLoaderStock(this.port, this.loaderImage, {onLine, onWait})
+        ? startLoaderStock(this.port, this.loaderImage, {onLine, onWait, onAsked: (asked) => { this.asked = asked; }})
         : startLoader(this.port, this.state.link, this.loaderImage, {onLine, onWait});
       if (await started) return this.greetLoader();
       await this.closePort();
@@ -561,18 +564,27 @@ class Controller {
   // ---- the backup
   backupFolder(dir) {
     return this.act("backupFolder", async () => {
-      const store = new FolderStore(dir), record = await this.session.backup(store);
+      const store = new FolderStore(dir), record = await this.session.backup(store), files = await store.readAll();
       this.record = record.files;
-      await this.proveFrom(await store.readAll(), "the folder", record.files);
+      await this.proveFrom(files, "the folder", record.files);
+      await this.keepReport(files, store);
       this.set({message: "The backup is saved in the folder, read back from the disk and found equal to what the scope holds."});
     });
   }
 
   backupDownload() {
     return this.act("backupDownload", async () => {
-      this.record = (await this.session.backup(new DownloadStore(this.download))).files;
+      const files = {}, store = new DownloadStore((name, data) => { files[name] = data; this.download(name, data); });
+      this.record = (await this.session.backup(store)).files;
+      await this.keepReport(files, store);
       this.set({backup: "saved", message: "The backup files were handed to the browser for download: choose the saved files now, to compare them with the scope."});
     });
+  }
+
+  // report.txt beside the backup `files`, for a scope without our firmware.
+  async keepReport(files, store) {
+    const bytes = report.reportFor(this.session.layout(), files, this.asked);
+    if (bytes) await store.put(report.REPORT_NAME, bytes);
   }
 
   loadFolder(dir) {
@@ -777,5 +789,6 @@ return {
 };
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,
-  typeof module === "object" ? require("../common/rl_restore.js") : RLRestore, typeof module === "object" ? require("./rl_page_words.js") : RLPageWords);
+  typeof module === "object" ? require("../common/rl_restore.js") : RLRestore, typeof module === "object" ? require("./rl_page_words.js") : RLPageWords,
+  typeof module === "object" ? require("../common/rl_report.js") : RLReport);
 if (typeof module === "object") module.exports = RL;

@@ -205,9 +205,10 @@ test("start original: every *IDN? answer is one case with its sentence, and the 
     ["", "silent", "The scope did not answer *IDN? within 1.5 s; it may not be the original firmware, and nothing was sent."]]) {
     const sent = [], transport = {send: async (b) => sent.push(b), receive: async () => new TextEncoder().encode(reply)};
     assert.equal(RLStock.classifyIdn(reply).kind, kind, reply);
-    if (text === null) assert.equal(await RLStock.identifyStock(transport), ReowonStockStream);
+    if (text === null) assert.equal((await RLStock.identifyStock(transport)).stream, ReowonStockStream);
     else assert.equal((await raises(RL.Failure, () => RLStock.identifyStock(transport))).message, text);
-    same(sent, [IDN()]);
+    const untried = kind === "start" && !RLStock.classifyIdn(reply).row.tried;
+    same(sent, untried ? [IDN(), new TextEncoder().encode(":MODel?")] : [IDN()]);
   }
 });
 

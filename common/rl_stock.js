@@ -90,26 +90,34 @@ function launchModule({app}) {
     : (typeof window !== "undefined" ? window : globalThis)[app.global];
 }
 
-// Sends *IDN? and nothing else: the answer as text.
-async function askIdn(transport) {
-  await transport.send(new TextEncoder().encode("*IDN?"));
+// Sends one query and nothing else: the answer as text.
+async function ask(transport, query) {
+  await transport.send(new TextEncoder().encode(query));
   return new TextDecoder().decode(await transport.receive(STOCK_IDN_MS)).trim();
 }
 
 // Which case the scope on `transport` is, for a caller that starts nothing yet.
 async function askStock(transport) {
-  try { return classifyIdn(await askIdn(transport)); } catch (err) {
+  try { return classifyIdn(await ask(transport, "*IDN?")); } catch (err) {
     throw new LinkLost(`The scope could not be asked for its version (${reasonOf(err)})`, "check the cable.");
   }
 }
 
-// Send *IDN? and return the launch module of the original firmware that answered, before any packet; a Failure in one line otherwise.
-// `say` hears startNote before the start.
+// The answer to :MODel?, the model tag, as report.txt takes it: another answer is not repeated, it could be a late one with the serial number.
+async function askTag(transport) {
+  const reply = await ask(transport, ":MODel?");
+  return /^HDS\w{1,17}$/.test(reply) ? reply : reply ? "an answer of another form" : "no answer";
+}
+
+/* Send *IDN? and return {stream, asked} for the original firmware that answered, before any packet; a Failure in one line otherwise. stream: its
+   launch module; asked: what report.txt (rl_report.js) takes of the answers, {idn without the serial number, tag, version}, tag null for a model
+   that was tried: it is not asked. `say` hears startNote before the start. */
 async function identifyStock(transport, say = () => {}) {
-  const reply = await askIdn(transport), found = classifyIdn(reply);
+  const reply = await ask(transport, "*IDN?"), found = classifyIdn(reply);
   if (found.kind === "start") {
     if (startNote(found)) say(startNote(found));
-    return launchModule(found.row);
+    const {model, version, row} = found, tag = row.tried ? null : await askTag(transport);
+    return {stream: launchModule(row), asked: {idn: `OWON,${model},(serial number removed),${version}`, tag, version}};
   }
   const stop = stopSentence(found);
   if (stop) throw new Failure(found.kind === "older" ? `${stop} ${guideLine(found.model)}` : stop);

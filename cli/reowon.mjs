@@ -10,15 +10,18 @@ import {parseArgs} from "node:util";
 import RLWire from "../common/rl_wire.js";
 import RLSession from "../common/rl_session.js";
 import RLRestore from "../common/rl_restore.js";
+import RLReport from "../common/rl_report.js";
 import {DiskFolder, NodeSerialPort, fileBytes, readPin, readRelease, serialBinding, stopSignal} from "./rl_node.mjs";
 import {startCommand} from "./rl_start_node.mjs";
 
 const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
-  start FILE [--console PATH] [--dry]
+  start FILE [--backup DIR] [--console PATH] [--dry]
                take the RAM loader of the release file to one scope and start it; the starter is found by its USB id:
-               the running app, the scope in rescue mode, or a scope with the original firmware V8.8.2
+               the running app, the scope in rescue mode, or a scope with an original firmware that takes the loader;
+               --backup DIR: then the backup command with DIR, whose report.txt has the answers of that firmware
   status       what the loader says about itself and the scope
-  backup DIR   every memory of the scope as files in DIR, manifest.json last
+  backup DIR   every memory of the scope as files in DIR, manifest.json last; for a scope without the Re:OWON firmware
+               also report.txt, which does not hold the serial number
   restart      end the loader and start the app of the scope again; not with an unfinished bootloader or app
   install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze] [--untested-display] [--dry]
                the first install and every update: the bootloader, the app, the restore image for FPGA slot B and the image
@@ -214,9 +217,11 @@ const COMMANDS = {
   status: {operands: 0, options: {}, async run(session) {
     return statusText(session.hello, await session.status(), await session.link.image());
   }},
-  backup: {operands: 1, options: {}, async run(session, _options, _input, dir) {
-    const record = await session.backup(new DiskFolder(dir));
-    return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.`;
+  backup: {operands: 1, options: {}, async run(session, _options, asked, dir) {
+    const store = new DiskFolder(dir), record = await session.backup(store);
+    const report = RLReport.reportFor(session.layout(), await store.readAll(), asked);
+    if (report) await store.put(RLReport.REPORT_NAME, report);
+    return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.${report ? ` ${RLReport.REPORT_NAME} is beside them.` : ""}`;
   }},
   restart: {operands: 0, options: {}, run: restart},
   install: {operands: 1, options: INSTALL_OPTIONS, input: installInput, log: Writes, run: install},
@@ -244,17 +249,18 @@ function tellProgress(step) {
 }
 
 // `start` has ports of its own and writes no flash: a stop ends the process, which closes them.
-async function startOrStop(argv, signal) {
+async function startOrStop(argv, signal, onBackup) {
   const stopped = () => { console.error(STOPPED_START); process.exit(1); };
   signal.addEventListener("abort", stopped);
-  try { return await startCommand(argv); } finally { signal.removeEventListener("abort", stopped); }
+  try { return await startCommand(argv, {onBackup}); } finally { signal.removeEventListener("abort", stopped); }
 }
 
 async function main(argv) {
   if (argv.includes("--help")) { console.log(USAGE); return 0; }
-  const signal = stopSignal(), started = await startOrStop(argv, signal);
-  if (started !== null) return started;
-  const line = commandLine(argv);
+  let next = null;                                // the backup behind a start: {dir, port, asked}
+  const signal = stopSignal(), started = await startOrStop(argv, signal, (backup) => { next = backup; });
+  if (started !== null && !next) return started;
+  const line = commandLine(next ? ["backup", next.dir, ...(next.port === null ? [] : ["--port", next.port])] : argv);
   if (line === null) { console.error(USAGE); return 2; }
   const {command, operands, options} = line;
   const writes = command.log ? new command.log() : null;
@@ -262,7 +268,7 @@ async function main(argv) {
   const end = (told, exit) => recorder ? recorder.end(told, exit) : exit;
   try {
     if (options.record) recorder = new Recorder(options.record, argv);
-    const input = command.input ? await command.input(options, ...operands) : null;
+    const input = command.input ? await command.input(options, ...operands) : next && next.asked;
     if (options.dry) {
       const told = "The files and the backup are good; nothing was sent to the scope.";
       console.log(told);

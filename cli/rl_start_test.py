@@ -64,8 +64,8 @@ def expected_stream(directory):
 
 # (file, the check of the tool, what a mutant has instead)
 NO_IMAGE_CHECK = ("rl_start_node.mjs", "  RLStart.checked(image); ", "  void image; ")
-NO_IDN_CHECK = ("rl_start_node.mjs", "const stockStream = await identifyStock(transport, say);",
-                'const stockStream = (await import("../common/stock_v8_8_2.js")).default;')
+NO_IDN_CHECK = ("rl_start_node.mjs", "const {stream, asked} = await identifyStock(transport, say);",
+                'const stream = (await import("../common/stock_v8_8_2.js")).default, asked = null;')
 
 
 def said_of(data):
@@ -164,6 +164,18 @@ def start(directory, ports, *args, img=LOADER, change=None):
     return node("--input-type=module", "-e", RUN_JS, module, HERE, json.dumps(ports), "start", release(directory, loader=img)[0], *args)
 
 
+def whole_tool(directory, ports, *args, img=LOADER, change=None):
+    """As start(), by reowon.mjs itself: the serial package of the copy opens real ports and lists `ports`, as a USB with these scopes would."""
+    assert change is None
+    listed = json.dumps([dict(zip(("path", "vendorId", "productId"), row)) for row in ports])
+    lists = ("rl_node.mjs", "  return serial.autoDetect();",
+             "  const real = serial.autoDetect();\n  return {open: (options) => real.open(options), list: async () => (%s).filter((p) => existsSync(p.path))};" % listed)
+    tool = tool_copy(directory, pin_of(img, running_image()), lists)
+    with open(os.path.join(os.path.dirname(tool), "rl_node.mjs"), "a", encoding="utf-8") as f:
+        f.write('import {existsSync} from "node:fs";\n')
+    return node(tool, "start", release(directory, loader=img)[0], *args)
+
+
 def test_the_cases_on_fakes():
     with tempfile.TemporaryDirectory() as tmp:
         path, good, bad = os.path.join(tmp, "oracle.json"), loader_image(300), bad_crc_image()
@@ -226,6 +238,9 @@ def test_a_busy_app_whose_port_goes_after_the_answer():
         one_sentence(start(tmp, [[starter.path, "5345", "1235"]]), "No console port of the app was found")       # the port is gone: the next run says so
 
 
+MODEL_TAG = b"HDS2102S_LS"
+
+
 class PtyStock:
     """A scope on the original firmware on a pseudo terminal. It answers *IDN? with `idn` (None = silent), records every byte it is sent, and
     when the host closes the port after the stream it hands over to the loader (started()). `fail_after`: leave the bus once this many bytes
@@ -283,6 +298,9 @@ class PtyStock:
             if self.idn is not None:
                 os.write(self.master, self.idn.encode())
             return
+        if data == b":MODel?":             # docs/reverse-engineering/devices/firmware.md: `:MODel?` answers the tag
+            os.write(self.master, MODEL_TAG)
+            return
         if self.fail_after is not None and len(self.received) >= self.fail_after:
             self.unplug()
 
@@ -294,7 +312,7 @@ class PtyStock:
         self.started()
 
 
-def run_stock(tmp, loader, *, idn=STOCK_IDN, fail_after=None, ports="id", img=LOADER, change=None):
+def run_stock(tmp, loader, *, idn=STOCK_IDN, fail_after=None, ports="id", img=LOADER, change=None, more=(), tool=start):
     """One whole `start` of a scope on the original firmware over a pty; returns the run, the fake scope, the loader's port. `ports`: "id" the starter and the
     loader are found by their USB id, "named" both named on the command line, "no-loader" the loader is never offered after the stream."""
     loader_port = os.path.join(tmp, "loader")
@@ -306,7 +324,7 @@ def run_stock(tmp, loader, *, idn=STOCK_IDN, fail_after=None, ports="id", img=LO
             port_list, args = [stock_row], ["--console", stock.path, "--port", loader_port]
         else:
             port_list, args = [stock_row] + ([loader_row] if reach else []), []
-        run = start(tmp, port_list, *args, img=img, change=change)
+        run = tool(tmp, port_list, *args, *more, img=img, change=change)
     return run, stock, loader_port
 
 
@@ -351,7 +369,23 @@ def test_a_model_that_was_not_tried_is_told_before_the_stream_and_started():
             assert run.returncode == 0, run.stderr
             note = run.stdout.index(f"The {model} has not been tried on a real scope yet.")
             assert note < run.stdout.index("stream: ") and (lvds in run.stdout) == board, run.stdout
-            assert bytes(stock.received) == b"*IDN?" + expected_stream(tmp), len(stock.received)
+            assert bytes(stock.received) == b"*IDN?:MODel?" + expected_stream(tmp), len(stock.received)
+
+
+def test_a_start_with_a_backup_leaves_a_report_without_the_serial_number():
+    """The fault: the owner sends a report that lacks what his scope answered, or one that tells his serial number."""
+    serial = "88887777"
+    for model, version, tag in ("HDS2102S", "V4.7.1", "HDS2102S_LS"), ("HDS307S", "V8.8.2", "not asked in this run"):
+        with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit("original")) as loader:
+            folder = os.path.join(tmp, "backup")
+            run, stock, _ = run_stock(tmp, loader, idn=f"OWON,{model},{serial},{version}", more=("--backup", folder), tool=whole_tool)
+            assert run.returncode == 0, run.stderr
+            assert os.path.exists(os.path.join(folder, "manifest.json")) and "report.txt is beside them." in run.stdout, run.stdout
+            with open(os.path.join(folder, "report.txt")) as f:
+                report = f.read()
+            assert f"*IDN?: OWON,{model},(serial number removed),{version}\n:MODel?: {tag}\nVersion: {version}\n" in report, report
+            assert "\nBootloader: CRC-32 " in report and "\nFPGA image: CRC-32 " in report, report
+            assert serial not in report, report
 
 
 def test_an_older_original_firmware_is_told_the_way_before_any_packet():
