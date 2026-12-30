@@ -15,7 +15,7 @@ export const unhex = (text) => Uint8Array.from(Buffer.from(text, "hex"));
 export const hex = (bytes) => Buffer.from(bytes).toString("hex");
 const concatBytes = (chunks) => { let n = 0; for (const c of chunks) n += c.length; const out = new Uint8Array(n); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out; };
 const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
-// A valid *IDN? answer of the original firmware V8.8.2 (its format: RLStock.VERSIONS).
+// A valid *IDN? answer of the original firmware V8.8.2 (its format: RLStock.classifyIdn).
 export const STOCK_IDN_REPLY = new TextEncoder().encode("OWON,HDS307S,0,V8.8.2");
 
 export function blob(n, seed = 5) {
@@ -57,6 +57,7 @@ export const tagField = (tag) => Uint8Array.from({length: 20}, (_, i) => tag.cha
 export const loaderPackageOf = (model) => (internal) => {
   internal.set([0x52, 0x4C, 0x44, 0xD2], RLRestore.ORIGINAL.appAt + 0x80);
   internal.set(new TextEncoder().encode(`${model}\0`), RLRestore.MODEL_AT);
+  internal.set(tagField(RLStock.MODELS.find((row) => row.model === model)?.tag ?? ""), RLSession.TAG_AT);
 };
 
 export function makeHarness({RL, ORACLE, program, dir}) {

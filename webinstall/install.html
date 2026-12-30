@@ -191,10 +191,10 @@ const RLPage = (() => {
 
   // The way to V8.8.2 for the owner of an older original firmware.
   function buildUpdate() {
-    const {file, url, steps} = RL.UPDATE_GUIDE;
+    const {url, steps} = RL.UPDATE_GUIDE;
     const input = fileInput("Check the file before you copy it", (chosen) => controller.checkUpdate(chosen), "file-update");
     return el("div", {"data-id": "update", hidden: ""},
-      el("p", {}, "From OWON: ", el("a", {href: url, target: "_blank", rel: "noopener"}, file), "."),
+      el("p", {}, "From OWON: ", el("a", {href: url, target: "_blank", rel: "noopener", "data-id": "updateName"}), "."),
       el("div", {class: "row"}, el("label", {for: "file-update"}, "Check the file before you copy it:"), gated("checkUpdate", input, why())),
       el("p", {role: "status", "data-id": "updateFile"}),
       el("ol", {}, ...steps.map((step) => el("li", {}, step))));
@@ -278,9 +278,9 @@ const RLPage = (() => {
 
   // The app for an original backup that was taken after the update by our Scope.upp.
   function buildOwonFile() {
-    const {file, url} = RL.UPDATE_GUIDE, input = fileInput("OWON's update file", (chosen) => controller.chooseOwonFile(chosen), "file-owon");
+    const {url} = RL.UPDATE_GUIDE, input = fileInput("OWON's update file", (chosen) => controller.chooseOwonFile(chosen), "file-owon");
     return el("div", {"data-id": "owonFile", hidden: ""},
-      el("p", {"data-id": "owonLink"}, "This backup holds no original app. It is in OWON's file: ", el("a", {href: url, target: "_blank", rel: "noopener"}, file), "."),
+      el("p", {"data-id": "owonLink"}, "This backup holds no original app. It is in OWON's file: ", el("a", {href: url, target: "_blank", rel: "noopener"}, "the V8.8.2 update for the model of this scope"), "."),
       el("ul", {class: "files"},
         el("li", {"data-id": "owonChoose"}, el("label", {for: "file-owon"}, "OWON's update file"), el("span", {class: "chosen"}, gated("chooseOwonFile", input, why()))),
         el("li", {"data-id": "owonChosen", hidden: ""}, el("span", {}, "OWON's update file"), el("span", {class: "chosen"}, el("span", {class: "name", "data-id": "owonName"})))));
@@ -365,6 +365,7 @@ const RLPage = (() => {
     const link = text("link", c);
     set(link, LINK_TEXT[s.link]); link.dataset.on = String(s.link === "connected");
     show(text("update", c), RL.nextStep(s).id === "update" || (s.busy === "checkUpdate"));
+    set(text("updateName", c), s.stock && s.stock.kind === "older" ? RL.updateFileName(s.stock.model) : "");
     set(text("updateFile", c), s.update ? `${s.update.name}: ${s.update.text}` : "");
     show(text("unit", c), !!s.unit); show(text("areas", c), !!s.unit);
     if (!s.unit) return;

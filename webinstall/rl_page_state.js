@@ -8,9 +8,9 @@ const {
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
   singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, displayKind, boardRefusal} = session;
-const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, updateFileText} = pageStart;
+const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, startNote, updateFileText} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
-const {OriginalUnfit, needsOwonFile, otherModel, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
+const {OriginalUnfit, needsOwonFile, otherModel, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 const {
   BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
@@ -134,7 +134,7 @@ const READS_FILES = ["checkUpdate", "chooseFile", "chooseRelease", "loadRelease"
 // A scope that runs another program than the loader: [step, text]. stockStop: why the original firmware on it cannot start the loader, or null.
 const stockStop = (s) => (s.link === "original" && s.stock ? stopSentence(s.stock) : null);
 function starterStep(s) {
-  const runs = STARTER_RUNS[s.link], stop = stockStop(s);
+  const stop = stockStop(s), note = s.link === "original" && s.stock ? startNote(s.stock) : "", runs = [STARTER_RUNS[s.link], note].filter(Boolean).join(" ");
   if (stop) return [s.stock.kind === "older" ? "update" : "stopped", stop];
   return s.release ? ["startLoader", `${runs} Press Start the loader.`] :
     ["chooseRelease", `${runs} Choose the release file REOWON.UPP, then press Start the loader.`];
@@ -673,7 +673,7 @@ class Controller {
     });
   }
 
-  checkUpdate(file) { return this.act("checkUpdate", async () => this.set({update: {name: file.name, text: await updateFileText(await this.readFile(file))}})); }
+  checkUpdate(file) { return this.act("checkUpdate", async () => this.set({update: {name: file.name, text: await updateFileText(await this.readFile(file), this.state.stock.model)}})); }
 
   setUnfreeze(on) { return this.change("setUnfreeze", () => { this.set({unfreeze: !!on}); this.judge(); }); }
   setBootConfirmed(on) { return this.change("setBootConfirmed", () => this.set({bootConfirmed: !!on})); }
@@ -719,7 +719,7 @@ class Controller {
   chooseOwonFile(file) {
     return this.act("chooseOwonFile", async () => {
       const owonFile = {name: file.name, blob: await this.readFile(file)};
-      await owonApp(owonFile);
+      await owonApp(owonFile, identityOf(this.original.files["internal.bin"]));
       this.original.owonFile = owonFile;
       this.setRestore({original: {...this.state.restore.original, owonFile: file.name}});
     });

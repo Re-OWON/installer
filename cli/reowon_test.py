@@ -32,7 +32,6 @@ from reowon_rig import (  # noqa: E402
     LOADER, changed_tool, loader_image, pin_of, pinned_tool, release, tool_copy)
 
 NODE_SECONDS = 60
-MODEL_AT = 0x50            # the name of the model in the area `cal`
 READ_ONLY_KINDS = {"HELLO", "STATUS", "IMAGE", "READ", "CRC"}
 
 
@@ -369,13 +368,13 @@ def test_install_stops_on_another_model_that_holds_only_the_loader():
     """The fault: behind the update by our Scope.upp no firmware tells the model any more, and the install goes onto another scope."""
     unit = EngineUnit("original")
     unit.put("internal", START_CODE_AT + flashmap.PAGE_BYTES + START_CODE_BYTES, b"RLD\xD2")        # ramloader/src/image_header.rs MAGIC
-    unit.put("cal", MODEL_AT, b"HDS272S\0")
+    unit.put("cal", TAG_AT, b"HDS2102S_LS".ljust(TAG_BYTES, b"\0"))
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         (upp, _), backup = release(tmp), new_backup(loader, tmp)
         asked = len(loader.kinds)
         for dry in [], ["--dry"]:
             run = reowon(loader, "install", upp, "--backup", backup, *dry)
-            one_sentence(run, "This scope is an HDS272S: Re:OWON is not installed. The scope holds only the loader now.")
+            one_sentence(run, "This scope has the model tag HDS2102S_LS, and Re:OWON is not made for its board: nothing was written. The scope holds only the loader now.")
             assert run.stdout == "" and len(loader.kinds) == asked, (run.stdout, loader.kinds[asked:])
 
 

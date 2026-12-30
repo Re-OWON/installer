@@ -185,9 +185,9 @@ const OLDER = (version) => `The scope runs the original firmware ${version}. ${O
 const NO_WAY = (version) => `The scope runs the original firmware ${version}. ${ONLY}, and the scope's own update does not lead there: ` +
   "Re:OWON cannot be installed on this scope yet.";
 const UNKNOWN = (reply) => `The scope answered *IDN? with ${JSON.stringify(reply)}, which is not an original firmware this installer can launch ` +
-  "(supported: V8.8.2); nothing was sent.";
+  "; nothing was sent.";
 
-test("start original: every *IDN? answer is one case with its sentence, and only V8.8.2 gives a launch module", async () => {
+test("start original: every *IDN? answer is one case with its sentence, and the launch module comes only for the version of its model", async () => {
   for (const [reply, kind, text] of [
     ["OWON,HDS307S,1,V8.8.2", "start", null],
     ["OWON,HDS307S,1,V8.5.0", "older", OLDER("V8.5.0") + GUIDE],
@@ -196,7 +196,12 @@ test("start original: every *IDN? answer is one case with its sentence, and only
     ["OWON,HDS307S,1,V8.10.0", "noWay", NO_WAY("V8.10.0")],
     ["OWON,HDS307S,1,V9.0.0", "noWay", NO_WAY("V9.0.0")],
     ["OWON,HDS307S,1,V7.9.9", "noWay", NO_WAY("V7.9.9")],
-    ["OWON,HDS272S,1,V8.8.2", "otherModel", "The scope answers as HDS272S. Re:OWON is only for the HDS307S."],
+    ["OWON,HDS242,1,V8.5.0", "older", `${OLDER("V8.5.0")}${GUIDE.replace("HDS307S", "HDS242")}`],
+    ["OWON,HDS272S,1,V6.1.0", "noWay", NO_WAY("V6.1.0")],
+    ["OWON,HDS2102S,1,V8.8.2", "noWay", NO_WAY("V8.8.2").replace("only from V8.8.2", "only from V4.7.1")],
+    ["OWON,HDS2102S,1,V4.6.0", "noWay", "The scope runs the original firmware V4.6.0. The loader starts only from V4.7.1: Re:OWON cannot be installed on this scope yet."],
+    ["OWON,HO52,1,V8.8.2", "otherModel", "The scope answers as HO52. Re:OWON is only for the HDS307S, HDS272S, HDS272, HDS242S, HDS242."],
+    ...RLStock.MODELS.map(({model, version}) => [`OWON,${model},1,${version}`, "start", null]),
     ["OWON,HDS307S,1,Re:OWON-0.1", "unknown", UNKNOWN("OWON,HDS307S,1,Re:OWON-0.1")],
     ["", "silent", "The scope did not answer *IDN? within 1.5 s; it may not be the original firmware, and nothing was sent."]]) {
     const sent = [], transport = {send: async (b) => sent.push(b), receive: async () => new TextEncoder().encode(reply)};
@@ -218,11 +223,11 @@ test("start original: connect on V8.5.0 names the version at once and keeps Star
 });
 
 test("start original: a file is named as OWON's update or as another one, and nothing is sent", async () => {
-  const {core, good, other} = owonCore(Uint8Array.from({length: 500}, (_, i) => i * 7));
+  const {core, good, other, foreign} = owonCore(Uint8Array.from({length: 500}, (_, i) => i * 7));
   const rig = await newUnit(), stock = rig.startsFromStock({idn: new TextEncoder().encode("OWON,HDS307S,1,V8.5.0")}), c = controllerOn(rig, {}, core);
   ok(await rig.run(c.connect()));
-  const WRONG = "This is not OWON's V8.8.2 update: do not copy it to the scope.";
-  for (const [bytes, text] of [[good, "This is OWON's V8.8.2 update."], [other, WRONG], [new Uint8Array(9), WRONG]]) {
+  const WRONG = "This is not OWON's V8.8.2 update for the HDS307S: do not copy it to the scope.";
+  for (const [bytes, text] of [[good, "This is OWON's V8.8.2 update for the HDS307S."], [other, WRONG], [foreign, WRONG], [new Uint8Array(9), WRONG]]) {
     ok(await c.checkUpdate(fileOf("Scope.upp", bytes)));
     same(c.state.update, {name: "Scope.upp", text});
   }

@@ -4,19 +4,18 @@
    two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, sha256Hex, view, Failure, Refused, ORIGINAL_FLAG} = wire;
-const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup} = core;
+const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup, tagOf, textAt, boardRefusal} = core;
 
 /* Offsets in internal.bin. codeBytes, codeCrc: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
 const ORIGINAL = {codeBytes: 0x8004, codeCrc: 0xD859BAE6, appAt: 0xC800, recordAt: 0x7CFF0, recordBytes: 16};
-// SHA-256 of the app section of OWON's V8.8.2 update file for the HDS307S.
+// SHA-256 of the app section of OWON's V8.8.2 update files: the same app for every model of the board `parallel`.
 const OWON_APP_SHA256 = "23f322cc4e8a143450fb2d9317530d2cc31cbee430ed073ee417b1fd859151c8";
 /* OWON's update file (toolchain/package/upp.py): each byte is stored with KEY added; TABLE: the section table, ENTRY bytes for each of
-   its two sections {u32 type, u32 offset, u32 size}. Both have the type APP_TYPE; OWON_APP_SHA256 tells which one is the app. */
-const MAKER_FILE = {KEY: [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92], TABLE: 0x20, ENTRY: 0x40, HEADER: 0xC8, APP_TYPE: 1};
+   its two sections {u32 type, u32 offset, u32 size}. Both have the type APP_TYPE; OWON_APP_SHA256 tells which one is the app. TAG: the model tag. */
+const MAKER_FILE = {KEY: [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92], TABLE: 0x20, ENTRY: 0x40, TAG: 0xA0, HEADER: 0xC8, APP_TYPE: 1};
 // Our Scope.upp puts a start code at appAt and the loader image so many bytes behind it: toolchain/package/loader_start.py START_CODE_BYTES.
 const START_CODE_BYTES = 0x80;
-const MODEL = "HDS307S";                                  // the one model this installer is for
 // The name of the model in internal.bin, which an install only reads: ASCII, ended by a zero.
 const MODEL_AT = 0x7D850, MODEL_BYTES = 20;
 const IMAGE_MAGIC = [0x52, 0x4C, 0x44, 0xD2];             // ramloader/src/image_header.rs MAGIC, as it stands in the flash
@@ -30,7 +29,7 @@ const OTHER_COPY = "use another copy of the backup taken before the first instal
 // The folder of the original backup cannot be used: only another folder helps.
 class OriginalUnfit extends Failure {}
 const NO_ORIGINAL_APP = "This backup was taken after the update by Scope.upp and holds no original firmware: name OWON's V8.8.2 update file";
-const NOT_OWONS = (name) => `${name} is not OWON's V8.8.2 update file for the HDS307S: nothing is written.`;
+const NOT_OWONS = (name, model) => `${name} is not OWON's V8.8.2 update file for ${model ? `the ${model}` : "this scope"}: nothing is written.`;
 const NOT_PRESENT = (where, how) => `The backup in ${where} is not this scope's flash as it is now: ${how}.`;
 // How the user of the command line tool gives a new backup; a page gives its own words for both.
 const TOOL_NEW_BACKUP = "take a new backup into another folder and name it with --backup";
@@ -43,33 +42,34 @@ const holdsLoaderPackage = (appArea) => IMAGE_MAGIC.every((byte, i) => appArea[S
 // The same of internal.bin: a way back with this backup needs OWON's update file.
 const needsOwonFile = (internal) => holdsLoaderPackage(internal.subarray(ORIGINAL.appAt));
 
-// The model that internal.bin names, or null.
-function modelOf(internal) {
-  const field = internal.subarray(MODEL_AT, MODEL_AT + MODEL_BYTES), end = field.indexOf(0);
-  return end > 0 && field.subarray(0, end).every((byte) => byte > 0x20 && byte < 0x7F) ? String.fromCharCode(...field.subarray(0, end)) : null;
-}
+// The model that internal.bin names, {model, tag}; each null where the field holds no name.
+const identityOf = (internal) => ({model: textAt(internal, MODEL_AT, MODEL_BYTES), tag: tagOf(internal)});
 
 /* Why neither the install nor the way back writes to the scope of this backup, or null. Behind the update by our Scope.upp no original firmware
-   is left that could tell its model to *IDN?, so the backup tells it. */
+   is left that could tell its model to *IDN?, so the model tag in the backup tells it. */
 function otherModel(internal) {
-  const model = modelOf(internal);
-  if (!needsOwonFile(internal) || model === MODEL) return null;
-  return `${model ? `This scope is an ${model}` : "The backup does not name the model of this scope"}: Re:OWON is not installed. The scope holds only the loader now.`;
+  const other = needsOwonFile(internal) ? boardRefusal(internal, null) : null;
+  return other && `${other} The scope holds only the loader now.`;
 }
 
-// The app section of OWON's update file {name, blob}; a Failure for any other file.
-async function owonApp({name, blob}) {
-  if (blob.length < MAKER_FILE.HEADER) throw new Failure(NOT_OWONS(name));
+/* The app section of OWON's update file {name, blob} for the scope {model, tag} of identityOf; a Failure for any other file. The files of the
+   other models hold the same app, so the tag in the file tells them apart. */
+async function owonApp({name, blob}, {model, tag}) {
+  if (blob.length < MAKER_FILE.HEADER) throw new Failure(NOT_OWONS(name, model));
   const plain = blob.map((byte, i) => byte - MAKER_FILE.KEY[i % MAKER_FILE.KEY.length]), fields = view(plain);
   for (const at of [MAKER_FILE.TABLE, MAKER_FILE.TABLE + MAKER_FILE.ENTRY]) {
     const [type, offset, size] = [0, 4, 8].map((field) => fields.getUint32(at + field, true)), app = plain.subarray(offset, offset + size);
-    if (type === MAKER_FILE.APP_TYPE && await sha256Hex(app) === OWON_APP_SHA256) return app;
+    if (type === MAKER_FILE.APP_TYPE && await sha256Hex(app) === OWON_APP_SHA256) {
+      const fileTag = textAt(plain, MAKER_FILE.TAG, MAKER_FILE.HEADER - MAKER_FILE.TAG);
+      if (fileTag === tag) return app;
+      throw new Failure(`${name} is OWON's update file for a scope with the model tag ${fileTag}, and this scope has the tag ${tag}: nothing is written.`);
+    }
   }
-  throw new Failure(NOT_OWONS(name));
+  throw new Failure(NOT_OWONS(name, model));
 }
 
 /* What can be judged without the scope: both backups whole, of one unit, and the first one with the original firmware in it. Where the
-   loader package took the place of the original app, that app comes out of `owonFile` {name, blob}, and only for the model of that file: it is
+   loader package took the place of the original app, that app comes out of `owonFile` {name, blob}, and only out of the file for the model of the scope: it is
    the answer, for planRestore; else null. */
 async function checkFiles(original, originalWhere, now, nowWhere, owonFile = null) {
   const first = await wholeBackup(original, originalWhere, null, OTHER_COPY).catch((err) => { throw err instanceof Failure ? new OriginalUnfit(err.message) : err; });
@@ -84,7 +84,7 @@ async function checkFiles(original, originalWhere, now, nowWhere, owonFile = nul
   const other = otherModel(internal);
   if (other) throw new Failure(other);
   if (owonFile === null) throw new Failure(`${NO_ORIGINAL_APP}.`);
-  return owonApp(owonFile);
+  return owonApp(owonFile, identityOf(internal));
 }
 
 // The original app over its whole range, erased bytes behind it.
@@ -217,7 +217,7 @@ const stateNotRead = (again) => `The state of the scope was not read: do not swi
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
 
-return {ORIGINAL_FLAG, ORIGINAL, MODEL, MODEL_AT, needsOwonFile, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
+return {ORIGINAL_FLAG, ORIGINAL, MODEL_AT, identityOf, needsOwonFile, otherModel, OWON_APP_SHA256, owonApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
   wholeFirmware, stateSentence, readUnitState, stateNotRead, longestPieceS};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;

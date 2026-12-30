@@ -84,12 +84,12 @@ test("drawing: on another model the heading says Stopped, no card is marked, and
     const filled = page.filled(c.state);
     return [filled, page.text("nextHeading"), page.app.querySelector('[data-id="release"]').hidden];
   };
-  stock.startsFromStock({idn: new TextEncoder().encode("OWON,HDS272S,1,V8.8.2")});
+  stock.startsFromStock({idn: new TextEncoder().encode("OWON,HO52,1,V8.8.2")});
   const c = controllerOn(stock);
   same(seen(c), [CONNECT, "Next step", false]);
   ok(await stock.run(c.connect()));
   same(seen(c), [[[], []], "Stopped", true]);
-  const rig = await originalUnit(loaderPackageOf("HDS272S")), behind = controllerOn(rig);
+  const rig = await originalUnit(loaderPackageOf("HDS2102S")), behind = controllerOn(rig);
   ok(await rig.run(behind.connect()));
   ok(await rig.run(behind.backupFolder(new MemDir())));
   same(seen(behind), [[[], []], "Stopped", true]);

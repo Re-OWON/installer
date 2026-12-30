@@ -64,7 +64,7 @@ def expected_stream(directory):
 
 # (file, the check of the tool, what a mutant has instead)
 NO_IMAGE_CHECK = ("rl_start_node.mjs", "  RLStart.checked(image); ", "  void image; ")
-NO_IDN_CHECK = ("rl_start_node.mjs", "const stockStream = await identifyStock(transport);",
+NO_IDN_CHECK = ("rl_start_node.mjs", "const stockStream = await identifyStock(transport, say);",
                 'const stockStream = (await import("../common/stock_v8_8_2.js")).default;')
 
 
@@ -340,6 +340,18 @@ def test_a_dry_run_names_the_original_firmware_and_opens_nothing():
         run = start(tmp, [[port, "5345", "1234"]], "--dry")
         assert run.returncode == 0, run.stderr
         assert "Starter: the scope with the original firmware, port %s." % port in run.stdout, run.stdout
+
+
+def test_a_model_that_was_not_tried_is_told_before_the_stream_and_started():
+    """The fault: the owner of another model starts an untried run without a word, or a model with the same app is turned away."""
+    lvds = "the run writes nothing to the scope and saves a backup and report.txt."
+    for model, version, board in ("HDS242", "V8.8.2", False), ("HDS310S", "V4.7.1", True), ("HDS2202S", "V2.5.1", True):
+        with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
+            run, stock, _ = run_stock(tmp, loader, idn=f"OWON,{model},0001,{version}")
+            assert run.returncode == 0, run.stderr
+            note = run.stdout.index(f"The {model} has not been tried on a real scope yet.")
+            assert note < run.stdout.index("stream: ") and (lvds in run.stdout) == board, run.stdout
+            assert bytes(stock.received) == b"*IDN?" + expected_stream(tmp), len(stock.received)
 
 
 def test_an_older_original_firmware_is_told_the_way_before_any_packet():

@@ -518,9 +518,10 @@ test("connect: a loader that runs from the flash in the place of the app is not 
 });
 
 // The fault: the install or the way back goes onto another model, or the right one is refused, on a scope that has no firmware left to tell its model.
-test("behind the update by our Scope.upp the backup tells the model: another one than the HDS307S gets no install and no way back", async () => {
-  const only = "Re:OWON is not installed. The scope holds only the loader now.";
-  for (const [model, stop] of [["HDS307S", null], ["HDS272S", `This scope is an HDS272S: ${only}`], ["", `The backup does not name the model of this scope: ${only}`]]) {
+test("behind the update by our Scope.upp the backup tells the model: one with another board gets no install and no way back", async () => {
+  const only = "nothing was written. The scope holds only the loader now.";
+  for (const [model, stop] of [["HDS307S", null], ["HDS2102S", `This scope has the model tag HDS2102S_LS, and Re:OWON is not made for its board: ${only}`],
+    ["", `This scope does not name its model tag, so its board is not known: ${only}`]]) {
     const rig = await originalUnit((internal) => {
       loaderPackageOf(model)(internal);
       internal.set([0, 1], RL.DISPLAY_AT.type1);                  // an untested display: another model is not asked about it

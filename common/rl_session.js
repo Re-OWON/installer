@@ -574,12 +574,14 @@ const BOARDS = {
 // The model tag in internal.bin, in the data that an install only reads: ASCII, ended by a zero.
 const TAG_AT = 0x7D83C, TAG_BYTES = 20;
 
-// The model tag that internal.bin names, or null: a short file, an empty field, no ending zero, a byte that is no printed letter.
-function tagOf(internal) {
-  if (internal.length < TAG_AT + TAG_BYTES) return null;
-  const field = internal.subarray(TAG_AT, TAG_AT + TAG_BYTES), end = field.indexOf(0);
+// The name of `bytes` letters or fewer at `at`, or null: a short file, an empty field, no ending zero, a byte that is no printed letter.
+function textAt(file, at, bytes) {
+  if (file.length < at + bytes) return null;
+  const field = file.subarray(at, at + bytes), end = field.indexOf(0);
   return end > 0 && field.subarray(0, end).every((byte) => byte > 0x20 && byte < 0x7F) ? String.fromCharCode(...field.subarray(0, end)) : null;
 }
+// The model tag that internal.bin names, or null.
+const tagOf = (internal) => textAt(internal, TAG_AT, TAG_BYTES);
 
 /* Why no image is written to the scope of the backup file `internal`, as one sentence, or null. `board`: the board that the release file
    names; null where only files of the user are written: then the tag of any board in BOARDS passes. */
@@ -735,7 +737,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
-  BOARDS, TAG_AT, tagOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, TAG_AT, textAt, tagOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

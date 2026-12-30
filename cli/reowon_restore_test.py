@@ -151,16 +151,18 @@ def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_
 
 
 MODEL_AT = 0x7D850                   # rl_restore.js MODEL_AT
+TAG_AT = 0x7D83C                     # rl_session.js TAG_AT
 OWON_APP_BYTES = 458684             # the app section of OWON's V8.8.2 file; the bytes here are made up
 
 
-def put_the_loader_package_into(paths, model=b"HDS307S"):
+def put_the_loader_package_into(paths, model=b"HDS307S", tag=b"HDS272SE_1"):
     """The original backup as it is after the update by our Scope.upp on a scope of `model`: start code and loader image in the place of the app."""
     data = bytearray(file_of(paths, "original", "internal.bin"))
     data[ORIGINAL_APP_AT:RECORD_AT] = b"\xFF" * (RECORD_AT - ORIGINAL_APP_AT)
     struct.pack_into("<II", data, ORIGINAL_APP_AT, 0x20002000, 0x0800C809)
     struct.pack_into("<I", data, ORIGINAL_APP_AT + START_CODE_BYTES, 0xD2444C52)              # ramloader/src/image_header.rs MAGIC
-    data[MODEL_AT:MODEL_AT + len(model) + 1] = model + b"\0"
+    for at, name in (MODEL_AT, model), (TAG_AT, tag):
+        data[at:at + len(name) + 1] = name + b"\0"
     with open(os.path.join(paths["original"], "internal.bin"), "wb") as f:
         f.write(data)
     path = os.path.join(paths["original"], "manifest.json")
@@ -171,10 +173,12 @@ def put_the_loader_package_into(paths, model=b"HDS307S"):
         json.dump(record, f)
 
 
-def update_file(paths, name, app):
+def update_file(paths, name, app, tag=b"HDS272SE_1"):
     path = os.path.join(paths["tmp"], name)
     with open(path, "wb") as f:
-        f.write(upp.encode(upp.stock_package(app)))
+        plain = bytearray(upp.stock_package(app))
+        plain[upp.MODEL:upp.MODEL + upp.MODEL_LEN] = tag.ljust(upp.MODEL_LEN, b"\0")
+        f.write(upp.encode(bytes(plain)))
     return path
 
 
@@ -187,13 +191,27 @@ def with_an_owon_app():
         yield tool, app
 
 
-def test_the_app_of_owon_is_not_written_to_another_model():
+def test_the_app_of_owon_is_not_written_to_a_scope_with_another_board():
     """The update file of the HDS307S is right, the scope is not: without the stop its app goes into the flash of another scope."""
     with with_an_owon_app() as (tool, app), installed_unit() as (loader, paths, _unit):
-        put_the_loader_package_into(paths, b"HDS272S")
+        put_the_loader_package_into(paths, b"HDS2102S", b"HDS2102S_LS")
         run = reowon(loader, "restore", paths["original"], "--backup", paths["now"], "--owon-file", update_file(paths, "owon.upp", app), tool=tool)
-        one_sentence(run, "This scope is an HDS272S: Re:OWON is not installed. The scope holds only the loader now.")
+        one_sentence(run, "This scope has the model tag HDS2102S_LS, and Re:OWON is not made for its board: nothing was written. The scope holds only the loader now.")
         assert loader.kinds == [], loader.kinds
+
+
+def test_the_way_back_of_another_model_of_the_board_takes_only_the_update_file_of_that_model():
+    """The fault: the owner of an HDS272S or HDS242 has no way back, or it takes the file of another model without a word."""
+    for model, tag in (b"HDS272S", b"HDS272S_1"), (b"HDS242", b"HDS242_1"):
+        with with_an_owon_app() as (tool, app), installed_unit() as (loader, paths, unit):
+            put_the_loader_package_into(paths, model, tag)
+            command = ("restore", paths["original"], "--backup", paths["now"], "--owon-file")
+            run = reowon(loader, *command, update_file(paths, "foreign.upp", app), tool=tool)
+            one_sentence(run, f"foreign.upp is OWON's update file for a scope with the model tag HDS272SE_1, and this scope has the tag {tag.decode()}: nothing is written.")
+            assert loader.kinds == [], loader.kinds
+            run = reowon(loader, *command, update_file(paths, "own.upp", app, tag), tool=tool)
+            assert run.returncode == 0, run.stderr
+            assert unit.bytes_of("internal", ORIGINAL_APP_AT, len(app)) == app
 
 
 def test_a_backup_with_the_loader_in_the_place_of_the_app_needs_the_update_file_of_owon():

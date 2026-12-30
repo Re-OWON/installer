@@ -1,28 +1,42 @@
 "use strict";
-/* What this installer knows of the versions of the original firmware: VERSIONS, the one table of those it can launch our RAM loader on (the
-   launch module in installer/common/ holds addresses that belong to one firmware), what an *IDN? answer means (classifyIdn; no other
-   file reads a version), and what the owner of another version is told. The command line tool (rl_start_node.mjs) and the web page
-   (rl_page_start.js) ask identifyStock for the launch module before any loader byte.
-   Add a version V: write installer/common/stock_vV.js (its own addresses, like stock_v8_8_2.js, setting its own browser global),
-   add one row {version, module, global} to VERSIONS below, and add its <script> tag to installer/webinstall/install.html. */
-const RLStock = ((wire, wayBack) => {
-const {Failure, reasonOf, LinkLost} = wire, {MODEL} = wayBack;
+/* Which original firmware this installer can launch our RAM loader on: MODELS, the one table of the models and the version of each. The
+   launch module in installer/common/ holds addresses that belong to one app; OWON ships the same app in the files of V8.8.2, V4.7.1 and
+   V2.5.1. classifyIdn says what an *IDN? answer means (no other file reads a version), stopSentence what the owner of another scope is told.
+   The command line tool (rl_start_node.mjs) and the web page (rl_page_start.js) ask identifyStock for the launch module before any loader byte.
+   Whether Re:OWON is installed on a model is not said here: its tag has a board in BOARDS (rl_session.js), or it has none.
+   Another app: write installer/common/stock_vV.js (its own addresses, like stock_v8_8_2.js, setting its own browser global), add its
+   {module, global} and the rows of its models, and add its <script> tag to installer/webinstall/install.html. */
+const RLStock = ((wire, core, wayBack) => {
+const {Failure, reasonOf, LinkLost} = wire;
 
 const STOCK_PRODUCT = 0x1234;     // the USB product id of a scope on the original firmware, seen on V8.8.2 only
 const STOCK_IDN_MS = 1500;        // a reply to *IDN? is expected within this
 
-// The versions whose original firmware takes the loader, each with its launch module. One row today.
-const VERSIONS = [
-  {version: "V8.8.2", module: "stock_v8_8_2.js", global: "ReowonStockStream"},
+const APP_V8_8_2 = {module: "stock_v8_8_2.js", global: "ReowonStockStream"};
+/* model: its name in *IDN?; tag: the model tag in its flash and in OWON's update file; version: the original firmware that takes the loader;
+   tried: the start was done on a real scope of this model. */
+const MODELS = [
+  {model: "HDS307S", tag: "HDS272SE_1", version: "V8.8.2", tried: true, app: APP_V8_8_2},
+  {model: "HDS272S", tag: "HDS272S_1", version: "V8.8.2", tried: false, app: APP_V8_8_2},
+  {model: "HDS272", tag: "HDS272_1", version: "V8.8.2", tried: false, app: APP_V8_8_2},
+  {model: "HDS242S", tag: "HDS242S_1", version: "V8.8.2", tried: false, app: APP_V8_8_2},
+  {model: "HDS242", tag: "HDS242_1", version: "V8.8.2", tried: false, app: APP_V8_8_2},
+  {model: "HDS2102S", tag: "HDS2102S_LS", version: "V4.7.1", tried: false, app: APP_V8_8_2},
+  {model: "HDS2102", tag: "HDS2102_LS", version: "V4.7.1", tried: false, app: APP_V8_8_2},
+  {model: "HDS310S", tag: "HDS2102SE_LS", version: "V4.7.1", tried: false, app: APP_V8_8_2},
+  {model: "HDS2202S", tag: "HDS2202S_LS", version: "V2.5.1", tried: false, app: APP_V8_8_2},
+  {model: "HDS2202", tag: "HDS2202_LS", version: "V2.5.1", tried: false, app: APP_V8_8_2},
+  {model: "HDS3202S", tag: "HDS2202SE_LS", version: "V2.5.1", tried: false, app: APP_V8_8_2},
 ];
-const SUPPORTED = VERSIONS.map((row) => row.version).join(", ");
+const rowOf = (model) => MODELS.find((row) => row.model === model) ?? null;
+const installs = (row) => Object.values(core.BOARDS).some((tags) => tags.includes(row.tag));
 
-// The version that OWON's update file brings. The scope's own update takes a file with the same first number that is not older.
-const UPDATE = {first: 8, second: 8, third: 2};
+const UNTRIED = (model) => `The ${model} has not been tried on a real scope yet.`;
+const NO_IMAGE = (model) => `There is no Re:OWON image for the board of the ${model} yet: the run writes nothing to the scope and saves a backup and report.txt. ` +
+  "The report helps us and does not hold the serial number. Keep the backup for yourself: it holds the original firmware and the serial number.";
 
-// What the owner of an older version does: the file, the steps on the scope (key labels of the user manual), and what the check of a file answers.
+// What the owner of an older version does: where the file is, the steps on the scope (key labels of the user manual).
 const UPDATE_GUIDE = {
-  file: "V8.8.2 update for the HDS307S",
   url: "https://en.owon.com.cn/download.html",
   steps: [
     "Connect the charger. A power loss during the update can leave a scope that needs a repair with a debug probe.",
@@ -31,39 +45,49 @@ const UPDATE_GUIDE = {
     "On the scope: System key, System, 1/2, Upgrade.",
     "After the update, connect again.",
   ],
-  right: "This is OWON's V8.8.2 update.",
-  wrong: "This is not OWON's V8.8.2 update: do not copy it to the scope.",
 };
+// The name of the update file for a scope that classifyIdn calls "older".
+const updateFileName = (model) => `${rowOf(model).version} update for the ${model}`;
 
-/* An *IDN? answer -> {kind, model, version}. kind: "start" (the loader starts from it), "older" (the scope's own update leads to V8.8.2),
-   "noWay" (it does not), "otherModel", "unknown" (an answer of another form), "silent". */
+/* An *IDN? answer -> {kind, model, version, row}. kind: "start" (the loader starts from it), "older" (Re:OWON is made for the model and the
+   scope's own update, which takes a file with the same first number that is not older, leads to the version of the row), "noWay" (another
+   version), "otherModel" (no row: `row` is null), "unknown" (an answer of another form), "silent". */
 function classifyIdn(reply) {
-  if (!reply) return {kind: "silent", model: null, version: null};
-  const found = /^OWON,([^,]+),[^,]*,(V(\d+)\.(\d+)\.(\d+))$/.exec(reply);
-  if (!found) return {kind: "unknown", model: null, version: null};
-  const [, model, version] = found, [first, second, third] = found.slice(3).map(Number);
-  const older = first === UPDATE.first && (second < UPDATE.second || (second === UPDATE.second && third < UPDATE.third));
-  const kind = model !== MODEL ? "otherModel" : VERSIONS.some((row) => row.version === version) ? "start" : older ? "older" : "noWay";
-  return {kind, model, version};
+  const none = {model: null, version: null, row: null};
+  if (!reply) return {kind: "silent", ...none};
+  const found = /^OWON,([^,]+),[^,]*,(V\d+\.\d+\.\d+)$/.exec(reply);
+  if (!found) return {kind: "unknown", ...none};
+  const [, model, version] = found, row = rowOf(model);
+  const kind = row === null ? "otherModel" : version === row.version ? "start" : updateLeads(version, row.version) && installs(row) ? "older" : "noWay";
+  return {kind, model, version, row};
+}
+
+// Whether the scope's own update goes from the version `from` to `to`.
+function updateLeads(from, to) {
+  const [now, then] = [from, to].map((version) => version.slice(1).split(".").map(Number));
+  return now[0] === then[0] && (now[1] < then[1] || (now[1] === then[1] && now[2] < then[2]));
 }
 
 // Why the loader cannot be started on a scope of this case, or null: it can, or the scope gave no answer that names a version.
-function stopSentence({kind, model, version}) {
-  const runs = `The scope runs the original firmware ${version}. The loader starts only from ${SUPPORTED}`;
-  return {
-    older: `${runs}: update the scope to it first.`,
-    noWay: `${runs}, and the scope's own update does not lead there: Re:OWON cannot be installed on this scope yet.`,
-    otherModel: `The scope answers as ${model}. Re:OWON is only for the ${MODEL}.`,
-  }[kind] || null;
+function stopSentence({kind, model, version, row}) {
+  if (kind === "otherModel") return `The scope answers as ${model}. Re:OWON is only for the ${MODELS.filter(installs).map((known) => known.model).join(", ")}.`;
+  if (kind !== "older" && kind !== "noWay") return null;
+  const runs = `The scope runs the original firmware ${version}. The loader starts only from ${row.version}`;
+  if (kind === "older") return `${runs}: update the scope to it first.`;
+  return `${runs}${updateLeads(version, row.version) ? "" : ", and the scope's own update does not lead there"}: Re:OWON cannot be installed on this scope yet.`;
 }
 
-// The guide for "older" in one line, for a caller that has no page to draw it on.
-const guideLine = () => `The file: ${UPDATE_GUIDE.file} (${UPDATE_GUIDE.url}). ${UPDATE_GUIDE.steps.map((step, i) => `${i + 1}. ${step}`).join(" ")}`;
+// What the owner is told before the start on a scope of the case "start", as one text; empty for a model that was tried.
+const startNote = ({kind, model, row}) => kind !== "start" ? ""
+  : [!row.tried && UNTRIED(model), !installs(row) && NO_IMAGE(model)].filter(Boolean).join(" ");
 
-// The launch module of a row, from Node (require) or the browser (the global its <script> set).
-function launchModule(row) {
-  return typeof module === "object" ? require("./" + row.module)
-    : (typeof window !== "undefined" ? window : globalThis)[row.global];
+// The guide for "older" in one line, for a caller that has no page to draw it on.
+const guideLine = (model) => `The file: ${updateFileName(model)} (${UPDATE_GUIDE.url}). ${UPDATE_GUIDE.steps.map((step, i) => `${i + 1}. ${step}`).join(" ")}`;
+
+// The launch module of a row of MODELS, from Node (require) or the browser (the global its <script> set).
+function launchModule({app}) {
+  return typeof module === "object" ? require("./" + app.module)
+    : (typeof window !== "undefined" ? window : globalThis)[app.global];
 }
 
 // Sends *IDN? and nothing else: the answer as text.
@@ -80,25 +104,31 @@ async function askStock(transport) {
 }
 
 // Send *IDN? and return the launch module of the original firmware that answered, before any packet; a Failure in one line otherwise.
-async function identifyStock(transport) {
+// `say` hears startNote before the start.
+async function identifyStock(transport, say = () => {}) {
   const reply = await askIdn(transport), found = classifyIdn(reply);
-  if (found.kind === "start") return launchModule(VERSIONS.find((row) => row.version === found.version));
+  if (found.kind === "start") {
+    if (startNote(found)) say(startNote(found));
+    return launchModule(found.row);
+  }
   const stop = stopSentence(found);
-  if (stop) throw new Failure(found.kind === "older" ? `${stop} ${guideLine()}` : stop);
+  if (stop) throw new Failure(found.kind === "older" ? `${stop} ${guideLine(found.model)}` : stop);
   throw new Failure(reply
-    ? `The scope answered *IDN? with ${JSON.stringify(reply)}, which is not an original firmware this installer can launch (supported: ${SUPPORTED}); nothing was sent.`
+    ? `The scope answered *IDN? with ${JSON.stringify(reply)}, which is not an original firmware this installer can launch; nothing was sent.`
     : `The scope did not answer *IDN? within ${STOCK_IDN_MS / 1000} s; it may not be the original firmware, and nothing was sent.`);
 }
 
-// What the owner is told of a file before he copies it to the scope.
-async function updateFileText(blob) {
-  try { await wayBack.owonApp({name: UPDATE_GUIDE.file, blob}); } catch (err) {
-    if (err instanceof Failure) return UPDATE_GUIDE.wrong;
+// What the owner of a `model` that classifyIdn calls "older" is told of a file before he copies it to the scope.
+async function updateFileText(blob, model) {
+  const {tag, version} = rowOf(model);
+  try { await wayBack.owonApp({name: updateFileName(model), blob}, {model, tag}); } catch (err) {
+    if (err instanceof Failure) return `This is not OWON's ${version} update for the ${model}: do not copy it to the scope.`;
     throw err;
   }
-  return UPDATE_GUIDE.right;
+  return `This is OWON's ${version} update for the ${model}.`;
 }
 
-return {STOCK_PRODUCT, STOCK_IDN_MS, SUPPORTED, VERSIONS, UPDATE_GUIDE, classifyIdn, stopSentence, askStock, identifyStock, updateFileText};
-})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_restore.js") : RLRestore);
+return {STOCK_PRODUCT, STOCK_IDN_MS, MODELS, installs, UPDATE_GUIDE, updateFileName, classifyIdn, stopSentence, startNote, askStock, identifyStock, updateFileText};
+})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
+  typeof module === "object" ? require("./rl_restore.js") : RLRestore);
 if (typeof module === "object") module.exports = RLStock;
