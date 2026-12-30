@@ -1,16 +1,23 @@
 "use strict";
 /* What only the web page needs beside the drawing and its port: one pure function from the state of the page to the allowed actions
-   (allowedActions) and the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js, rl_page_start.js and rl_page_port.js;
+   (allowedActions) and the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js, rl_page_start.js, rl_page_port.js and rl_page_words.js;
    RL is this file, rl_wire.js, rl_session.js, rl_page_start.js and rl_page_port.js in one object, for the drawing code and the tests. */
-const RL = ((wire, session, pageStart, pagePort, wayBack) => {
+const RL = ((wire, session, pageStart, pagePort, wayBack, words) => {
 const {
   AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, UNTESTED_DISPLAY, displayKind} = session;
+  singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, displayKind} = session;
 const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, updateFileText} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {OriginalUnfit, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
+const {
+  BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER,
+  FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
+  REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, CONFIRM_DISPLAY, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
+  EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
+  RESTORE_NEXT,
+} = words;
 
 // ---------------------------------------------------------------- what the page allows
 /* The state of the page (the object of Controller, below) -> what may be done now. `gates` is the one table: per action the
@@ -19,79 +26,13 @@ const {OriginalUnfit, checkFiles, planRestore, restore, readUnitState, wholeFirm
 const FILE_AREAS = INSTALL_ORDER;
 const RELEASE_AREAS = ["boot", "app", "fpga_b", "fpga_a"];    // what Install writes out of the release file
 const SINGLE_AREAS = ["drive", "fpga_b"];                     // what may have a file of its own; for slot B it takes the place of the release part
-const BUSY = "Another step is still running: wait until it has finished.";
-const NOT_CONNECTED = "The scope is not connected: connect first.";
-const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
-const STARTER_RUNS = {
-  app: "The scope runs the Re:OWON firmware.",
-  rescue: "The scope is in rescue mode.",
-  original: "The scope runs the original firmware.",
-};
-const NO_RELEASE = "No release file is chosen: choose REOWON.UPP in step 1.";
-const CHOOSE_AGAIN = "The loader runs. Press Connect once more and choose the scope again: it is a new port now.";
-const START_FIRST = "The loader does not run on the scope yet: start it first.";
-const NOTHING_WRITTEN = "Nothing was written to the flash.";
-const START_AGAIN = "Press Connect and start the loader again.";
-const SWITCH_OFF_START = "Switch the scope off and on again, then press Connect and start the loader again.";
-const NO_FOLDER = "This browser cannot save into a folder: take the backup as downloads and choose the saved files again.";
-const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: a file of its own is written only when its switch is on.";
-const BOOT_UNFINISHED = "The bootloader on the scope is not finished: write the bootloader again first, and do not switch the scope off.";
-const BOOT_UNFINISHED_NOW = "The bootloader on the scope is not the file's, it may be half written: do not switch the scope off.";
-const BOOT_CUT = "A scope that is switched off now may then not start. Keep it on USB power and leave this page open: it checks the bootloader at the " +
-  "next Connect.";
-const WHEN_CUT = 'see "When something is cut" in INSTALL.md.';
-/* The link was lost behind the confirmation of the bootloader, or while the way back wrote its bootloader, and a Connect after that got no
-   answer either. `again`: what the user does once the scope answers. */
-const STILL_SILENT = {
-  step: (again) => "The loader still does not answer. Unplug the USB cable, plug it in again and press Connect. If that fails too, the loader has stopped: hold the power " +
-    "key for two seconds to switch the scope off, switch it on, then press Connect and " +
-    `${again}. If the screen then stays dark and the PC shows no port, ${WHEN_CUT}`,
-  heading: "The loader does not answer.",
-  warning: "A scope that is switched off with a half-written bootloader may not start again. Switch it off only when the second Connect fails too.",
-  now: "The loader may have stopped; the bootloader may be half written.",
-};
 /* A way back that is begun, with its state not read: the bootloader may be half written (restore.bootBegun), or the way back did not reach it.
    A confirmed bootloader of an install (afterCommit) has its own sentences. */
 const wayBackUnread = (s) => s.restore.begun && !s.flash && !s.afterCommit;
 const wayBackInBoot = (s) => wayBackUnread(s) && s.restore.bootBegun;
 const wayBackBeforeBoot = (s) => wayBackUnread(s) && !s.restore.bootBegun;
 const stillSilent = (s) => (s.afterCommit || wayBackInBoot(s)) && s.link === "lost" && s.connectFailed;
-const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
-const NO_FIRMWARE = `The scope has the Re:OWON bootloader but no complete firmware: ${switchOffClause("app")}.`;
-const NO_APP_CHOSEN = "The scope has no complete firmware: choose the release file REOWON.UPP in step 1.";
-const REST_NOT_CHOSEN = "The scope does not have every file of the install yet: choose the release file REOWON.UPP in step 1.";
-const NEW_BACKUP_THEN_REST = "Take a new backup into another folder, then press Install: the rest is written.";
-const CHARGE_FIRST = "The battery was too low to write flash: leave the scope connected until it is charged.";
-const BACKUP_SENTENCE = {
-  none: "Nothing is written before a backup of the scope has been read back from the disk and found equal: take a backup first, or load the folder of an earlier one.",
-  saved: "The backup files are saved but not compared with the scope yet: choose the saved files again.",
-  stale: "The scope was written after this backup, so the backup no longer shows the scope as it is: take a new backup first.",
-};
-const CONFIRM_RISK = "Confirm first that you know the risk of writing the bootloader.";
-const CONFIRM_DISPLAY = `${UNTESTED_DISPLAY}: confirm first that you want to install all the same.`;
 const displayAsked = (s) => !!s.display && !s.display.tested;          // the question of the install card; the way back never asks it
-// The way back to the original firmware (rl_restore.js): the page's words for how it goes on, and the next step while it is begun.
-const RESTORE_AGAIN = "take a new backup into another folder, then press Write the original firmware";
-// On a scope with a part of a firmware that this page did not write: an install or a way back may have stopped there.
-const EITHER_AGAIN = "take a new backup into another folder, then press Install with REOWON.UPP chosen, or Write the original firmware";
-const EITHER_BACKUP = "Take a new backup into another folder.";
-const EITHER_CHOOSE = "Choose the release file REOWON.UPP in step 1, or the folder of the original backup in step 4.";
-const BOOT_NOT_WHOLE = "The bootloader on the scope is not finished: do not switch the scope off.";
-const RESTORE_LINK_LOST = `Check the cable, wait a minute, then press Connect and choose the scope again. If the PC shows no port of the scope, ${WHEN_CUT}`;
-const RESTORE_LOST_BEFORE_BOOT = "The bootloader was not changed. Check the cable, then press Connect and choose the scope again; if the loader does not answer, " +
-  "switch the scope off and on and start the loader again.";
-const RESTORE_NOT_READ = "The page does not know what the scope holds until the loader answers again. The bootloader may be half written, and a scope that " +
-  "is switched off now may then not start. Keep it on USB power and leave this page open.";
-const RESTORE_NOT_READ_BEFORE_BOOT = "The page does not know what the scope holds until the loader answers again. The bootloader was not changed, so the scope " +
-  "may be switched off; its firmware may then not start.";
-const RESTORE_RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
-const RESTORE_NEXT = {
-  backup: "Take a new backup into another folder, then press Write the original firmware: the rest is written.",
-  confirm: "Confirm the risk of writing the bootloader, then press Write the original firmware.",
-  press: "Press Write the original firmware: the rest is written.",
-  start: "Press Write the original firmware.",
-  choose: "Choose another folder in step 4: a whole backup that was taken before the first install.",
-};
 // What the flash holds as it was read last (`s.flash`): a part of a firmware; then also a bootloader that may not start.
 const partOnly = (s) => !!s.flash && s.flash.boot !== "unknown" && wholeFirmware(s.flash) === null;
 const bootNotWhole = (s) => partOnly(s) && s.flash.boot === "none";
@@ -796,5 +737,5 @@ return {
 };
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,
-  typeof module === "object" ? require("../common/rl_restore.js") : RLRestore);
+  typeof module === "object" ? require("../common/rl_restore.js") : RLRestore, typeof module === "object" ? require("./rl_page_words.js") : RLPageWords);
 if (typeof module === "object") module.exports = RL;
