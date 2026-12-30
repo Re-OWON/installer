@@ -6,12 +6,12 @@ A release has one file for each board. Look up your model:
 
 | model | original firmware before the first install | release file |
 |---|---|---|
-| HDS307S, HDS272S, HDS272, HDS242S, HDS242 | V8.8.2 | `REOWON-HDS307S-HDS272-HDS242.UPP`. Tried on an HDS307S only |
-| HDS2102S, HDS2102, HDS310S | V4.7.1 | `REOWON-HDS2102-HDS310S.UPP`. **Simulated only, it has never run on a scope**: [read this first](#hds2102s-hds2102-and-hds310s-simulated-only) |
-| HDS2202S, HDS2202, HDS3202S | V2.5.1 | none yet: [what you can do](#no-reowon-image-for-your-board-yet) |
+| HDS307S, HDS272S, HDS272, HDS242S, HDS242 | V8.8.2 | `REOWON-HDS307S-HDS272-HDS242.UPP` |
+| HDS2102S, HDS2102, HDS310S | V4.7.1 | `REOWON-HDS2102-HDS310S.UPP` |
+| HDS2202S, HDS2202, HDS3202S | V2.5.1 | `REOWON-HDS2202-HDS3202S.UPP` |
 
 - The scope shows its version with System key, System, About. An HDS307S, HDS272S, HDS272, HDS242S or HDS242 with another version: connect the scope, the page shows the way.
-- An install can leave a scope that does not start. It has been done on one scope so far, an HDS307S, with the tool; the page is tested on a PC only.
+- Tried on an HDS307S only, with the tool; the page is tested on a PC only. An install can leave a scope that does not start.
 - Keep the charger connected the whole time. Never switch the scope off while something is written.
 - Keep the first backup in two places. **Without it there is no way back**, and the backup of another scope does not replace it.
 
@@ -31,8 +31,9 @@ The page and the tool do the same.
    Tool: `node cli/reowon.mjs start FILE`
 3. **Back up the scope** into a new, empty folder (`DIR`).
    Page: "Back up into a folder…". Tool: `node cli/reowon.mjs backup DIR`
+   On any model but the HDS307S, please send us `report.txt` from the backup folder as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues).
+   It does not hold the serial number. The other files do: keep them for yourself.
 4. **Install.** This takes a few minutes. The PC shows the progress, the scope does not.
-   On an HDS2102S, HDS2102 or HDS310S, [send us `report.txt`](#hds2102s-hds2102-and-hds310s-simulated-only) before you install.
    Page: tick the box about the risk and press "Install". Tool: `node cli/reowon.mjs install FILE --backup DIR`
 5. After the first install the scope switches itself off: press the power key. After an update it restarts by itself.
    If the screen stays dark or shows RESTORE MODE, switch the scope off and on.
@@ -49,8 +50,8 @@ A release file that you copy to the scope's drive is not installed.
 
 ## No Re:OWON image for your board yet
 
-This is for the HDS2202S, HDS2202 and HDS3202S. Do steps 1 to 3 above, then switch the scope off and on: it starts the original firmware.
-Nothing is written to the scope. The start of the loader has not been tried on these models. With the tool, steps 2 and 3 are one command:
+This is for a scope that is not in the table above. Do steps 1 to 3, then switch the scope off and on: it starts the original firmware.
+Nothing is written to the scope. With the tool, steps 2 and 3 are one command:
 `node cli/reowon.mjs start FILE --backup DIR`. Any of the release files will do: the loader is the same in all of them.
 
 The backup comes with `report.txt`: model, version, flash chips, checksums, and why nothing is installed. If the installer does not know the
@@ -58,31 +59,17 @@ bootloader of your scope, `bootloader.bin` comes too: a copy of that bootloader,
 serial number. You can send both to us as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues). Keep the other files for yourself:
 they hold the original firmware and the serial number.
 
-## HDS2102S, HDS2102 and HDS310S: simulated only
+## What the installer checks
 
-The release file for these models has been tested in simulations only. It has never run on a scope, and the start of the loader has not been
-tried on these models either. We do not know whether the scope starts with it, or whether it measures correctly.
-
-**Before the install:** do steps 1 to 3 above. The backup comes with `report.txt`. Send us this file as an
-[issue on GitHub](https://github.com/Re-OWON/firmware/issues), with your model. It does not hold the serial number. The other files
-do, and the original firmware too: keep them for yourself.
-
-**After the install** we need a second report. Connect the scope, switch it on and take a backup into another new folder:
-
-- Page: press "Connect", then "Start the loader", then "Back up into a folder…".
-- Tool: `node cli/reowon.mjs start FILE --backup DIR`
-
-Before the loader starts, the installer reads the link to the ADC for about 20 seconds. If the scope measures, it then asks for a signal on
-CH1: the probe on the 1 kHz output of the scope is enough, and you can go on without a signal. If the scope could not start its ADC, the
-installer tries all 8 delays of the ADC clock instead: about a minute more. Then add `report.txt` out of the folder to your issue.
-Afterwards switch the scope off and on.
+When you start the loader from the Re:OWON firmware, the installer may first read the link to the ADC for `report.txt`. This takes about 20 seconds.
+It may ask for a signal on CH1: the probe on the 1 kHz output of the scope is enough, and you can go on without a signal.
 
 **An HDS2102S, HDS2102 or HDS310S with an original firmware older than V4, such as V2 or V3:** Re:OWON cannot be installed on it over USB. The
 loader starts only from V4.7.1, and OWON's own update does not lead from there to V4. The installer cannot make a backup or a report either. We still want to hear of
 your scope: open an [issue on GitHub](https://github.com/Re-OWON/firmware/issues) with the model, the version (System key, System, About) and a
 photo of the circuit board. To read out such a scope, someone has to open it and connect a debug probe to the board.
 
-**What the installer checks** before it writes. All three values are in `report.txt`:
+Before it writes, the installer checks three values. All of them are in `report.txt`:
 
 | | HDS2102S, HDS2102, HDS310S | HDS2202S, HDS2202, HDS3202S | if it is another one |
 |---|---|---|---|
