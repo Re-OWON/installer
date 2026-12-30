@@ -14,7 +14,7 @@ export const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
 export const html = readFileSync(htmlPath, "utf8");
 // The page loads the core from these files, in this order, and holds the drawing and its pin line itself; the test runs the same files.
 const CORE_FILES = ["common/rl_wire.js", "common/rl_session.js", "common/rl_restore.js", "common/rl_report.js", "common/rl_start.js",
-  "common/stock_v8_8_2.js", "stock_web_transport.js", "common/rl_stock.js", "rl_page_start.js", "rl_page_port.js", "rl_page_words.js", "rl_page_state.js"];
+  "common/stock_v8_8_2.js", "stock_web_transport.js", "common/rl_stock.js", "rl_page_start.js", "rl_page_port.js", "rl_page_unit.js", "rl_page_words.js", "rl_page_state.js"];
 assert.deepEqual([...html.matchAll(/<script(?: src="(.*?)")?>/g)].map((m) => m[1]), [...CORE_FILES, undefined]);
 export const PAGE_PIN = /^const LOADER_PIN = '(.*)';$/m.exec(html)[1];       // the pin of the image of ramloader-host (page_for_the_program)
 assert.match(html, /new RL\.Controller\(\{[^}]*\bpin: LOADER_PIN\b/, "the page gives its pin to the Controller");

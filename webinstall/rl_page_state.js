@@ -1,15 +1,14 @@
 "use strict";
 /* What only the web page needs beside the drawing and its port: one pure function from the state of the page to the allowed actions
-   (allowedActions) and the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js, rl_page_start.js, rl_page_port.js and rl_page_words.js;
+   (allowedActions) and the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js, rl_page_start.js, rl_page_port.js, rl_page_unit.js and rl_page_words.js;
    RL is this file, rl_wire.js, rl_session.js, rl_page_start.js and rl_page_port.js in one object, for the drawing code and the tests. */
-const RL = ((wire, session, pageStart, pagePort, wayBack, words, report) => {
-const {
-  AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
-} = wire;
+const RL = ((wire, session, pageStart, pagePort, pageUnit, wayBack, words, report) => {
+const {crc32, reasonOf, Failure, Refused} = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  singleFileBytes, ENDS, restoreModeHint, NotRestarted, unfinishedAreas} = session;
+  singleFileBytes, ENDS, restoreModeHint, NotRestarted} = session;
 const {programOn, loaderFileFault, fetchRelease, startLoader, startLoaderStock, StreamStopped, stockCase, stopSentence, startNote, updateFileText} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
+const {isLost, isNoAnswer, isBatteryLow, unitReading, describeUnit} = pageUnit;
 const {noImageText, unreadText, OriginalUnfit, needsOwonFile, identityOf, owonApp, checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 const {
   BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
@@ -253,25 +252,8 @@ function singleFilesLine(s) {
 }
 
 // ---------------------------------------------------------------- the controller
-// The failure or its cause: Session.update makes a sentence of its own for a failure after the bootloader.
-const isOrCauseIs = (err, test) => [err, err && err.cause].some(test);
-const isLost = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
-// The loader was silent; a refusal of any kind, also inside an Interrupted, is an answer.
-const isNoAnswer = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || (e instanceof Interrupted && e.noAnswer));
-const isBatteryLow = (err) => isOrCauseIs(err, (e) => !!e && e.battery === "low");
-
 // What the page keeps of a unit whose link is gone.
 const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null};
-
-// What of the unit changes while it is connected, from the newest reply of the loader (HELLO or STATUS); null: it did not come.
-const unitReading = (reply) => ({batteryMv: reply && reply.batteryMv, unfinished: reply && unfinishedAreas(reply.unfinished)});
-
-function describeUnit(session) {
-  const {hello} = session;
-  return {version: hello.version, chipId: hex8(hello.chipId), layout: session.layout(), ...unitReading(session.reported),
-    areas: Object.values(hello.areas).map((r) => ({name: AREA_NAMES[r.code], label: AREA_LABEL[AREA_NAMES[r.code]], start: r.start, length: r.length,
-      unitBytes: r.unitBytes, access: session.access(AREA_NAMES[r.code])}))};
-}
 
 /* Everything the page keeps, and the only way to a write: every method goes through the gates (blockedBy) in this class, sets `busy`
    before its first await and never rejects; it answers {ok: true} or {ok: false, text, blocked?}. `blocked` = refused by the gates, nothing
@@ -793,6 +775,7 @@ return {
 };
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,
+  typeof module === "object" ? require("./rl_page_unit.js") : RLPageUnit,
   typeof module === "object" ? require("../common/rl_restore.js") : RLRestore, typeof module === "object" ? require("./rl_page_words.js") : RLPageWords,
   typeof module === "object" ? require("../common/rl_report.js") : RLReport);
 if (typeof module === "object") module.exports = RL;
