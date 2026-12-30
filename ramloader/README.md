@@ -256,7 +256,8 @@ COMMIT replaces it ("Over the original bootloader" below).
   sent again. The finished write makes the layout ours: the APP WRITE may follow in the same session.
 - Before the first erase of page 0 that COMMIT puts the sign ("The sign" below). With it BOOT and COMMIT, and the way back
   too, go on after a cut that left a page 0 nobody can tell from a foreign bootloader. The sign stays behind the finished
-  COMMIT until an APP WRITE that reaches its page takes the page; on our own layout it means nothing, and a COMMIT there puts none.
+  COMMIT until an APP WRITE that reaches its page takes the page; on our own layout it means nothing while
+  page 0 starts something, and a COMMIT there puts none.
 - That page must be free: blank, or a sign, whole or in part. With any other bytes in it COMMIT is `NotReady` (detail =
   0x0800C000) and nothing is erased; such a unit keeps its original firmware. A cut while COMMIT puts the sign leaves
   the original firmware whole and starting. The same install goes on; the way back has nothing to repair then, and its stream 3 is `ReadOnly`
@@ -266,6 +267,10 @@ COMMIT replaces it ("Over the original bootloader" below).
 that app. An erase of page 0 that the power cuts can leave a page with a reset vector and without our marker; the sign tells it
 from a foreign bootloader. Both writes that replace a bootloader put it before they erase page 0: COMMIT over the original one
 and stream 3 of the way back. Only a whole sign counts.
+- A cut in the last write of page 0 can also leave our marker without a reset vector: the layout counts as ours then, and our app
+  has no record yet. While page 0 starts nothing, a whole sign stands and the vectors of the original app are good, COMMIT and its
+  write take the way over the original bootloader, whatever marker page 0 holds. Our marker without one of the three, and without
+  a valid app of ours, is `NotReady`.
 - The loader stays alive after the write and never restarts by itself; RESET and OFF are the host's.
 - While no bootloader starts (page 0 starts the app itself, or is erased) and the app is valid, a WRITE of the APP is
   `NotReady`: a cut in it would leave nothing that starts. COMMIT first. With an invalid app the WRITE passes.
@@ -413,7 +418,8 @@ drivers were replaced in parts built side by side: "alone" is a part on the stat
 | all own drivers together | 19272 | 5304 |
 | own workspace, code in the gap behind the header | 19184 | 5392 |
 | way back, power-off when idle | 21736 | 2840 |
-| FPGA slot B with its jump record, a reason for a busy bus, image of `ramloader.pin` (present) | 22472 | 2104 |
+| FPGA slot B with its jump record, a reason for a busy bus, image of `ramloader.pin` | 22472 | 2104 |
+| install or way back again after a power cut that left our marker and no reset vector (present) | 23104 | 1472 |
 
 The image of 19184 bytes by module: the sizes `arm-none-eabi-nm -S` gives for functions and constants, each address once. A
 function counts for the module it is written in; what the compiler inlined counts for the caller. The assembler code of
