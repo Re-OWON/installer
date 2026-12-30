@@ -174,7 +174,7 @@ class ToolBench(M.Bench):
         self.open_port(1)
         end = RUNS_ON
         argv = [NODE, "--import", SLOW_CLOCK, self.bed.tool, "--port", os.ttyname(self.slave), *args]
-        with open(out, "w") as f, subprocess.Popen(argv, stdout=f, stderr=subprocess.STDOUT) as child:
+        with open(out, "w") as f, subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT) as child:
             self.child, self.since = child, time.monotonic()
             try:
                 self.pump(child)
@@ -202,7 +202,11 @@ class ToolBench(M.Bench):
         if end is RUNS_ON:
             self.open_port(0)
         self.off_is_the_end = end is OFF
-        if args[0] == "status":
+        self.judge_said(args[0], said)
+
+    def judge_said(self, command, said):
+        """What the lines `said` of a `command` that ended as wanted must tell."""
+        if command == "status":
             judge_status("\n".join(said))
 
     def job(self):
@@ -234,12 +238,22 @@ class ToolBench(M.Bench):
 
 class Bed:
     """What every start shares: the loader image, the files to install, the release file made of them, the copy of the tool that pins its loader
-    (`change`: a planted fault of it, see tool_copy), the log, the temporary directory."""
+    (`change`: a planted fault of it, see tool_copy), the log, the temporary directory. `boot` and `app` None: a run that installs nothing."""
 
     def __init__(self, loader, pin_line, boot, app, work, change=None):
         self.loader, self.boot, self.app, self.work, self.log = loader, boot, app, work, M.Log()
         self.fpga_image, self.restore_image = made_up_fpga(FPGA_IMAGE_BYTES, 5), made_up_fpga(RESTORE_IMAGE_BYTES, 6)
-        self.tool, self.release = reowon_rig.tool_copy(work, pin_line, change), self.release_file("REOWON.UPP")
+        self.tool = reowon_rig.tool_copy(work, pin_line, change)
+        self.release = self.release_file("REOWON.UPP") if boot else None
+
+    @classmethod
+    def of_elf(cls, elf, boot, app, work, change=None):
+        """The Bed of a finished build `elf` of the loader."""
+        image, path = E.build_image(elf, work), os.path.join(work, "loader.bin")
+        with open(path, "wb") as f:
+            f.write(image)
+        pin_line = P.pin_of_build(elf, path)
+        return cls((image, P.parse(pin_line)), pin_line, boot, app, work, change)
 
     def release_file(self, name):
         path, fmt = os.path.join(self.work, name), reowon_rig.update_file
@@ -505,13 +519,9 @@ def main():
         p.error("APP2 is the same app as APP")
     begin = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="ramloader_e2e_tool.") as work:
-        image, path = E.build_image(a.elf, work), os.path.join(work, "loader.bin")
-        with open(path, "wb") as f:
-            f.write(image)
-        pin_line = P.pin_of_build(a.elf, path)
-        bed = Bed((image, P.parse(pin_line)), pin_line, boot, app, work, TOOL_CHANGES.get(a.fault))
+        bed = Bed.of_elf(a.elf, boot, app, work, TOOL_CHANGES.get(a.fault))
         if a.from_update_file:
-            dump = updated_flash(dump, image)
+            dump = updated_flash(dump, bed.loader[0])
         first = first_install(bed, dump, a.fault, a.made_backup, M.Start.UPDATE_FILE if a.from_update_file else M.Start.IN_RAM)
         cuts = judge_cuts(bed, first, dump, "the start code" if a.from_update_file else "the original app") if first and not a.fault else None
         if cuts and a.from_update_file and not bed.log.failed():
