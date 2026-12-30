@@ -8,6 +8,8 @@ use super::*;
 use crate::engine::sign::SIGN_PAGE;
 use crate::engine::tests_commit::{boot, bootloader, commit, holds_bootloader, replace};
 use crate::formats::ORIGINAL_CODE_BYTES;
+use crate::image_header::LINK_ADDR;
+use crate::layout::RAM_END;
 use crate::tests_layout::{original_bootloader, with_original_crc};
 use std::string::String;
 use std::vec::Vec;
@@ -224,7 +226,10 @@ fn a_commit_that_finds_other_bytes_in_the_page_of_the_sign_is_refused_before_any
     blank_but_last[PAGE_LEN - 1] = 0xFE;
     let mut one_bit_off = sign.clone();
     one_bit_off[8] &= one_bit_off[8] - 1;
-    let foreign = [blank_but_last, one_bit_off, pattern(PAGE)];
+    // no address in the RAM: neither a stack pointer nor what a cut leaves of one
+    let mut first_word = std::vec![0xFF; PAGE_LEN];
+    first_word[..4].copy_from_slice(&[13, 14, 15, 16]);
+    let foreign = [blank_but_last, one_bit_off, first_word, pattern(PAGE)];
     for (nr, page) in foreign.into_iter().enumerate() {
         let mut eng = original(&backup);
         set_sign_page(&mut eng, &page);
@@ -240,6 +245,32 @@ fn a_commit_that_finds_other_bytes_in_the_page_of_the_sign_is_refused_before_any
     set_sign_page(&mut eng, &other_stack);
     assert_eq!(install(&mut eng, &own, &app_image(PAGE)), DONE);
     assert!(holds_bootloader(&mut eng, &own));
+}
+
+/// The power goes while the loader's own copy is the app, and the owner puts the original app back
+/// before the next install. The part of a sign holds the stack pointer of the copy: a refusal would
+/// close the way to our firmware until that page is erased.
+#[test]
+fn a_part_of_a_sign_put_for_the_loaders_copy_takes_the_install_behind_the_original_app() {
+    let mut backup = full_page_0();
+    let own = sparse_bootloader();
+    let mut unit_with = |stack: u32| {
+        backup.app[..4].copy_from_slice(&stack.to_le_bytes());
+        original(&backup)
+    };
+    let mut copy = unit_with(LINK_ADDR);
+    let mut later = unit_with(RAM_END - 0x218);
+    let [first, _] = page_0_erases(&mut copy, &own);
+    for at in 0..first {
+        // a cut after an operation is the one before the next
+        for torn in [Torn::Before, Torn::Half] {
+            let page = internal(&mut cut_at(&mut copy, &own, at, torn), SIGN_PAGE, PAGE_LEN);
+            let mut eng = restarted(&mut later);
+            set_sign_page(&mut eng, &page);
+            assert_eq!(install(&mut eng, &own, &app_image(PAGE)), DONE, "{at} {torn:?}");
+            assert!(holds_bootloader(&mut eng, &own), "{at} {torn:?}");
+        }
+    }
 }
 
 /// Only a whole sign opens a unit with an unknown page 0.
