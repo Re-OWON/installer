@@ -14,7 +14,7 @@ use crate::flash::{BootFlash, FlashFault};
 use crate::formats::{self, Layout};
 use crate::layout::{self, APP_BASE, APP_MAX, FLASH_BASE, Grant, PAGE, Space};
 use crate::protocol::{Area, Chunk, Progress, Reason, Reply, Stage};
-use crate::swap;
+use crate::swap::{self, word_of};
 
 /// Pages of the BOOT area; those behind the image are left erased.
 const PAGES: u32 = layout::spec(layout::Area::Boot).size / PAGE;
@@ -207,8 +207,8 @@ impl<D: Device> Engine<'_, D> {
         let layout = self.layout_to_replace();
         let (chip, image) = self.device.boot_parts();
         // `swap` begins with an interim page 0 whatever the flash holds
-        let equal =
-            (0..PAGES * PAGE).step_by(4).all(|at| chip.word(FLASH_BASE + at) == word(image, at));
+        let equal = (0..PAGES * PAGE / 4)
+            .all(|word| chip.word(FLASH_BASE + word * 4) == word_of(image, word));
         if equal {
             return Ok(());
         }
@@ -258,19 +258,13 @@ fn starts_nothing(chip: &impl BootFlash) -> bool {
     !swap::bootloader_starts(chip) && !starts_app
 }
 
-/// The word at an offset of the image in RAM; erased behind the buffer, as the flash is there.
-fn word(image: &[u8], at: u32) -> u32 {
-    let bytes = image.get(at as usize..).and_then(|rest| rest.first_chunk());
-    bytes.map_or(u32::MAX, |bytes| u32::from_le_bytes(*bytes))
-}
-
 /// The form of our bootloader: a stack pointer in RAM, a Thumb reset vector inside the image and
 /// the marker of `formats`. No other file gets past it. The buffer is erased behind `length`.
 fn is_our_bootloader(image: &[u8], length: u32) -> bool {
-    let (stack, reset) = (word(image, 0), word(image, 4));
-    let marker = formats::BOOT_MARKER_AT - FLASH_BASE;
+    let (stack, reset) = (word_of(image, 0), word_of(image, 1));
+    let marker = (formats::BOOT_MARKER_AT - FLASH_BASE) / 4;
     stack_pointer_ok(stack)
         && reset & 1 == 1
         && (FLASH_BASE..FLASH_BASE + length).contains(&reset)
-        && [word(image, marker), word(image, marker + 4)] == formats::BOOT_MARKER
+        && [word_of(image, marker), word_of(image, marker + 1)] == formats::BOOT_MARKER
 }

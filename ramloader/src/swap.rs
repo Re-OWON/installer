@@ -134,9 +134,10 @@ fn write(
     last
 }
 
-fn word_of(buf: &[u8], word: u32) -> u32 {
-    let at = word as usize * 4;
-    u32::from_le_bytes([buf[at], buf[at + 1], buf[at + 2], buf[at + 3]])
+/// Word `word` of these bytes; erased behind their end.
+pub fn word_of(bytes: &[u8], word: u32) -> u32 {
+    let word = bytes.as_chunks().0.get(word as usize);
+    word.map_or(u32::MAX, |word| u32::from_le_bytes(*word))
 }
 
 fn interim(start: &[u32], word: u32) -> u32 {
