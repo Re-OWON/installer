@@ -71,16 +71,16 @@ async function installInput(options, path) {
   if (options.backup === undefined) throw new RLWire.Failure("No backup given: take one with 'backup DIR' and name its folder with --backup DIR.");
   const backup = await new DiskFolder(options.backup).readAll();
   await RLSession.wholeBackup(backup, options.backup);
-  const files = [{area: "boot", name: path, blob: parts.bootloader}, ...RLSession.updateFileAreas(path, blob).map((area) => ({area, name: path, blob}))];
+  const files = [{area: "boot", name: path, blob: parts.bootloader}, ...RLSession.updateFileAreas(path, blob).map((area) => ({area, name: path, blob}))].map((file) => ({...file, board: parts.board}));
   for (const [name, area] of Object.entries(AREA_OPTIONS)) {
     if (options[name] === undefined) continue;
-    const own = {area, name: options[name], blob: RLSession.singleFileBytes(options[name], await fileBytes(options[name]), area)};
+    const own = {area, name: options[name], blob: RLSession.singleFileBytes(options[name], await fileBytes(options[name]), area), board: null};
     const part = files.findIndex((file) => file.area === area);
     if (part < 0) files.push(own); else files[part] = own;
   }
   const otherModel = RLRestore.otherModel(backup["internal.bin"]);
   if (otherModel) throw new RLWire.Failure(otherModel);
-  const otherBoard = RLSession.boardRefusal(backup["internal.bin"], parts.board);
+  const otherBoard = RLSession.boardRefusal(backup["internal.bin"], files.map((file) => file.board));
   if (otherBoard) throw new RLWire.Failure(otherBoard);
   requireTestedDisplay(RLSession.displayKind(backup["internal.bin"]), options["untested-display"]);
   return {pin, backup, files};

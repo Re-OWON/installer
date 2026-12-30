@@ -59,7 +59,7 @@ const identityOf = (internal) => ({model: textAt(internal, MODEL_AT, MODEL_BYTES
 /* Why neither the install nor the way back writes to the scope of this backup, or null. Behind the update by our Scope.upp no original firmware
    is left that could tell its model to *IDN?, so the model tag in the backup tells it. */
 function otherModel(internal) {
-  const other = needsOwonFile(internal) ? boardRefusal(internal, null) : null;
+  const other = needsOwonFile(internal) ? boardRefusal(internal, []) : null;
   return other && `${other} The scope holds only the loader now.`;
 }
 

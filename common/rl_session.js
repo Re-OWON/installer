@@ -565,16 +565,17 @@ async function verifyBackup(files, hello, where, expected = null, helps = null) 
 }
 
 /* Which scopes an image of ours may be written to. The FPGA loads its image by itself at power-on, so an image for another board drives
-   pins of that board from the next power-on: the model tag of the scope is compared before the first write.
-   BOARDS: board name -> the model tags of the scopes with that board (docs/reverse-engineering/devices/boards.md). The one list of them:
-   toolchain/flash/board_tags.py reads it out of this text, so it stays one JSON object. */
+   pins of that board from the next power-on: the model tag and the version of the scope are compared before the first write.
+   BOARDS: board name -> model tag -> the first number of the version text of the scopes with that board: a scope with the same tag and another
+   first number has another board (docs/reverse-engineering/devices/boards.md). The one list of them: toolchain/flash/board_tags.py reads it out
+   of this text, so it stays one JSON object. */
 const BOARDS = {
-  "parallel": ["HDS272SE_1", "HDS272S_1", "HDS272_1", "HDS242S_1", "HDS242_1"]
+  "parallel": {"HDS272SE_1": 8, "HDS272S_1": 8, "HDS272_1": 8, "HDS242S_1": 8, "HDS242_1": 8}
 };
-// The model tag in internal.bin, in the data that an install only reads: ASCII, ended by a zero.
-const TAG_AT = 0x7D83C, TAG_BYTES = 20;
-// The name of the model beside it, in the same form.
-const MODEL_AT = 0x7D850, MODEL_BYTES = 20;
+// The only board that an image without a board name (a file of the user's own) is taken for.
+const UNNAMED_BOARD = "parallel";
+// Three texts in internal.bin, in the data that an install only reads: ASCII, ended by a zero. The version is that of the original firmware.
+const VERSION_AT = 0x7D814, VERSION_BYTES = 20, TAG_AT = 0x7D83C, TAG_BYTES = 20, MODEL_AT = 0x7D850, MODEL_BYTES = 20;
 
 // The name of `bytes` letters or fewer at `at`, or null: a short file, an empty field, no ending zero, a byte that is no printed letter.
 function textAt(file, at, bytes) {
@@ -582,21 +583,35 @@ function textAt(file, at, bytes) {
   const field = file.subarray(at, at + bytes), end = field.indexOf(0);
   return end > 0 && field.subarray(0, end).every((byte) => byte > 0x20 && byte < 0x7F) ? String.fromCharCode(...field.subarray(0, end)) : null;
 }
-// Whether there is a Re:OWON image for the board of the scopes with this model tag.
-const hasImage = (tag) => Object.values(BOARDS).some((tags) => tags.includes(tag));
+// The board of the scopes with this model tag, or null: there is no Re:OWON image for them.
+const boardOf = (tag) => Object.keys(BOARDS).find((board) => Object.hasOwn(BOARDS[board], tag)) ?? null;
+const hasImage = (tag) => boardOf(tag) !== null;
 // What the owner of a scope without one is told; `model`: its name, else its tag.
 const noImageText = (model) => `There is no Re:OWON image for the board of the ${model} yet, so nothing is written to the scope. Take a backup: report.txt comes with it.`;
-// The model tag that internal.bin names, or null.
+// The model tag that internal.bin names, or null; the version text likewise.
 const tagOf = (internal) => textAt(internal, TAG_AT, TAG_BYTES);
+const versionOf = (internal) => textAt(internal, VERSION_AT, VERSION_BYTES);
 
-/* Why no image is written to the scope of the backup file `internal`, as one sentence, or null. `board`: the board that the release file
-   names; null where only files of the user are written: then the tag of any board in BOARDS passes. */
-function boardRefusal(internal, board) {
-  const tag = tagOf(internal);
+/* Why no image is written to the scope of the backup file `internal`, as one sentence, or null. `boards`: for each file to be written the board it names,
+   null for a file that names none; empty: whether there is an image for the scope at all. */
+function boardRefusal(internal, boards) {
+  const tag = tagOf(internal), version = versionOf(internal), first = /^V(\d+)\./.exec(version ?? "");
   if (tag === null) return "This scope does not name its model tag, so its board is not known: nothing was written.";
-  if (board !== null && !Object.hasOwn(BOARDS, board)) return `The release file is for the board '${board}', which this installer does not know: nothing was written.`;
-  if (!hasImage(tag)) return noImageText(textAt(internal, MODEL_AT, MODEL_BYTES) ?? tag);
-  return board === null || BOARDS[board].includes(tag) ? null : `This scope has the model tag ${tag}, and Re:OWON is not made for its board: nothing was written.`;
+  const unknown = boards.find((board) => board !== null && !Object.hasOwn(BOARDS, board));
+  if (unknown !== undefined) return `The release file is for the board '${unknown}', which this installer does not know: nothing was written.`;
+  const own = boardOf(tag);
+  if (own === null) return noImageText(textAt(internal, MODEL_AT, MODEL_BYTES) ?? tag);
+  if (first === null) return "This scope does not name the version of its original firmware, so its board is not known: nothing was written.";
+  if (Number(first[1]) !== BOARDS[own][tag]) {
+    return `This scope came with the original firmware ${version}, and Re:OWON is made only for the board with V${BOARDS[own][tag]}: nothing was written.`;
+  }
+  if (boards.some((board) => board !== null && board !== own)) {
+    return `This scope has the model tag ${tag}, and the release file is for another board: nothing was written. Get the release file for this model.`;
+  }
+  if (own !== UNNAMED_BOARD && boards.includes(null)) {
+    return `A file of your own does not say which board it is for: nothing was written. Use only the release file on a scope with the model tag ${tag}.`;
+  }
+  return null;
 }
 
 /* The kind of the display, from the internal flash file of a backup. The calibration data, which an install only reads, says it: DISPLAY_AT has the
@@ -743,7 +758,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
-  BOARDS, hasImage, noImageText, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, hasImage, noImageText, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

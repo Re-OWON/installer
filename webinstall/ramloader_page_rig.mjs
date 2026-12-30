@@ -50,7 +50,7 @@ export const releasePin = (pagePin) => JSON.stringify({...JSON.parse(pagePin), s
 
 const ORIGINAL = {bytes: RLRestore.ORIGINAL.codeBytes, crc: RLRestore.ORIGINAL.codeCrcs[0], erasedTo: 0x7D000};   // its app: ORACLE.original_app_at
 
-// The 20 bytes of the model tag `tag` in internal.bin (rl_session.js TAG_AT); "" = a scope that names none.
+// The 20 bytes of the model tag `tag` in internal.bin (rl_session.js TAG_AT), or of its version or model; "" = a scope that names none.
 export const tagField = (tag) => Uint8Array.from({length: 20}, (_, i) => tag.charCodeAt(i) || 0);
 
 // For originalUnit: a scope named `model` with the tag `tag`.
@@ -70,6 +70,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: RL.KINDS, areas: RL.AREAS, bootWriteS: ORACLE.boot_write_s});
   unit.chips["internal.bin"][RL.DISPLAY_AT.type1] = 1;             // a display of type 1
   unit.chips["internal.bin"].set(tagField("HDS272SE_1"), RLSession.TAG_AT);                     // an HDS307S: a scope of the board `parallel`
+  unit.chips["internal.bin"].set(tagField("V8.8.2"), RLSession.VERSION_AT);
   const originalFpga = Buffer.from(unit.chips["fpga.bin"]);
   withFpgaHeader(unit.chips["fpga.bin"]);            // a unit with our bootloader and app has our image in FPGA slot A, too: our whole firmware
 
@@ -313,10 +314,10 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   }
 
   // A release file: the header of toolchain/package/update_file.py over five parts.
-  function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94), restore = fpgaBlob(15000, 95)} = {}, loadAddress = 0x08006000) {
+  function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94), restore = fpgaBlob(15000, 95), board = "parallel"} = {}, loadAddress = 0x08006000) {
     const parts = [loader, boot, app, fpga_a, restore], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
     head.set(new TextEncoder().encode(ORACLE.upp.magic)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(RL.UPP.LOAD_ADDRESS, loadAddress, true);
-    head.set(new TextEncoder().encode("parallel"), RL.UPP.BOARD);
+    head.set(new TextEncoder().encode(board), RL.UPP.BOARD);
     parts.forEach((part, k) => { v.setUint32(RL.UPP.PARTS + 8 * k, part.length, true); v.setUint32(RL.UPP.PARTS + 8 * k + 4, RL.crc32(part), true); });
     v.setUint32(RL.UPP.FIELDS, RL.crc32(head.subarray(0, RL.UPP.FIELDS)), true);
     return Uint8Array.from(Buffer.concat([head, ...parts]));

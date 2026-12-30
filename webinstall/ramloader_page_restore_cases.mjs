@@ -511,6 +511,40 @@ CASES[OTHER_BOARD] = async (core) => {
 
 for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));
 
+/* The fault: once there is an image for a second board, the page sends the release of one board, or a restore image of the user's own, to the other
+   one. The second board is of this test only; its tag exists with V3.0.1 on a third board. */
+test("install: with a second board only the release file for the board of the scope is written, and no file of the user's own", async () => {
+  RLSession.BOARDS.lvds = {HDS2102S_LS: 4};
+  try { await installWithTwoBoards(); } finally { delete RLSession.BOARDS.lvds; }
+});
+async function installWithTwoBoards() {
+  const pageWith = async (version, board) => {
+    const rig = await originalUnit((internal) => { internal.set(tagField("HDS2102S_LS"), RLSession.TAG_AT); internal.set(tagField(version), RLSession.VERSION_AT); });
+    const c = pageOn(rig, RL);
+    ok(await rig.run(c.connect()));
+    ok(await rig.run(c.backupFolder(folder("now"))));
+    same(c.state.otherBoard === null, version === "V4.7.1");
+    if (board) { ok(await c.chooseRelease(releaseFile({board}))); ok(c.setBootConfirmed(true)); }
+    return {rig, c};
+  };
+  const refused = async ({rig, c}, words) => {
+    const sent = rig.written.length, answer = await rig.run(c.install());
+    same([answer.ok, answer.blocked, answer.text.includes(words)], [false, true, true], answer.text);
+    same([writes(rig), rig.written.length], [0, sent]);
+  };
+  await refused(await pageWith("V3.0.1", "lvds"), "original firmware V3.0.1");
+  await refused(await pageWith("V4.7.1", "parallel"), "the release file is for another board");
+  const good = await pageWith("V4.7.1", "lvds"), {c} = good;
+  same(RL.blockedBy(c.state, "install"), null);
+  ok(await c.chooseFile("fpga_b", fileOf("restore.bin", fpgaBlob(20000, 31))));
+  ok(c.setUnfreeze(true));
+  await refused(good, "A file of your own does not say");
+  ok(c.removeRelease());
+  await refused(good, "A file of your own does not say");
+  ok(c.removeFile("fpga_b"));
+  same(c.state.otherBoard, null);
+}
+
 test("connect: a loader that runs from the flash in the place of the app is not called the original firmware", async () => {
   const rig = await originalUnit(loaderPackageOf("HDS307S")), c = pageOn(rig, RL);
   ok(await rig.run(c.connect()));

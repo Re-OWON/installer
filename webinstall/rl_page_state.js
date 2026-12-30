@@ -617,9 +617,10 @@ class Controller {
     this.judgeBoard();
   }
 
-  // Whether the scope of the proven backup has the board of the release file (boardRefusal); told before the first write of an install.
+  // Whether the scope of the proven backup has the board of the chosen files (boardRefusal); told before the first write of an install.
   judgeBoard() {
-    if (this.present) this.set({otherBoard: boardRefusal(this.present.files["internal.bin"], this.releaseBoard)});
+    const boards = Object.values(this.state.files).map((file) => file.release ? this.releaseBoard : null);
+    if (this.present) this.set({otherBoard: boardRefusal(this.present.files["internal.bin"], boards)});
   }
 
   // ---- the files to write
@@ -654,7 +655,6 @@ class Controller {
     if (fault) throw new Failure(fault);
     this.loaderImage = parts.loader;
     this.releaseBoard = parts.board;
-    this.judgeBoard();
     this.set({release: {name, length: blob.length, ...shown}});
     for (const area of RELEASE_AREAS) {
       const source = {name, blob: area === "boot" ? parts.bootloader : blob};
@@ -676,8 +676,8 @@ class Controller {
   dropRelease() {
     for (const area of RELEASE_AREAS) if (!isSingle(this.state, area)) this.dropFile(area);
     this.loaderImage = this.slotBPart = this.releaseBoard = null;
-    this.judgeBoard();
     this.set({release: null, files: {...this.state.files}, bootConfirmed: false});
+    this.judgeBoard();
   }
 
   removeRelease() { return this.change("removeFile", () => { this.dropRelease(); this.judge(); }); }
@@ -701,6 +701,7 @@ class Controller {
     let problem = null;
     if (this.session) try { this.buildPlan(); } catch (err) { problem = err instanceof Failure ? err.message : String(err); }
     this.set({fileProblem: problem});
+    this.judgeBoard();
   }
 
   // The chosen files, judged before anything is sent: a plan of Session.update.
