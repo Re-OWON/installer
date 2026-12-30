@@ -72,7 +72,7 @@ const leaveWarning = ({rescue}) => rescue.writing ? STAY_ON : staysOn(rescue) ? 
 const unitNow = ({rescue}) => rescue.left ? RESCUE.now(LEFT)[rescue.left] : RESCUE.nothingWritten;
 
 // The gates of the actions of this page, and the pairs that the other actions get on such a scope.
-const notHere = (s) => [!s.rescue, RESCUE.onlyThis];
+const notHere = (s) => [!s.rescue, s.rescue?.done ? RESCUE.notNeeded : RESCUE.onlyThis];
 const noBackup = (s) => [!s.rescue?.mustRepeat, RESCUE.backupNotNeeded];
 function gates(s, idle, online) {
   const here = [!!s.rescue && !s.rescue.done, RESCUE.notNeeded], backup = [!!s.rescue?.mustRepeat || s.backup === "proven", BACKUP_SENTENCE[s.backup]];

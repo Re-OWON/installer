@@ -324,7 +324,7 @@ const RLPage = (() => {
     ui.rescueInput = input;
     return card("rescue", 3, "Put the original app back", el("div", {},
       el("p", {}, "The original app is in ", el("a", {href: url, target: "_blank", rel: "noopener"}, "OWON's update file for the model of this scope"), `. The version of the file: ${RL.updateVersionsText()}.`),
-      el("div", {class: "row"}, el("label", {for: "file-rescue"}, "OWON's update file:"), gated("chooseRescueFile", input, why()), el("span", {class: "name", "data-id": "rescueName"})),
+      el("div", {class: "row"}, el("label", {for: "file-rescue"}, "OWON's update file:"), el("span", {class: "name", "data-id": "rescueName"}), gated("chooseRescueFile", input, why())),
       el("div", {class: "row"}, button("Write the original app", "rescue", () => controller.rescue(), "danger"))));
   }
 
@@ -458,7 +458,7 @@ const RLPage = (() => {
     show(text("releaseList", ui.cards.connect), !rescue);
     set(text("stepNumber", ui.cards.rescue), rescue && rescue.mustRepeat ? "2" : "3");
     const file = open && rescue.file ? rescue.file : "";
-    set(text("rescueName", ui.cards.rescue), file); show(ui.rescueInput, !file);
+    set(text("rescueName", ui.cards.rescue), file); show(text("rescueName", ui.cards.rescue), !!file); show(ui.rescueInput, !file);
   }
 
   // The one filled control is the one that the next step names.
