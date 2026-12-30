@@ -1,17 +1,45 @@
 "use strict";
-/* report.txt: what a scope that was started from the original firmware tells us about its model and board. reportText makes it from the files of
-   a finished backup and the answers of rl_stock.js identifyStock; the tool and the page only store it beside the backup. No line holds the serial
-   number. Loaded after rl_session.js and rl_restore.js, in the same two ways. */
+/* What a finished backup says about its scope: installGate, the one place that decides whether an install may write to it, and report.txt, which tells
+   us the same facts and reasons with the answers of rl_stock.js identifyStock. The tool and the page only ask the gate and store the report beside
+   the backup. No line holds the serial number. Loaded after rl_session.js and rl_restore.js, in the same two ways. */
 const RLReport = ((wire, core, wayBack) => {
 const {crc32, hex8} = wire;
-const {ORIGINAL, identityOf} = wayBack;
+const {ORIGINAL, identityOf, otherModel} = wayBack;
 
 const REPORT_NAME = "report.txt";
 const FPGA_IMAGE_BYTES = 742437;                          // the length of an image of the original firmware at the start of fpga.bin
+/* The flash chips that an install writes to (ramloader/src/spi_flash.rs chip_fits): the ids of the drive, and the bytes that the FPGA slots need. The
+   third byte of an id is the size as a power of two. */
+const DRIVE_IDS = ["c22017", "c84017"], FPGA_FLASH_BYTES = 0x200000;
+const SEND_REPORT = "nothing was written. You can send us report.txt: see INSTALL.md.";
 const NOT_ASKED = "not asked in this run";
 
 const crcText = (bytes) => hex8(crc32(bytes)).toUpperCase();
 const hexText = (n, digits) => n.toString(16).toUpperCase().padStart(digits, "0");
+
+const manifestOf = (files) => JSON.parse(new TextDecoder().decode(files["manifest.json"]));
+
+/* The CRC-32 of the bootloader is not in the list, and the loader opens no area for a write. It opens them all behind our own bootloader, and the one of the
+   bootloader while a first install is not finished: in both cases it knows what is there. */
+const bootloaderUnknown = (internal, areas) => !ORIGINAL.codeCrcs.includes(crc32(internal.subarray(0, ORIGINAL.codeBytes))) &&
+  !Object.values(areas).some((row) => row.access);
+
+function chipReasons({jedec_drive: drive, jedec_fpga: fpga}) {
+  const power = parseInt(fpga.slice(4), 16), fits = power < 32 && 2 ** power >= FPGA_FLASH_BYTES;
+  return [DRIVE_IDS.includes(drive) ? null : `The installer does not know the drive flash of this scope (ID ${drive}): ${SEND_REPORT}`,
+    fits ? null : `The FPGA flash of this scope (ID ${fpga}) is too small or of unknown size: ${SEND_REPORT}`];
+}
+
+/* Whether an install may write to the scope of the whole backup `files` (name -> bytes); it needs no scope. `boards`: as in boardRefusal of rl_session.js.
+   The answer: reasons = why not, one sentence each, none: it may; stop = the same as one text, or null; noWayBack = why the way back is closed too, or
+   null; display = displayKind, whose question an install asks when there is no reason. */
+function installGate(files, boards) {
+  const internal = files["internal.bin"], manifest = manifestOf(files), noWayBack = otherModel(internal);
+  const bootloader = bootloaderUnknown(internal, manifest.areas) ? "The installer does not know the bootloader of this scope: nothing was written. " +
+    "You can send us report.txt and bootloader.bin: see INSTALL.md." : null;
+  const reasons = [noWayBack ?? core.boardRefusal(internal, boards), bootloader, ...chipReasons(manifest)].filter(Boolean);
+  return {reasons, stop: reasons.join(" ") || null, noWayBack, display: core.displayKind(internal)};
+}
 
 // The length of `bytes` without the erased bytes at its end.
 function usedLength(bytes) {
@@ -43,7 +71,7 @@ function reportText(files, asked) {
 // The bytes of report.txt, or null for a scope that holds our firmware: `layout` is Session.layout().
 const reportFor = (layout, files, asked) => layout === "ours" ? null : new TextEncoder().encode(reportText(files, asked));
 
-return {REPORT_NAME, reportText, reportFor};
+return {REPORT_NAME, installGate, reportText, reportFor};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_restore.js") : RLRestore);
 if (typeof module === "object") module.exports = RLReport;

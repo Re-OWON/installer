@@ -447,7 +447,7 @@ async function displayOfType2(core) {
   ok(await rig.run(c.connect()));
   ok(await rig.run(c.backupFolder(new MemDir())));
   await chooseToInstall(c);
-  assert.equal(c.state.display.text, "Display kind of this scope: type 2.");
+  assert.equal(c.state.gate.display.text, "Display kind of this scope: type 2.");
   const before = await asked(rig);
   blockedWith(await rig.run(c.install()), "This display kind has not been tested on a real scope yet");
   assert.deepEqual(await asked(rig), before);

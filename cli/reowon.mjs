@@ -78,11 +78,9 @@ async function installInput(options, path) {
     const part = files.findIndex((file) => file.area === area);
     if (part < 0) files.push(own); else files[part] = own;
   }
-  const otherModel = RLRestore.otherModel(backup["internal.bin"]);
-  if (otherModel) throw new RLWire.Failure(otherModel);
-  const otherBoard = RLSession.boardRefusal(backup["internal.bin"], files.map((file) => file.board));
-  if (otherBoard) throw new RLWire.Failure(otherBoard);
-  requireTestedDisplay(RLSession.displayKind(backup["internal.bin"]), options["untested-display"]);
+  const {stop, display} = RLReport.installGate(backup, files.map((file) => file.board));
+  if (stop) throw new RLWire.Failure(stop);
+  requireTestedDisplay(display, options["untested-display"]);
   return {pin, backup, files};
 }
 

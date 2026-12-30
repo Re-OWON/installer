@@ -488,11 +488,11 @@ CASES[OTHER_BOARD] = async (core) => {
     ok(await rig.run(c.connect()));
     ok(await rig.run(c.backupFolder(now)));
     await chooseToInstall(c);
-    if (!stop) { same([c.state.otherBoard, core.nextStep(c.state).id === "otherBoard"], [null, false]); continue; }
+    if (!stop) { same([c.state.gate.reasons, core.nextStep(c.state).id === "refused"], [[], false]); continue; }
     const refused = async () => {
       const sent = rig.written.length;
       same([core.blockedBy(c.state, "install"), banner(c)], [stop, stop === none ? none : core.nextStep(c.state).text]);
-      same(core.nextStep(c.state).id, stop === none ? "otherBoard" : "noImage");
+      same(core.nextStep(c.state).id, stop === none ? "refused" : "noImage");
       same(await rig.run(c.install()), {ok: false, blocked: true, text: stop});
       same([writes(rig), rig.written.length], [0, sent]);
     };
@@ -523,7 +523,7 @@ async function installWithTwoBoards() {
     const c = pageOn(rig, RL);
     ok(await rig.run(c.connect()));
     ok(await rig.run(c.backupFolder(folder("now"))));
-    same(c.state.otherBoard === null, version === "V4.7.1");
+    same(c.state.gate.stop === null, version === "V4.7.1");
     if (board) { ok(await c.chooseRelease(releaseFile({board}))); ok(c.setBootConfirmed(true)); }
     return {rig, c};
   };
@@ -542,7 +542,7 @@ async function installWithTwoBoards() {
   ok(c.removeRelease());
   await refused(good, "A file of your own does not say");
   ok(c.removeFile("fpga_b"));
-  same(c.state.otherBoard, null);
+  same(c.state.gate.stop, null);
 }
 
 test("connect: a loader that runs from the flash in the place of the app is not called the original firmware", async () => {
@@ -600,9 +600,9 @@ test("restore: behind an install over our Scope.upp card 4 asks for OWON's updat
 // ---- changed copies of the page's state file: the named case fails on each
 const CHANGED = [
   {what: "the button Install does not ask for the board of the scope", noticedBy: OTHER_BOARD, how: (err) => Array.isArray(err.actual) && err.actual[0] !== err.actual[1],
-    from: "      [!s.otherBoard, s.otherBoard],\n", to: ""},
+    from: "[!s.gate?.stop, s.gate?.stop],\n", to: "\n"},
   {what: "the button does not ask for a backup", noticedBy: NO_BACKUP, how: (err) => err.actual.ok === false && !err.actual.blocked,
-    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],\n      [!owonFileMissing(s), NO_OWON_FILE]', to: "[!owonFileMissing(s), NO_OWON_FILE]"},
+    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.gate?.noWayBack, s.gate?.noWayBack],\n      [!owonFileMissing(s), NO_OWON_FILE]', to: "[!owonFileMissing(s), NO_OWON_FILE]"},
   {what: "the layout alone says that the scope has the original firmware", noticedBy: BOOT_CUT, how: (err) => err.actual === ORIGINAL_FIRMWARE,
     from: 'if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;',
     to: 'if (this.session.layout() === "original") return ORIGINAL_FIRMWARE;'},

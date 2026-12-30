@@ -406,8 +406,8 @@ const RLPage = (() => {
 
   // The kind of the display is known from the proven backup; an untested one is asked about.
   function drawDisplay(s) {
-    const card = ui.cards.install, known = s.backup === "proven" && !!s.display;
-    show(text("display", card), known); set(text("display", card), known ? s.display.text : "");
+    const card = ui.cards.install, known = s.backup === "proven" && !!s.gate && !s.gate.stop;
+    show(text("display", card), known); set(text("display", card), known ? s.gate.display.text : "");
     show(text("displayQuestion", card), known && RL.displayAsked(s));
     ui.displayConfirm.checked = s.displayConfirmed; ui.displayConfirm.disabled = !RL.allowedActions(s).setDisplayConfirmed;
   }

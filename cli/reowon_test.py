@@ -411,7 +411,7 @@ def test_install_writes_nothing_to_a_scope_with_the_tag_of_another_board_or_with
 
 
 def test_the_board_case_sees_an_install_that_does_not_stop():
-    with changed_tool("reowon.mjs", "if (otherBoard) throw new RLWire.Failure(otherBoard);", "", running_image()) as tool:
+    with changed_tool("reowon.mjs", "if (stop) throw new RLWire.Failure(stop);", "", running_image()) as tool:
         try:
             install_on_another_board(tool)
         except AssertionError as err:

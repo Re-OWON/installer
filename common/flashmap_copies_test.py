@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The flash addresses that the RAM loader and the page hold as copies equal the flash map of the firmware (toolchain/flash/flashmap.py):
 STATUS_PAGE of ramloader/src/layout.rs, and the app base of the original firmware in rl_restore.js. There too: the place of the loader in our
-Scope.upp (toolchain/package/loader_start.py). The original bootloaders of flashmap.py and rl_restore.js are those of ramloader/src/formats.rs.
+Scope.upp (toolchain/package/loader_start.py). The original bootloaders of flashmap.py and rl_restore.js are those of ramloader/src/formats.rs,
+and the flash chips that rl_report.js installs on are those of ramloader/src/spi_flash.rs and fpga_image.rs.
 A wrong copy would let a write reach the status page, put the original app at a wrong place, take a backup without the original app for one that
 has it, or refuse the way back to a scope that the loader installed on. A file with another value is refused (scratch copies).
 Reads those files, writes only to a temp directory. rc 0 = PASS. Run: python3 -I installer/common/flashmap_copies_test.py."""
@@ -71,5 +72,13 @@ m = re.search(r'^const ORIGINAL = \{.*\bappAt: (0x[0-9A-Fa-f]+)\b', restore, re.
 assert m and int(m.group(1), 16) == flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE, 'rl_restore.js ORIGINAL.appAt != flashmap.ORIGINAL_APP_BASE'
 m = re.search(r'^const START_CODE_BYTES = (0x[0-9A-Fa-f]+);', restore, re.M)
 assert m and int(m.group(1), 16) == loader_start.START_CODE_BYTES, 'rl_restore.js START_CODE_BYTES != loader_start.START_CODE_BYTES'
+report, source = (open(os.path.join(HERE, *path)).read() for path in (('rl_report.js',), ('..', 'ramloader', 'src', 'spi_flash.rs')))
+ids = re.search(r'^const DRIVE_IDS: \[\[u8; 3\]; \d+\] = \[(.*)\];', source, re.M)
+size = re.search(r'^pub const SPI1_SIZE: u32 = (\w+);', open(os.path.join(HERE, '..', 'ramloader', 'src', 'fpga_image.rs')).read(), re.M)
+m = re.search(r'^const DRIVE_IDS = \[([^\]]+)\], FPGA_FLASH_BYTES = (\w+);', report, re.M)
+assert ids and size and m, 'the flash chips are not found in rl_report.js or in the loader'
+assert re.findall(r'"(\w+)"', m.group(1)) == [''.join(re.findall(r'0x(\w\w)', row)).lower() for row in re.findall(r'\[([^\]]+)\]', ids.group(1))], 'rl_report.js DRIVE_IDS'
+assert int(m.group(2), 16) == int(size.group(1), 16), 'rl_report.js FPGA_FLASH_BYTES'
+
 print(f'flashmap_copies_test PASS STATUS_PAGE {flashmap.STATUS_PAGE:#010x} ORIGINAL_APP_BASE {flashmap.ORIGINAL_APP_BASE:#010x} START_CODE_BYTES {loader_start.START_CODE_BYTES} '
       f'original bootloaders {len(flashmap.ORIGINAL_CODE_CRCS)}')
