@@ -76,7 +76,7 @@ const notHere = (s) => [!s.rescue, RESCUE.onlyThis];
 const noBackup = (s) => [!s.rescue?.mustRepeat, RESCUE.backupNotNeeded];
 function gates(s, idle, online) {
   const here = [!!s.rescue && !s.rescue.done, RESCUE.notNeeded], backup = [!!s.rescue?.mustRepeat || s.backup === "proven", BACKUP_SENTENCE[s.backup]];
-  return {chooseRescueFile: [idle, here, backup], rescue: [idle, here, online, backup, [!!s.rescue?.file, RESCUE.noFile]]};
+  return {chooseRescueFile: [idle, here], rescue: [idle, here, online, backup, [!!s.rescue?.file, RESCUE.noFile]]};
 }
 
 // The line under the bar while the loader writes. With the last piece it replaces its own copy and answers only at the end: the bar shows no number then.

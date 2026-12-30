@@ -321,8 +321,9 @@ const RLPage = (() => {
   // The original app over the loader that stands in its place (rl_page_rescue.js): this card takes the place of Install and of the way back.
   function buildRescue() {
     const {url} = RL.UPDATE_GUIDE, input = fileInput("OWON's update file", (chosen) => controller.chooseRescueFile(chosen), "file-rescue");
+    ui.rescueInput = input;
     return card("rescue", 3, "Put the original app back", el("div", {},
-      el("p", {}, "The original app is in ", el("a", {href: url, target: "_blank", rel: "noopener"}, "OWON's update file for the model of this scope"), `. The version of the file: ${RL.updateVersionsText()}`),
+      el("p", {}, "The original app is in ", el("a", {href: url, target: "_blank", rel: "noopener"}, "OWON's update file for the model of this scope"), `. The version of the file: ${RL.updateVersionsText()}.`),
       el("div", {class: "row"}, el("label", {for: "file-rescue"}, "OWON's update file:"), gated("chooseRescueFile", input, why()), el("span", {class: "name", "data-id": "rescueName"})),
       el("div", {class: "row"}, button("Write the original app", "rescue", () => controller.rescue(), "danger"))));
   }
@@ -456,7 +457,8 @@ const RLPage = (() => {
     show(ui.cards.backup, !rescue || !rescue.mustRepeat);
     show(text("releaseList", ui.cards.connect), !rescue);
     set(text("stepNumber", ui.cards.rescue), rescue && rescue.mustRepeat ? "2" : "3");
-    set(text("rescueName", ui.cards.rescue), open && rescue.file ? rescue.file : "");
+    const file = open && rescue.file ? rescue.file : "";
+    set(text("rescueName", ui.cards.rescue), file); show(ui.rescueInput, !file);
   }
 
   // The one filled control is the one that the next step names.

@@ -11,7 +11,8 @@ import RL from "./rl_page_state.js";
 import RLSession from "../common/rl_session.js";
 import RLStart from "../common/rl_start.js";
 import {makeImage} from "../common/rl_start_fake.mjs";
-import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin, loaderPackageOf, tagField, setOriginalImage} from "./ramloader_page_rig.mjs";
+import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin, loaderPackageOf, tagField, setOriginalImage, LAST_STEP_PAGE, loaderForAnApp, madeUpOriginalApp, owonFiles,
+  UNKNOWN_BOOTLOADER} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome, ...only] = process.argv.slice(2);
 const source = readFileSync(htmlPath, "utf8"), PIN = /^const LOADER_PIN = '(.*)';$/m.exec(source)[1];
@@ -113,6 +114,30 @@ async function wayBackCutIn(area, offset) {
   });
   if ((await p.rig.run(p.c.restoreOriginal())).ok || !p.c.state.restore.begun) throw new Error(`the way back was meant to stop in ${area}`);
   return p;
+}
+
+// A scope whose program is the loader itself behind an unknown bootloader, connected; `ready`: its backup proven and OWON's file chosen.
+async function rescuePage(ready, onState) {
+  const p = await page(onState, await originalUnit(loaderForAnApp(program), UNKNOWN_BOOTLOADER));
+  await p.ok(p.c.connect());
+  if (!ready) return p;
+  await p.ok(p.c.backupFolder(new MemDir()));
+  await p.ok(p.c.chooseRescueFile(fileOf("Scope.upp", owonFiles(madeUpOriginalApp(RL)).good)));
+  return p;
+}
+// The same scope on the page loaded again.
+async function rescuePageAgain({rig}) {
+  rig.serial.replug();
+  const p = await page(undefined, rig);
+  await p.ok(p.c.connect());
+  return p.c.state;
+}
+// The first state of the write of the original app that `wanted` takes.
+async function rescueWriting(wanted) {
+  let shown = null;
+  const p = await rescuePage(true, (s) => { if (!shown && s.busy === "rescue" && s.progress && s.progress.what === "write" && wanted(s.progress)) shown = snapshot(s); });
+  await p.ok(p.c.rescue());
+  return shown;
 }
 
 const BUILDERS = {
@@ -269,6 +294,18 @@ const BUILDERS = {
     if (p.c.state.link !== "lost") throw new Error("the scope was meant not to restart");
     return p.c.state;
   },
+  "rescue_connected": async () => (await rescuePage(false)).c.state,
+  "rescue_ready": async () => (await rescuePage(true)).c.state,
+  "rescue_writing": () => rescueWriting(({done, total}) => done >= 0.45 * total),
+  "rescue_last_piece": () => rescueWriting(({done, total}) => done < total && total - done <= PIECE),
+  "rescue_last_step_stopped": async () => {
+    const p = await rescuePage(true);
+    await unit.call({op: "unit", set: {page_fault: LAST_STEP_PAGE}});
+    if ((await p.rig.run(p.c.rescue())).ok) throw new Error("the write was meant to stop in its last step");
+    return rescuePageAgain(p);
+  },
+  "rescue_done": async () => { const p = await rescuePage(true); await p.ok(p.c.rescue()); return p.c.state; },
+  "rescue_whole": async () => { const p = await rescuePage(true); await p.ok(p.c.rescue()); return rescuePageAgain(p); },
 };
 const unknown = only.filter((name) => !(name in BUILDERS));
 if (unknown.length) { console.error(`no such state: ${unknown.join(", ")}; the states: ${Object.keys(BUILDERS).join(" ")}`); process.exit(1); }

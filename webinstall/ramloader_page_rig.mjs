@@ -3,9 +3,11 @@
 // the page through the same Controller and the same fake port). `makeHarness` takes what the host has: the page's core `RL`, the oracle JSON
 // (USB id, baud rate) the path of the program ramloader-host and a directory for the chip files. Opens no port.
 import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {EngineUnit} from "../ramloader/host/engine_unit.mjs";
 import {FakeConsole, makeImage} from "../common/rl_start_fake.mjs";
+import RLRescue from "../common/rl_rescue.js";
 import RLRestore from "../common/rl_restore.js";
 import RLSession from "../common/rl_session.js";
 import RLStock from "../common/rl_stock.js";
@@ -83,6 +85,36 @@ const ORIGINAL_IMAGE = {bytes: 742437, crc: 0x62732C27};             // rl_repor
 export const setOriginalImage = (RL, fpga, crc) => {
   fpga.writeUInt32LE(lastWordFor(RL, fpga.subarray(0, ORIGINAL_IMAGE.bytes - 4), crc), ORIGINAL_IMAGE.bytes - 4);
 };
+
+/* OWON's file is not in the repository: `good` is an update file in the same layout with the made-up `app` and the tag of an HDS307S, `other` differs in one byte of
+   the app, `foreign` in the tag alone. */
+export function owonFiles(app) {
+  const KEY = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92], plain = new Uint8Array(0xC8 + 40 + app.length), fields = new DataView(plain.buffer);
+  [[0x20, 0, 0xC8, 40], [0x60, 1, 0xC8 + 40, app.length]].forEach(([at, ...row]) => row.forEach((value, i) => fields.setUint32(at + 4 * i, value, true)));
+  plain.set(app, 0xC8 + 40);
+  const fileFor = (tag) => { plain.set(new TextEncoder().encode(`${tag}\0`), 0xA0); return plain.map((byte, i) => byte + KEY[i % 8]); };
+  const foreign = fileFor("HDS242_1"), good = fileFor("HDS272SE_1"), other = good.slice();
+  other[other.length - 1] ^= 1;
+  return {good, other, foreign};
+}
+
+// An app with the length and the CRC-32 of the original one, its bytes made up.
+export function madeUpOriginalApp(RL) {
+  const {length, crc32} = RLRescue.ORIGINAL_APP, app = blob(length, 7), words = new DataView(app.buffer, app.byteOffset);
+  words.setUint32(0, 0x20008000, true); words.setUint32(4, 0x0800C901, true);              // vectors that start an app at its place
+  words.setUint32(length - 4, lastWordFor(RL, app.subarray(0, -4), crc32), true);
+  return app;
+}
+// For originalUnit, with UNKNOWN_BOOTLOADER: what OWON's updater leaves of our update file behind an unknown bootloader, the loader of `program` for an app.
+export const loaderForAnApp = (program) => (internal) => {
+  const {appAt, recordAt} = RLRestore.ORIGINAL, image = Buffer.from(JSON.parse(spawnSync(program, ["--info"], {encoding: "utf8"}).stdout).image, "hex");
+  internal.fill(0xFF, appAt, recordAt);
+  internal.writeUInt32LE(0x20002000, appAt); internal.writeUInt32LE(0x0800C809, appAt + 4);
+  image.copy(internal, appAt + 0x80);                              // loader_start.py START_CODE_BYTES
+};
+export const UNKNOWN_BOOTLOADER = 0x12345678;                         // a CRC-32 that is not in RLRestore.ORIGINAL.codeCrcs
+// The last step of the rescue writes the first 12 pages of the app (ramloader/README.md); a fault in this one stops it there.
+export const LAST_STEP_PAGE = 0x08000000 + RLRestore.ORIGINAL.appAt + 2 * 2048;
 
 export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: RL.KINDS, areas: RL.AREAS, bootWriteS: ORACLE.boot_write_s});

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Screenshots of the drawing of install.html: the states of the page that BUILDERS of ramloader_page_shots.mjs names
-(the start of the loader, backup, install, first install and the way back, their ends and failures), each at 1400 and
+(the start of the loader, backup, install, first install, the way back and the original app over the loader, their ends and failures), each at 1400 and
 400 px, light and dark (headless Chrome from file://; a console error or a page wider than its window fails the run).
 STATE...: only these states, a few per run, because node
 is stopped after NODE_SECONDS; none = every state. Reads: install.html, the oracle of ramloader_page_test.py. Writes the PNG files into

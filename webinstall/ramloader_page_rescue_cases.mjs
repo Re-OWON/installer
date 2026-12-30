@@ -1,15 +1,13 @@
 // Cases of the page tests: a scope whose program is the loader itself behind a bootloader that the loader does not know (rl_page_rescue.js). A wrong
 // step here leaves an owner with a scope that starts only the loader, or nothing. Run by ramloader_page_test.mjs.
 import assert from "node:assert/strict";
-import {spawnSync} from "node:child_process";
 import RL from "./rl_page_state.js";
 import RLRescue from "../common/rl_rescue.js";
 import RLRestore from "../common/rl_restore.js";
-import {blob, hex, lastWordFor} from "./ramloader_page_rig.mjs";
-import {MemDir, blockedWith, bytesOf, fileOf, ok, originalUnit, owonCore, same, test, unit} from "./ramloader_page_harness.mjs";
+import {hex, LAST_STEP_PAGE, loaderForAnApp, madeUpOriginalApp, owonFiles, UNKNOWN_BOOTLOADER} from "./ramloader_page_rig.mjs";
+import {MemDir, blockedWith, bytesOf, fileOf, ok, originalUnit, same, test, unit} from "./ramloader_page_harness.mjs";
 
-const {ORIGINAL_APP, STAY_ON, DONE} = RLRescue, APP_AT = RLRestore.ORIGINAL.appAt, START_CODE_BYTES = 0x80;
-const UNKNOWN_BOOTLOADER = 0x12345678;                               // a CRC-32 that is not in RLRestore.ORIGINAL.codeCrcs
+const {ORIGINAL_APP, LEFT, LEFT_TEXT, STAY_ON, DONE} = RLRescue, APP_AT = RLRestore.ORIGINAL.appAt;
 const BACKUP = "The scope runs the Re:OWON loader in the place of its original app; OWON's update file puts that app back. First take a backup, or use the folder of an earlier one.";
 const CHOOSE = "Choose OWON's update file for the model of this scope.";
 const PRESS = "Press Write the original app. Leave the scope on and the cable in until the page says that it is done.";
@@ -18,19 +16,8 @@ const WHOLE = "The original app of this scope is whole: switch the scope off and
 const SAVE_REPORT = "A backup saves report.txt, which you can send us as an issue on GitHub (see INSTALL.md).";
 const LAST_STEP = "Writing the last part of the original app. This takes up to 3 minutes, and nothing moves here until it ends: it has not stopped.";
 
-// An app with the length and the CRC-32 of the original one, its bytes made up, and OWON's update file with it; `other` is one byte off.
-const APP = blob(ORIGINAL_APP.length, 7), words = new DataView(APP.buffer, APP.byteOffset);
-words.setUint32(0, 0x20008000, true); words.setUint32(4, 0x0800C901, true);                // vectors that start an app at its place
-words.setUint32(APP.length - 4, lastWordFor(RL, APP.subarray(0, -4), ORIGINAL_APP.crc32), true);
-const {good, other} = owonCore(APP);
-
-// What OWON's updater leaves of our update file behind an unknown bootloader.
-const loaderInPlaceOfTheApp = () => originalUnit((internal) => {
-  const image = Buffer.from(JSON.parse(spawnSync(process.argv[4], ["--info"], {encoding: "utf8"}).stdout).image, "hex");
-  internal.fill(0xFF, APP_AT, RLRestore.ORIGINAL.recordAt);
-  internal.writeUInt32LE(0x20002000, APP_AT); internal.writeUInt32LE(0x0800C809, APP_AT + 4);
-  image.copy(internal, APP_AT + START_CODE_BYTES);
-}, UNKNOWN_BOOTLOADER);
+const APP = madeUpOriginalApp(RL), {good, other} = owonFiles(APP);
+const loaderInPlaceOfTheApp = () => originalUnit(loaderForAnApp(process.argv[4]), UNKNOWN_BOOTLOADER);
 
 /* The page on `rig`, connected. After every change: the sentence of the unknown flash stands nowhere, and while the loader writes the page warns of leaving. */
 async function connectedOn(rig) {
@@ -41,7 +28,7 @@ async function connectedOn(rig) {
     assert.ok(!texts.some((text) => text?.includes(RL.UNKNOWN_FLASH)), "the sentence of a flash that nothing can be done for");
     if (s.busy !== "rescue" || s.progress?.what !== "write" || s.progress.done === s.progress.total) return;
     seen.writing++;
-    assert.equal(RL.leaveWarning(s), STAY_ON);
+    assert.ok([STAY_ON, LEFT_TEXT[s.rescue.left]].includes(RL.leaveWarning(s)), RL.leaveWarning(s));        // behind a stop: what it left
     const said = RL.rescueProgress(s.progress);
     if (said) seen.lines.add(`${ORIGINAL_APP.length - s.progress.done}: ${said.line}`);
   }});
@@ -106,38 +93,49 @@ test("rescue: behind the write a Connect of the same visit says that the app is 
   same(step(c), [`${WHOLE} ${SEND}`, null]);
 });
 
-/* `run` on a unit whose HELLO says that the last step stopped: own_copy 2 in the byte 3 behind the area rows (ramloader/README.md "Over the loader's own copy";
-   HELLO_TRAILER of rl_wire.js) in place of the 1 of the engine. The engine itself still holds the whole copy, so it refuses the repeat, which has no proof. */
-async function withStoppedLastStep(run) {
-  const reply = unit.changedReply, OWN = 3, HEAD = 9, COUNT_AT = 17, ROWS_AT = 18, ROW = 14;
-  unit.changedReply = function (frame, request) {
-    const out = Buffer.from(reply.call(this, frame, request)), at = HEAD + ROWS_AT + out[HEAD + COUNT_AT] * ROW + OWN;
-    if (RL.KIND_NAMES[out[4] & 0x7F] !== "HELLO" || out[at] !== 1) return out;
-    out[at] = 2;
-    out.writeUInt32LE(RL.crc32(out.subarray(0, -4)), out.length - 4);
-    return out;
-  };
-  try { await run(); } finally { unit.changedReply = reply; }
+const lastStepFault = (address) => unit.call({op: "unit", set: {page_fault: address}});
+const REPEAT = ["Choose OWON's update file for the model of this scope: the write of the original app must be repeated.",
+  "Press Write the original app: the write is repeated."];
+
+/* A scope whose rescue stopped in its last step, on the page loaded again: a page of the flash takes nothing until lastStepFault("none"). The original app
+   is there but for its first pages, nothing in the flash starts, and only the loader in the RAM can end the write. */
+async function stoppedInTheLastStep() {
+  const rig = await loaderInPlaceOfTheApp(), first = await connectedOn(rig);
+  ok(await rig.run(first.backupFolder(new MemDir())));
+  ok(await first.chooseRescueFile(fileOf("Scope.upp", good)));
+  await lastStepFault(LAST_STEP_PAGE);
+  assert.equal((await rig.run(first.rescue())).ok, false);
+  const written = 12 * 2048, rest = ORIGINAL_APP.length - written;
+  assert.equal(await bytesOf("internal", APP_AT + written, rest), hex(APP.subarray(written)), "the write stopped before its last step");
+  return {rig, c: await reload(rig)};
 }
 
-test("rescue: while nothing in the flash starts, no sentence of the page lets the scope be switched off: at Connect, behind a refusal and behind a lost link", () =>
-  withStoppedLastStep(async () => {
-    const rig = await loaderInPlaceOfTheApp(), c = await connectedOn(rig), said = [];
-    const nothingLetsGo = (warning) => {
-      const {state: s} = c, texts = [JSON.stringify(s), RL.nextStep(s).text, RL.leaveHeading(s), RL.leaveWarning(s), c.unitNow(), ...Object.keys(RL.gates(s)).map((action) => RL.blockedBy(s, action))];
-      for (const text of texts) assert.ok(!/may be switched off|switch (the scope|it) off and on/i.test(text ?? ""), text);
-      assert.equal(RL.leaveWarning(s), warning);
-      said.push(RL.nextStep(s).text);
-    };
-    const {LEFT, LEFT_TEXT} = RLRescue;
-    nothingLetsGo(LEFT_TEXT[LEFT.NOTHING_STARTS]);
-    for (const action of ["backupFolder", "install", "restore", "readState"]) assert.ok(RL.blockedBy(c.state, action), `${action} is not offered`);
-    ok(await c.chooseRescueFile(fileOf("Scope.upp", good)));
-    assert.equal((await rig.run(c.rescue())).ok, false);
-    nothingLetsGo(LEFT_TEXT[LEFT.NOTHING_STARTS]);
-    await unit.fault("cut_at_request_of", {kind: "CHECK"}); await unit.fault("reopen_fails", {value: true});
-    assert.equal((await rig.run(c.rescue())).ok, false);
-    nothingLetsGo(LEFT_TEXT[LEFT.NOT_KNOWN]);
-    same(said, ["Choose OWON's update file for the model of this scope: the write of the original app must be repeated.",
-      "Press Write the original app: the write is repeated.", "Leave the scope on, wait 3 minutes, check the cable, then press Connect and choose the scope again."]);
-  }));
+test("rescue: the last step stopped: Connect, OWON's file, and the write goes again without a backup and to its end", async () => {
+  const {rig, c} = await stoppedInTheLastStep();
+  same(step(c), [REPEAT[0], "chooseRescueFile"]);
+  ok(await c.chooseRescueFile(fileOf("Scope.upp", good)));
+  same(step(c), [REPEAT[1], "rescue"]);
+  await lastStepFault("none");
+  ok(await rig.run(c.rescue()));
+  assert.equal(await appInFlash(), hex(APP));
+  same([...step(c), RL.leaveWarning(c.state)], [`${DONE} No report was saved with this write.`, null, null]);
+});
+
+test("rescue: while nothing in the flash starts, no sentence of the page lets the scope be switched off: at Connect, behind a refusal and behind a lost link", async () => {
+  const {rig, c} = await stoppedInTheLastStep(), said = [];
+  const nothingLetsGo = (warning) => {
+    const {state: s} = c, texts = [JSON.stringify(s), RL.nextStep(s).text, RL.leaveHeading(s), RL.leaveWarning(s), c.unitNow(), ...Object.keys(RL.gates(s)).map((action) => RL.blockedBy(s, action))];
+    for (const text of texts) assert.ok(!/may be switched off|switch (the scope|it) off and on/i.test(text ?? ""), text);
+    assert.equal(RL.leaveWarning(s), warning);
+    said.push(RL.nextStep(s).text);
+  };
+  nothingLetsGo(LEFT_TEXT[LEFT.NOTHING_STARTS]);
+  for (const action of ["backupFolder", "install", "restore", "readState"]) assert.ok(RL.blockedBy(c.state, action), `${action} is not offered`);
+  ok(await c.chooseRescueFile(fileOf("Scope.upp", good)));
+  assert.equal((await rig.run(c.rescue())).ok, false);
+  nothingLetsGo(LEFT_TEXT[LEFT.NOTHING_STARTS]);
+  await unit.fault("cut_at_request_of", {kind: "CHECK"}); await unit.fault("reopen_fails", {value: true});
+  assert.equal((await rig.run(c.rescue())).ok, false);
+  nothingLetsGo(LEFT_TEXT[LEFT.NOT_KNOWN]);
+  same(said, [...REPEAT, "Leave the scope on, wait 3 minutes, check the cable, then press Connect and choose the scope again."]);
+});

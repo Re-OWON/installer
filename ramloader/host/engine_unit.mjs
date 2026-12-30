@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 const FLASH_BASE = 0x08000000, OPTION_BASE = 0x1FFFF7E0;
 const INTERNAL_BYTES = 0x80000, OPTION_BYTES = 48, DRIVE_BYTES = 8 << 20, FPGA_BYTES = 2 << 20;
 const PAGE = 2048, APP_AT = 0x6000, RECORD_AT = 0x7CFF0, MARKER_AT = 0x40;
-const SETTINGS = {battery_mv: 4000, chip_id: 0x0F300E04};
+const SETTINGS = {battery_mv: 4000, chip_id: 0x0F300E04, page_fault: "none"};
 const HELLO_HEAD = 18, HELLO_ROW = 14, ROW_LENGTH_AT = 6;     // the area count is the last byte of the head; a row begins with the area code
 const PAYLOAD_AT = 9, CRC_BYTES = 4, PIECE_HEAD = 18;         // sync, kind, sequence, length; area, flags, start, offset, total, CRC-32
 const REPLY_FLAG = 0x80, ERROR_KIND = 0xFF, UNKNOWN_KIND = 1;
