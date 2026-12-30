@@ -142,7 +142,7 @@ impl CrcUnit for Internal {
 /// ADC are `Option`: a missing chip answers `FlashFault` or no battery reading, never a panic.
 pub struct Chips<'a> {
     internal: Internal,
-    drive: Option<Drive<SpiBus>>,
+    drive: Result<Drive<SpiBus>, [u8; 3]>,
     fpga: FpgaFlash<SpiBus, FpgaBus>,
     adc: Option<BatteryAdc>,
     clock: Clock,
@@ -153,7 +153,7 @@ impl<'a> Chips<'a> {
     /// Called once: it takes the RAM of `BOOT_BUFFER`.
     pub fn new(
         internal: Internal,
-        drive: Option<Drive<SpiBus>>,
+        drive: Result<Drive<SpiBus>, [u8; 3]>,
         fpga: FpgaFlash<SpiBus, FpgaBus>,
         adc: Option<BatteryAdc>,
         clock: Clock,
@@ -180,7 +180,9 @@ impl Memories for Chips<'_> {
                 self.internal.read_words(addr, buf);
                 Ok(())
             }
-            Space::Spi0 => self.drive.as_mut().ok_or(FlashFault).and_then(|d| d.read(addr, buf)),
+            Space::Spi0 => {
+                self.drive.as_mut().map_err(|_| FlashFault).and_then(|d| d.read(addr, buf))
+            }
             Space::Spi1 => self.fpga.read(addr, buf),
         };
         result.map_err(|FlashFault| ReadFault { address: addr })
@@ -189,7 +191,7 @@ impl Memories for Chips<'_> {
     fn erase(&mut self, space: Space, addr: u32) -> Result<(), FlashFault> {
         match space {
             Space::Internal => self.internal.erase_guarded(addr, layout::loader_app_writable),
-            Space::Spi0 => self.drive.as_mut().ok_or(FlashFault)?.erase_sector(addr),
+            Space::Spi0 => self.drive.as_mut().map_err(|_| FlashFault)?.erase_sector(addr),
             Space::Spi1 => self.fpga.erase_block(addr),
         }
     }
@@ -204,7 +206,7 @@ impl Memories for Chips<'_> {
                 let word = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
                 self.internal.program_guarded(addr, word, layout::loader_app_writable)
             }
-            Space::Spi0 => self.drive.as_mut().ok_or(FlashFault)?.program_page(addr, data),
+            Space::Spi0 => self.drive.as_mut().map_err(|_| FlashFault)?.program_page(addr, data),
             Space::Spi1 => self.fpga.program_page(addr, data),
         }
     }
@@ -239,7 +241,7 @@ impl Environment for Chips<'_> {
     fn jedec(&mut self, space: Space) -> [u8; 3] {
         match space {
             Space::Internal => [0; 3],
-            Space::Spi0 => self.drive.as_ref().map_or([0; 3], Drive::id),
+            Space::Spi0 => self.drive.as_ref().map_or_else(|id| *id, Drive::id),
             Space::Spi1 => self.fpga.read_id(),
         }
     }

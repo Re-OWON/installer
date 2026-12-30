@@ -197,7 +197,7 @@ fn only_the_two_drive_chips_are_a_drive() {
         let bus = chip(id);
         let drive = Drive::open(bus.clone());
         assert_eq!(bus.events(), [command(&[0x9F, 0, 0, 0])]);
-        assert_eq!(drive.ok().map(|d| d.id()), known.then_some(id));
+        assert_eq!(drive.map(|d| d.id()), if known { Ok(id) } else { Err(id) });
     }
 }
 

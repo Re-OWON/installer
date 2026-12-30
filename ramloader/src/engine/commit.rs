@@ -2,7 +2,8 @@
 //! left the port `Engine::run_commit` writes it with `swap`.
 //!
 //! Until the write nothing of the flash changes. COMMIT asks for a whole image of our form, a
-//! proven backup, no other unfinished area, a good battery and a flash that `may_replace` allows.
+//! proven backup, no other unfinished area, a good battery, the flash chips of the board and an
+//! internal flash that `may_replace` allows.
 
 use super::sign::{self, SIGN_PAGE};
 use super::{Device, Engine, Refuse, refuse, write_refusal};
@@ -162,6 +163,7 @@ impl<D: Device> Engine<'_, D> {
         }
         self.may_replace()?;
         self.battery_ok()?;
+        self.chips_ok()?;
         self.image_intact()?;
         // the write changes the flash that an earlier CHECK compared its windows with
         self.forget_check();

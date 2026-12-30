@@ -3,9 +3,11 @@
 it keeps the write rules of src/engine, each with the error the loader names.
 The deadlines of rl_wire.js are checked against that source too. Reads the loader source and, through node, rl_wire.js. Writes nothing, opens no port. rc 0 = PASS.
 Run: python3 -I installer/common/ramloader_model_test.py (cwd hds307s/)."""
+import json
 import os
 import re
 import struct
+import subprocess
 import sys
 import time
 import zlib
@@ -149,6 +151,7 @@ def loader_values():
         "MARKER_AT": formats.BOOT_MARKER_AT - base, "MARKER": struct.pack("<2I", *formats.BOOT_MARKER),
         "ORIGINAL_CODE_BYTES": formats.ORIGINAL_CODE_BYTES, "ORIGINAL_CODE_CRC": formats.ORIGINAL_CODE_CRC,
         "ORIGINAL_APP_BASE": Source("app_start.rs").ORIGINAL_APP_BASE,
+        "DRIVE_IDS": tuple(int.from_bytes(bytes(jedec), "big") for jedec in Source("spi_flash.rs").DRIVE_IDS),
     }
     return values | {"area " + name: row for name, row in loader_areas(layout, areas).items()}
 
@@ -289,6 +292,31 @@ def test_commit_needs_an_app_that_starts():
         before = bytes(unit.memory["internal"])
         refused("NotReady", lambda: session.boot_image(boot_blob(5000, 75)))
         assert bytes(unit.memory["internal"]) == before
+
+
+def test_commit_on_a_scope_with_a_wrong_flash_chip_writes_nothing():
+    """commit.rs commit, engine/mod.rs chips_ok: the original bootloader stays, and the refusal names the chip."""
+    for name, jedec, chip in (("jedec_fpga", "c84014", "FPGA"), ("jedec_drive", "ef4017", "drive")):
+        unit = M.Unit.small("original")
+        setattr(unit, name, bytes.fromhex(jedec))
+        port, session = proven_session(unit)
+        before = bytes(unit.memory["internal"])
+        try:
+            session.boot_image(boot_blob(5000, 75))
+            raise AssertionError("not refused: %s" % name)
+        except W.Refused as err:
+            told = str(err)
+        assert bytes(unit.memory["internal"]) == before
+        assert jedec in told and chip in told, told
+
+
+def test_the_sentence_of_a_wrong_flash_chip_is_that_of_rl_wire():
+    """rl_wire.js chipSentence owns the text. The fault: the tools tell a tester two things about one scope."""
+    details = 0xF0C84014, 0xF0FFFFFF, 0xD0EF4017, 0xD0000000
+    program = "console.log(JSON.stringify(%s.map((d) => require(process.argv[1]).refusalSentence(%d, %d, d))))" % (
+        list(details), M.REASON["FlashFault"], W.KINDS["COMMIT"])
+    told = subprocess.run(["node", "-e", program, os.path.join(HERE, "rl_wire.js")], check=True, timeout=60, capture_output=True, text=True).stdout
+    assert json.loads(told) == [W.refusal_sentence(M.REASON["FlashFault"], W.KINDS["COMMIT"], detail) for detail in details]
 
 
 def test_bootloader_ends_below_its_area():
@@ -521,9 +549,10 @@ def test_refused_boot_ends_an_open_check_only_on_a_layout_that_is_not_ours():
 
 
 def test_write_gate_names_the_battery_reading_a_dead_chip_and_a_busy_bus():
-    """engine/mod.rs battery_ok; stream.rs write_gate: the ids of the chip and of the target flash, after the proof, before the layout."""
+    """engine/mod.rs battery_ok; stream.rs write_gate: chips_ok, the ids of the chip and of both flash chips, after the proof, before the layout."""
     for name, value, area, expected in (("battery_mv", 3400, "drive", ("BatteryLow", 3400)), ("chip_id", 0, "app", ("FlashFault", 0)),
-                                        ("jedec_drive", b"\xFF" * 3, "drive", ("FlashFault", 0)), ("jedec_fpga", bytes(3), "fpga_b", ("FlashFault", 0)),
+                                        ("jedec_drive", bytes([0xEF, 0x40, 0x17]), "app", ("FlashFault", 0xD0EF4017)),
+                                        ("jedec_fpga", bytes([0xC8, 0x40, 0x14]), "drive", ("FlashFault", 0xF0C84014)),
                                         ("spi1_quiet", False, "app", ("BusBusy", 0))):
         port, session = proven_session()
         data = {"app": app_blob, "drive": blob, "fpga_b": fpga_blob}[area](900, 96)

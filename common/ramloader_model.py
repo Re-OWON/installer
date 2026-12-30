@@ -42,6 +42,8 @@ FPGA_BLOCK = 65536                                              # ramloader/src/
 HELD_AT, HELD_LEN = 0x180, 0x80                                 # fpga_image.rs: the bytes of a slot that a WRITE programs last
 FPGA_SLOTS = ("fpga_a", "fpga_b")
 JUMP_RECORD = bytes.fromhex("ffffffffffffffffcc55aa33c9000006031000002ecd")            # fpga_image.rs JUMP_RECORD
+SPI1_SIZE = 0x200000                                            # fpga_image.rs SPI1_SIZE, the bytes of the configuration flash
+DRIVE_IDS = 0xC22017, 0xC84017                                  # spi_flash.rs DRIVE_IDS
 JUMP_RECORD_AT = 0x0D0000                                       # fpga_image.rs JUMP_RECORD_AT, in the configuration flash
 WINDOW = 4096                # ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
@@ -126,7 +128,7 @@ class Unit:
         self.battery_mv = 4000
         self.chip_id = 0x0F300E04
         self.spi1_quiet = True           # device.rs spi1_quiet: no other master drives the bus of the FPGA flash
-        self.jedec_drive, self.jedec_fpga = bytes([0xEF, 0x40, 0x17]), bytes([0xEF, 0x40, 0x15])
+        self.jedec_drive, self.jedec_fpga = bytes([0xC8, 0x40, 0x17]), bytes([0xC8, 0x40, 0x15])
         flash = self.memory["internal"]
         flash[MARKER_AT:MARKER_AT + len(MARKER)] = bytes(len(MARKER))       # random bytes are never a sign of ours
         flash[RECORD_AT:RECORD_AT + len(RECORD_MAGIC)] = bytes(len(RECORD_MAGIC))
@@ -412,6 +414,7 @@ class LoaderModel:
         if not self.proven or self.unfinished - {"boot"} or not self.unit.starts_alone(self.layout()):
             raise Refusal("NotReady")
         self.battery_ok()
+        self.chips_ok()
         if self.image_changed:
             raise Refusal("ImageChanged", self.image.read_only_crc ^ 1)
         self.checked = None                      # engine/mod.rs forget_check: a WRITE behind this needs its CHECK again
@@ -422,6 +425,18 @@ class LoaderModel:
         """engine/mod.rs battery_ok: the detail is the reading."""
         if self.unit.battery_mv < FLOOR_MV:
             raise Refusal("BatteryLow", self.unit.battery_mv)
+
+    def chips_ok(self):
+        """engine/mod.rs chips_ok, spi_flash.rs chip_fits: the detail is the mark of the chip and its id."""
+        unit = self.unit
+        if unit.chip_id == 0:
+            raise Refusal("FlashFault")
+        if not unit.spi1_quiet:
+            raise Refusal("BusBusy")
+        fpga_fits = unit.jedec_fpga[2] < 32 and 1 << unit.jedec_fpga[2] >= SPI1_SIZE
+        for mark, jedec, fits in ((0xF0, unit.jedec_fpga, fpga_fits), (0xD0, unit.jedec_drive, int.from_bytes(unit.jedec_drive, "big") in DRIVE_IDS)):
+            if not fits:
+                raise Refusal("FlashFault", int.from_bytes(bytes([mark]) + jedec, "big"))
 
     def run_commit(self):
         """commit.rs run_commit: the main loop calls it when every request it holds is answered."""
@@ -543,11 +558,7 @@ class LoaderModel:
         self.battery_ok()
         if not self.proven or (name == "app" and not self.unit.bootloader_starts() and self.unit.starts_alone("ours")):
             raise Refusal("NotReady")
-        jedec = {"app": None, "drive": self.unit.jedec_drive}.get(name, self.unit.jedec_fpga)
-        if self.unit.chip_id == 0 or jedec in (bytes(3), b"\xFF" * 3):         # spi_flash.rs chip_answers
-            raise Refusal("FlashFault")
-        if not self.unit.spi1_quiet:
-            raise Refusal("BusBusy")
+        self.chips_ok()
         if self.layout() != "ours" or (rule == W.ACCESS_UNITS_FLAG and not flags & W.UNFREEZE):
             raise Refusal("ReadOnly")
 

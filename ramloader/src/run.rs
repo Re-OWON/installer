@@ -132,7 +132,7 @@ fn loader_image() -> LoaderImage {
 /// statics (`run` reads `ENGINE` back). `adc` is `(&RCU, GPIOC, ADC0)`. Called once.
 fn build_engine(
     internal: Internal,
-    drive: Option<Drive<SpiBus>>,
+    drive: Result<Drive<SpiBus>, [u8; 3]>,
     fpga: FpgaFlash<SpiBus, FpgaBus>,
     clock: Clock,
     adc: (&pac::RCU, pac::GPIOC, pac::ADC0),
@@ -165,7 +165,7 @@ pub extern "C" fn run() -> ! {
     }
 
     let internal = Internal::new(p.FMC, p.CRC, &p.RCU, clock);
-    let drive = Drive::open(spi::drive_bus(p.SPI0, &p.RCU, &port_a, clock)).ok();
+    let drive = Drive::open(spi::drive_bus(p.SPI0, &p.RCU, &port_a, clock));
     // The host sees no device until it is ready to answer.
     let port_b = PortB::take(p.GPIOB, &p.RCU);
     let (bus, hold) = spi::fpga_bus(p.SPI1, &p.RCU, &port_b, clock);

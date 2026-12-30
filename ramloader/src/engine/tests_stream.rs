@@ -356,20 +356,59 @@ fn spi_streams() -> [(Area, Bytes); 2] {
     [(Area::Drive, pattern(layout::DRIVE_SECTOR + 904)), (Area::FpgaA, two_block_image())]
 }
 
+/// Flash chips that do not hold their areas, with the detail that names each: no chip on the bus, a
+/// chip of half the size, one whose third ID byte is no size, a drive the loader does not open.
+pub(super) const WRONG_CHIPS: [(Space, [u8; 3], u32); 9] = [
+    (Space::Spi1, [0xFF; 3], 0xF0FF_FFFF),
+    (Space::Spi1, [0; 3], 0xF000_0000),
+    (Space::Spi1, [0xC8, 0x40, 0x14], 0xF0C8_4014),
+    (Space::Spi1, [0xC8, 0x40, 0x4A], 0xF0C8_404A),
+    (Space::Spi1, [0xC8, 0x40, 0x20], 0xF0C8_4020),
+    (Space::Spi0, [0xFF; 3], 0xD0FF_FFFF),
+    (Space::Spi0, [0; 3], 0xD000_0000),
+    (Space::Spi0, [0xC8, 0x40, 0x16], 0xD0C8_4016),
+    (Space::Spi0, [0xEF, 0x40, 0x17], 0xD0EF_4017),
+];
+
+pub(super) fn put_chip(unit: &mut Fake, space: Space, id: [u8; 3]) {
+    match space {
+        Space::Spi0 => unit.jedec_drive = id,
+        _ => unit.jedec_fpga = id,
+    }
+}
+
+/// Writes behind the end of a small chip wrap to its start: the image there would be gone. Either
+/// chip stops the WRITE of every area, also of one that lies in the other chip.
 #[test]
-fn a_write_to_a_flash_chip_that_does_not_answer_is_a_flash_fault() {
-    for (area, img) in spi_streams() {
-        for silent in [[0xFF; 3], [0; 3]] {
+fn no_area_is_written_on_a_unit_with_a_wrong_flash_chip() {
+    let app = app_image(PAGE + 16);
+    for (area, img) in spi_streams().into_iter().chain([(Area::App, app)]) {
+        for (space, id, detail) in WRONG_CHIPS {
             let mut eng = ready();
             let checked = Sent::check(area, &img);
             assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
-            match area {
-                Area::Drive => eng.device_mut().jedec_drive = silent,
-                _ => eng.device_mut().jedec_fpga = silent,
-            }
+            put_chip(eng.device_mut(), space, id);
             let sent = Sent::write(area, &img);
-            assert_eq!(sent.piece(&mut eng, 0), Err((Reason::FlashFault, 0)), "{area:?}");
-            assert!(eng.device_mut().ops.is_empty());
+            let refused = Err((Reason::FlashFault, detail));
+            assert_eq!(sent.piece(&mut eng, 0), refused, "{area:?} {id:02X?}");
+            assert!(eng.unfinished.is_empty(), "{area:?} {id:02X?}");
+            let unit = eng.device_mut();
+            assert_eq!((unit.erase_calls, unit.program_calls), (0, 0), "{area:?} {id:02X?}");
+        }
+    }
+}
+
+/// A drive the loader does not open fails every read; the backup stops there and has to say why.
+#[test]
+fn a_read_of_an_unknown_drive_names_its_id_and_one_of_a_known_drive_the_address() {
+    let first = Range { area: Area::Drive, offset: 0x1000, length: 1024 };
+    for (id, detail) in [([0xEF, 0x40, 0x17], 0xD0EF_4017), ([0xC2, 0x20, 0x17], 0x1000)] {
+        let mut eng = ready();
+        eng.device_mut().jedec_drive = id;
+        eng.device_mut().fail_read = Some((Space::Spi0, 0x1000));
+        for (request, request_kind) in [(Request::Read(first), 3), (Request::Crc(first), 2)] {
+            let fault = Reply::Error { reason: Reason::FlashFault, request_kind, detail };
+            assert_eq!(eng.handle(request), fault, "{id:02X?}");
         }
     }
 }

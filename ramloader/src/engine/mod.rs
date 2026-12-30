@@ -34,12 +34,14 @@ use crate::app_start;
 use crate::areas::{self, Geo};
 use crate::battery::{self as low_battery, Low};
 use crate::crc::Crc;
+use crate::flash::ReadFault;
 use crate::formats::{self, Layout};
 use crate::fpga_image::HELD_LEN;
 use crate::layout::{self, Grant, Rule, Space};
 use crate::protocol::{
     Area, AreaSet, Handler, Hello, JumpRecord, Phase, Range, Reason, Reply, Request, Status,
 };
+use crate::spi_flash::chip_fits;
 use crate::swap;
 
 /// The working window: the 4 KB RAM block. A drive sector (4 KB) and two app pages fit; the FPGA
@@ -60,6 +62,16 @@ struct Refuse {
 
 fn refuse(reason: Reason, detail: u32) -> Refuse {
     Refuse { reason, detail }
+}
+
+/// The detail of a `FlashFault` over a flash chip the areas do not fit into: one of these, which no
+/// address reaches, plus the ID of the chip.
+pub const FPGA_CHIP_DETAIL: u32 = 0xF000_0000;
+pub const DRIVE_CHIP_DETAIL: u32 = 0xD000_0000;
+
+fn chip_refusal(space: Space, id: [u8; 3]) -> Refuse {
+    let chip = if space == Space::Spi1 { FPGA_CHIP_DETAIL } else { DRIVE_CHIP_DETAIL };
+    refuse(Reason::FlashFault, chip | u32::from_be_bytes([0, id[0], id[1], id[2]]))
 }
 
 impl From<FlashFault> for Refuse {
@@ -313,6 +325,34 @@ impl<'a, D: Device> Engine<'a, D> {
             Err(Low::Below(mv)) => Err(refuse(Reason::BatteryLow, mv)),
         }
     }
+
+    /// The chip answers, nobody else drives the bus of the FPGA flash, and both flash chips hold
+    /// their areas. Every WRITE and the COMMIT ask for both, whatever they write: an install begins
+    /// with the bootloader, and a scope whose chips do not take the rest must keep the old one.
+    fn chips_ok(&mut self) -> Result<(), Refuse> {
+        if self.device.chip_id() == 0 {
+            return Err(refuse(Reason::FlashFault, 0));
+        }
+        if !self.device.spi1_quiet() {
+            return Err(refuse(Reason::BusBusy, 0));
+        }
+        self.chip_ok(Space::Spi1)?;
+        self.chip_ok(Space::Spi0)
+    }
+
+    fn chip_ok(&mut self, space: Space) -> Result<(), Refuse> {
+        let id = self.device.jedec(space);
+        if chip_fits(space, id) { Ok(()) } else { Err(chip_refusal(space, id)) }
+    }
+
+    /// The refusal of a read that failed. A drive the loader does not open fails every read, and
+    /// its ID says more than the address.
+    fn read_refusal(&mut self, space: Space, fault: ReadFault) -> Refuse {
+        match space {
+            Space::Spi0 => self.chip_ok(space).err().unwrap_or(fault.into()),
+            Space::Internal | Space::Spi1 => fault.into(),
+        }
+    }
 }
 
 impl<'a, D: Device> Handler for Engine<'a, D> {
@@ -408,10 +448,11 @@ impl<'a, D: Device> Engine<'a, D> {
         }
         let geo = areas::geometry(range.area);
         let addr = geo.start + range.offset;
-        match self.device.read(geo.space, addr, &mut self.scratch.chunk[..len]) {
-            Ok(()) => Reply::Read(&self.scratch.chunk[..len]),
-            Err(_) => Reply::Error { reason: Reason::FlashFault, request_kind: 3, detail: addr },
+        if let Err(fault) = self.device.read(geo.space, addr, &mut self.scratch.chunk[..len]) {
+            let Refuse { reason, detail } = self.read_refusal(geo.space, fault);
+            return Reply::Error { reason, request_kind: 3, detail };
         }
+        Reply::Read(&self.scratch.chunk[..len])
     }
 
     fn crc(&mut self, range: Range) -> Result<Reply<'static>, Refuse> {
@@ -450,7 +491,10 @@ impl<'a, D: Device> Engine<'a, D> {
             self.device.kick();
             let want = (len - at).min(CHUNK as u32) as usize;
             let read = read_len(space, want);
-            self.device.read(space, addr + at, &mut self.scratch.chunk[..read])?;
+            if let Err(fault) = self.device.read(space, addr + at, &mut self.scratch.chunk[..read])
+            {
+                return Err(self.read_refusal(space, fault));
+            }
             crc.feed(self.device.boot_parts().0, &self.scratch.chunk[..want]);
             at += want as u32;
         }

@@ -6,6 +6,7 @@ use std::fmt::Debug;
 
 use ramloader::app_start::ORIGINAL_APP_BASE;
 use ramloader::crc::SoftUnit;
+use ramloader::engine::{DRIVE_CHIP_DETAIL, FPGA_CHIP_DETAIL};
 use ramloader::image_header;
 use ramloader::layout::PAGE;
 use ramloader::protocol::{
@@ -125,6 +126,13 @@ fn client_image_limits_are_those_of_the_loader() {
 #[test]
 fn client_start_code_page_is_that_of_the_loader() {
     assert_entries(WIRE, "START_CODE_PAGE", [("", ORIGINAL_APP_BASE - PAGE)]);
+}
+
+/// The marks in the detail of a FlashFault that name a flash chip.
+#[test]
+fn client_chip_details_are_those_of_the_loader() {
+    let marks = [("FPGA", FPGA_CHIP_DETAIL), ("DRIVE", DRIVE_CHIP_DETAIL)];
+    assert_entries(WIRE, "CHIP_DETAIL", marks);
 }
 
 /// The words of an IMAGE reply: each field alone is set, so its place in the payload shows.

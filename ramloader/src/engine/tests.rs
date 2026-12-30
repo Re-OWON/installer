@@ -591,26 +591,6 @@ fn write_with_a_loud_bus_has_a_reason_of_its_own() {
 }
 
 #[test]
-fn a_write_to_a_flash_that_does_not_answer_is_refused_and_leaves_the_area_finished() {
-    let images = [(Area::FpgaA, fpga_image(PAGE)), (Area::Drive, pattern(WINDOW))];
-    for (area, img) in images {
-        for id in [[0; 3], [0xFF; 3]] {
-            let mut eng = ready();
-            let crc = zlib(&img);
-            check(&mut eng, area, 0, &img, crc).unwrap();
-            eng.device_mut().jedec_fpga = id;
-            eng.device_mut().jedec_drive = id;
-            // on a stuck bus no erase works either
-            eng.device_mut().fail_erase_addr = Some(0);
-            let refused = write(&mut eng, area, 0, &img, crc).unwrap_err();
-            assert_eq!(refused, (Reason::FlashFault, 0));
-            assert_eq!(eng.device_mut().erase_calls, 0, "{area:?} {id:?}");
-            assert!(eng.unfinished.is_empty(), "{area:?} {id:?}");
-        }
-    }
-}
-
-#[test]
 fn a_write_refused_for_a_flash_that_does_not_answer_does_not_block_a_later_commit() {
     let mut eng = ready();
     let app = app_image(1000);
@@ -621,6 +601,8 @@ fn a_write_refused_for_a_flash_that_does_not_answer_does_not_block_a_later_commi
     eng.device_mut().jedec_fpga = [0xFF; 3];
     eng.device_mut().fail_erase_addr = Some(0);
     write(&mut eng, Area::FpgaA, 0, &img, zlib(&img)).unwrap_err();
+    // the chip answers again
+    eng.device_mut().jedec_fpga = Fake::new().jedec_fpga;
 
     let mut boot = pattern(PAGE);
     let marker_at = formats::BOOT_MARKER_AT - layout::FLASH_BASE;

@@ -224,6 +224,7 @@ class Link:
 
 
 # ---- sentences ----
+CHIP_DETAIL = {0xF0: "flash chip of the FPGA", 0xD0: "flash chip of the drive"}      # rl_wire.js CHIP_DETAIL, chipSentence
 SENTENCES = {
     "UnknownKind": "The loader does not know the command %(cmd)s: the tool and the loader differ in version.",
     "BadPayload": "The loader refused the %(cmd)s request as malformed.",
@@ -249,6 +250,17 @@ PROOF_MISMATCH = ("The loader's CRC-32 of the internal flash is %(detail)08x, no
                   "another state of the unit, take a new one.")
 
 
+def chip_sentence(detail):
+    """rl_wire.js chipSentence: the sentence of a FlashFault that names a flash chip, None of one that names an address."""
+    chip, chip_id = CHIP_DETAIL.get(detail >> 24), "%06x" % (detail & 0xFFFFFF)
+    if chip is None:
+        return None
+    if chip_id in ("000000", "ffffff"):
+        return "The %s does not answer (ID %s), so this step wrote nothing: switch the scope off and start the loader again." % (chip, chip_id)
+    return ("The installer does not support the %s in this scope (ID %s): it is too small or of an unknown type. "
+            "This step wrote nothing." % (chip, chip_id))
+
+
 def command_name(request_kind):
     return KIND_NAMES.get(request_kind, "request %d" % request_kind)
 
@@ -258,6 +270,8 @@ def refusal_sentence(reason, request_kind, detail):
     name = REASONS.get(reason)
     if name is None:
         return "The loader refused the request for a reason this tool does not know (code %d)." % reason
+    if name == "FlashFault" and chip_sentence(detail):
+        return chip_sentence(detail)
     cmd = command_name(request_kind)
     text = PROOF_MISMATCH if name == "CrcMismatch" and cmd == "PROOF" else SENTENCES[name]
     return text % {"cmd": cmd, "detail": detail}

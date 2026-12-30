@@ -58,7 +58,7 @@ fn an_fpga_flash_that_does_not_answer_is_a_flash_fault_for_the_original_image() 
     let [fpga, ..] = backup.streams();
     fpga.check(&mut eng).unwrap();
     eng.device_mut().jedec_fpga = [0xFF; 3];
-    assert_eq!(fpga.all(&mut eng, true), Err((Reason::FlashFault, 0)));
+    assert_eq!(fpga.all(&mut eng, true), Err((Reason::FlashFault, 0xF0FF_FFFF)));
     assert!(no_ops(&mut eng));
 }
 

@@ -4,7 +4,7 @@
 
 use crate::flash::FlashFault;
 use crate::fpga_image;
-use crate::layout::{DRIVE_BYTES, DRIVE_SECTOR, PROGRAM_PAGE};
+use crate::layout::{DRIVE_BYTES, DRIVE_SECTOR, PROGRAM_PAGE, Space};
 use crate::nor::{Erase, Nor, NorBus};
 use core::ops::Range;
 
@@ -14,8 +14,23 @@ mod tests;
 /// The drive chips of the board, both 8 MB with 4 KB sectors: Macronix MX25L64 and GigaDevice
 /// GD25Q64. Any other ID (a dead bus reads all zeros or all ones) is no drive.
 const DRIVE_IDS: [[u8; 3]; 2] = [[0xC2, 0x20, 0x17], [0xC8, 0x40, 0x17]];
+
+/// Whether the chip with this ID holds everything the area table puts into `space`. The third byte
+/// of an ID is the size as a power of two; one that is no such code (0x20 and above) is refused as
+/// a small chip is, because writes behind the end of a chip wrap to its start. The drive has to be
+/// one the loader opens.
+pub fn chip_fits(space: Space, id: [u8; 3]) -> bool {
+    match space {
+        Space::Internal => true,
+        Space::Spi0 => DRIVE_IDS.contains(&id),
+        Space::Spi1 => {
+            1u32.checked_shl(u32::from(id[2])).is_some_and(|bytes| bytes >= fpga_image::SPI1_SIZE)
+        }
+    }
+}
+
 /// Whether a chip answered with this ID: a bus without one reads all zeros or all ones.
-pub fn chip_answers(id: [u8; 3]) -> bool {
+fn chip_answers(id: [u8; 3]) -> bool {
     id != [0; 3] && id != [0xFF; 3]
 }
 
@@ -34,11 +49,12 @@ pub struct Drive<B> {
 }
 
 impl<B: NorBus> Drive<B> {
-    /// Reads the ID of the chip on `bus`; only a chip of `DRIVE_IDS` is a drive.
-    pub fn open(bus: B) -> Result<Self, FlashFault> {
+    /// Reads the ID of the chip on `bus`; only a chip of `DRIVE_IDS` is a drive. The error is the
+    /// ID of the other one, all ones when the bus is stuck.
+    pub fn open(bus: B) -> Result<Self, [u8; 3]> {
         let mut nor = Nor::new(bus, DRIVE_BUSY_CYCLES);
-        let id = nor.read_id()?;
-        if DRIVE_IDS.contains(&id) { Ok(Drive { nor, id }) } else { Err(FlashFault) }
+        let id = nor.read_id().unwrap_or([0xFF; 3]);
+        if DRIVE_IDS.contains(&id) { Ok(Drive { nor, id }) } else { Err(id) }
     }
 
     pub fn id(&self) -> [u8; 3] {

@@ -215,6 +215,16 @@ const NOT_RUNNING = "No port was chosen, or the browser found no scope. Connect 
 const START_CODE_PAGE = 0x0800C000;
 const OTHER_START_CODE_PAGE = `The page of the flash at 0x${hex8(START_CODE_PAGE)} holds data the installer does not know, and the first install needs that ` +
   "page: nothing was written, the scope keeps its original firmware.";
+/* The detail of a FlashFault over a flash chip that is too small or of an unknown type: one of these plus the ID of the chip
+   (ramloader/src/engine/mod.rs, FPGA_CHIP_DETAIL); a smaller detail is an address. */
+const CHIP_DETAIL = {FPGA: 0xF0000000, DRIVE: 0xD0000000};
+function chipSentence(detail) {
+  const mark = (detail & 0xFF000000) >>> 0, id = hex8(detail).slice(2);
+  if (!Object.values(CHIP_DETAIL).includes(mark)) return null;
+  const chip = mark === CHIP_DETAIL.FPGA ? "flash chip of the FPGA" : "flash chip of the drive";
+  return id === "000000" || id === "ffffff" ? `The ${chip} does not answer (ID ${id}), so this step wrote nothing: switch the scope off and start the loader again.`
+    : `The installer does not support the ${chip} in this scope (ID ${id}): it is too small or of an unknown type. This step wrote nothing.`;
+}
 const SENTENCES = {
   UnknownKind: (d) => `The loader does not know the request of ${d.doing}: this program and the loader differ in version.`,
   BadPayload: (d) => `The loader refused a request as malformed while ${d.doing}.`,
@@ -227,7 +237,7 @@ const SENTENCES = {
   CrcMismatch: (d) => `The loader's CRC-32 of the data is ${hex8(d.detail)}, which differs from the expected one: the data is damaged or is not the file.`,
   BatteryLow: () => "The battery is too low to write flash: leave the scope on the charger, then start the step again.",
   WrongPhase: (d) => `The loader is in another state for ${d.doing}: read its state again, or restart the loader.`,
-  FlashFault: (d) => `The flash did not take the data at address 0x${hex8(d.detail)}: the area stays unfinished, write it again.`,
+  FlashFault: (d) => chipSentence(d.detail) ?? `The flash did not take the data at address 0x${hex8(d.detail)}: the area stays unfinished, write it again.`,
   BadOffset: (d) => `The loader expected the next piece of data at offset ${d.detail}.`,
   NotReady: (d) => d.detail === START_CODE_PAGE ? OTHER_START_CODE_PAGE : `The loader is not ready for ${d.doing}: no backup is accepted as proof yet, an area is unfinished, or the app is not valid.`,
   Internal: () => "The loader could not build its reply.",
@@ -379,7 +389,7 @@ return {
   SYNC, WIRE, KINDS, WRITE_KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, RECEIVE_SLICE_S, LOADER_LIMITS,
   KIND_NAMES, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view, reasonOf, Failure, NotPinned, LinkLost,
   Refused, SessionLost, Interrupted, encode, FrameReader, replyDeadlineS, commitDeadlineS, resendTimes, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
-  DOING, UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, SENTENCES, batteryFault, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
+  DOING, UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, CHIP_DETAIL, SENTENCES, batteryFault, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
 };
 })();
 if (typeof module === "object") module.exports = RLWire;

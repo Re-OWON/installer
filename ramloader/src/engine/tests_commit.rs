@@ -4,6 +4,7 @@
 
 use super::double::{Fake, LOADER_IMAGE, Op, OpKind, Torn, zlib};
 use super::tests::{Bytes, app_image, check, pattern, prove, write};
+use super::tests_stream::{WRONG_CHIPS, put_chip};
 use super::{Engine, Memories, Scratch};
 use crate::bootwrite::BOOTLOADER_MAX;
 use crate::flash::BootFlash;
@@ -324,6 +325,28 @@ fn a_commit_without_a_valid_app_is_not_ready() {
         assert_eq!(commit(&mut eng, &img), Err((Reason::NotReady, 0)));
         nothing_written(&mut eng);
     }
+}
+
+/// The bootloader is the first write of an install: the scope keeps its original firmware when a
+/// later part of the install has no room in its flash chips.
+#[test]
+fn a_commit_on_a_unit_with_a_wrong_flash_chip_or_a_busy_bus_writes_nothing() {
+    let (mut eng, img) = healthy();
+    boot(&mut eng, &img).unwrap();
+    let right = (eng.device_mut().jedec_fpga, eng.device_mut().jedec_drive);
+    for (space, id, detail) in WRONG_CHIPS {
+        put_chip(eng.device_mut(), space, id);
+        assert_eq!(commit(&mut eng, &img), Err((Reason::FlashFault, detail)), "{id:02X?}");
+        nothing_written(&mut eng);
+        (eng.device_mut().jedec_fpga, eng.device_mut().jedec_drive) = right;
+    }
+    eng.device_mut().spi1_quiet = false;
+    assert_eq!(commit(&mut eng, &img), Err((Reason::BusBusy, 0)));
+    nothing_written(&mut eng);
+    eng.device_mut().spi1_quiet = true;
+    let unit = eng.device_mut();
+    assert_eq!((unit.erase_calls, unit.program_calls), (0, 0));
+    assert_eq!(commit(&mut eng, &img), Ok(()), "the chips of the board");
 }
 
 #[test]

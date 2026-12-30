@@ -20,7 +20,6 @@ use crate::formats;
 use crate::fpga_image::{self as image, HEADER_BYTES, HELD_AT, HELD_END, HELD_LEN};
 use crate::layout::{self, Grant, Space};
 use crate::protocol::{Area, Chunk, ORIGINAL, Progress, Reason, Reply, Stage, UNFREEZE};
-use crate::spi_flash::chip_answers;
 use crate::swap;
 use core::ops::Range;
 
@@ -276,18 +275,7 @@ impl<'a, D: Device> Engine<'a, D> {
         if loses_the_start {
             return Err(refuse(Reason::NotReady, 0));
         }
-        // the chip answers, the bus is quiet, the target flash answers
-        if self.device.chip_id() == 0 {
-            return Err(refuse(Reason::FlashFault, 0));
-        }
-        if !self.device.spi1_quiet() {
-            return Err(refuse(Reason::BusBusy, 0));
-        }
-        if matches!(spec.space, Space::Spi0 | Space::Spi1)
-            && !chip_answers(self.device.jedec(spec.space))
-        {
-            return Err(refuse(Reason::FlashFault, 0));
-        }
+        self.chips_ok()?;
         if shape == Shape::OriginalBoot {
             return self.original_boot_gate(equal).map(|()| equal);
         }
