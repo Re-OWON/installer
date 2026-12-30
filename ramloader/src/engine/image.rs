@@ -21,7 +21,7 @@ impl LoaderImage {
     }
 
     /// The CRC-32 the header holds: its last word.
-    fn header_crc(&self) -> u32 {
+    pub(super) fn header_crc(&self) -> u32 {
         let header = self.read_only.first_chunk::<LEN>();
         header.and_then(|bytes| bytes.last_chunk()).map_or(0, |word| u32::from_le_bytes(*word))
     }

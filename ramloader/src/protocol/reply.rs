@@ -6,6 +6,9 @@ use super::crc::Crc32;
 use super::frame::{MAX_PAYLOAD, encode};
 use super::request::{Fault, Kind, REPLY_FLAG};
 use super::wire::{Full, Get, Put};
+use crate::app_start::ORIGINAL_APP_BASE;
+use crate::formats::{ORIGINAL_APP_BYTES, ORIGINAL_APP_CRC};
+use crate::layout::APP_BASE;
 
 /// Kind of the error reply.
 pub const ERROR_KIND: u8 = 0xFF;
@@ -93,6 +96,16 @@ wire_enum! {
     }
 }
 
+wire_enum! {
+    /// The app in the flash is this loader itself: the original app may take its place.
+    pub enum OwnCopy {
+        /// The copy starts the loader at a power-on.
+        Whole = 1,
+        /// Its pages are being replaced and nothing starts: the host repeats the write.
+        Begun = 2,
+    }
+}
+
 /// The answer to a data piece.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
@@ -117,6 +130,8 @@ pub struct Hello {
     pub areas: AreaTable,
     /// Areas whose flash chip the loader does not read: a backup leaves them out.
     pub unreadable: AreaSet,
+    /// `None`: no image is taken over a copy of the loader.
+    pub own_copy: Option<OwnCopy>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -273,6 +288,10 @@ fn decode_answer<'a>(kind: Kind, get: &mut Get<'a>) -> Result<Reply<'a>, Fault> 
     })
 }
 
+/// What a HELLO names beside `OwnCopy`: start in the area APP, length and CRC-32 of the one image.
+pub const OWN_COPY_APP: [u32; 3] =
+    [ORIGINAL_APP_BASE - APP_BASE, ORIGINAL_APP_BYTES, ORIGINAL_APP_CRC];
+
 fn put_hello(hello: &Hello, put: &mut Put) -> Result<(), Full> {
     put.u8(hello.protocol)?;
     put.u16(hello.loader_version)?;
@@ -284,7 +303,10 @@ fn put_hello(hello: &Hello, put: &mut Put) -> Result<(), Full> {
     put.u8(u8::try_from(hello.areas.iter().count()).map_err(|_| Full)?)?;
     hello.areas.iter().try_for_each(|info| info.put(put))?;
     hello.unreadable.put(put)?;
-    put.u8(u8::from(hello.jedec_fpga.is_some()))
+    put.u8(u8::from(hello.jedec_fpga.is_some()))?;
+    put.u8(hello.own_copy.map_or(0, OwnCopy::code))?;
+    let open = hello.own_copy.map_or([0; 3], |_| OWN_COPY_APP);
+    open.into_iter().try_for_each(|word| put.u32(word))
 }
 
 fn get_hello(get: &mut Get) -> Result<Hello, Fault> {
@@ -307,6 +329,16 @@ fn get_hello(get: &mut Get) -> Result<Hello, Fault> {
         1 => Some(fpga_id),
         _ => return Err(Fault::Value),
     };
+    let own_copy = match get.u8().ok_or(Fault::Length)? {
+        0 => None,
+        code => Some(OwnCopy::from_code(code).ok_or(Fault::Value)?),
+    };
+    let open = own_copy.map_or([0; 3], |_| OWN_COPY_APP);
+    for word in open {
+        if get.u32().ok_or(Fault::Length)? != word {
+            return Err(Fault::Value);
+        }
+    }
     Ok(Hello {
         protocol,
         loader_version,
@@ -317,6 +349,7 @@ fn get_hello(get: &mut Get) -> Result<Hello, Fault> {
         unfinished,
         areas,
         unreadable,
+        own_copy,
     })
 }
 

@@ -145,6 +145,7 @@ mod tests {
                 unfinished,
                 areas: AreaTable::new(),
                 unreadable: AreaSet::new(),
+                own_copy: None,
             }),
             Kind::Crc => Reply::Crc { crc: 0 },
             Kind::Read => Reply::Read(&[]),

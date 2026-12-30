@@ -95,7 +95,7 @@ refused with `BadPayload`.
 
 | kind | command | request payload | reply payload |
 |---|---|---|---|
-| 1 | HELLO | protocol u8 (= 1) | protocol u8, loader_version u16, battery_mv u16, chip_id u32, jedec_drive 3 B, jedec_fpga 3 B, unfinished u16 (area set), count u8, then `count` rows of 14 B: area u8, access u8, start u32, length u32, unit_bytes u32; behind the rows the trailer (below): unreadable u16 (area set), fpga_id_read u8 |
+| 1 | HELLO | protocol u8 (= 1) | protocol u8, loader_version u16, battery_mv u16, chip_id u32, jedec_drive 3 B, jedec_fpga 3 B, unfinished u16 (area set), count u8, then `count` rows of 14 B: area u8, access u8, start u32, length u32, unit_bytes u32; behind the rows the trailer (below): unreadable u16 (area set), fpga_id_read u8, own_copy u8, own_copy_app 12 B |
 | 2 | CRC | area u8, offset u32, length u32 (length >= 1, offset+length no overflow) | crc u32: the CRC-32 the loader computes over those bytes of the area |
 | 3 | READ | area u8, offset u32, length u32 (1 to 1024) | the bytes (the payload is exactly `length` long) |
 | 4 | CHECK | data piece | progress |
@@ -115,12 +115,14 @@ be done to it is the loader's area table; HELLO lists it. `access` in a row: 0 r
 `start` is a bus address for the internal flash and a byte offset in the chip for the two SPI flashes.
 The `unfinished` set has bit n for area code n.
 
-**Trailer** (HELLO): 3 bytes at 18 + 14 * `count`; new fields come behind them.
+**Trailer** (HELLO): 16 bytes at 18 + 14 * `count`; new fields come behind them.
 
 | offset | field | |
 |---|---|---|
 | 0 | unreadable u16 | the areas whose flash chip the loader does not read: a backup leaves them out |
 | 2 | fpga_id_read u8 | 1: `jedec_fpga` is what the flash of the FPGA answered; 0: the SPI1 bus was busy, so nobody asked it and `jedec_fpga` is `FF FF FF` |
+| 3 | own_copy u8 | 0: closed. 1: the app in the flash is this loader itself, and the original app may take its place ("Over the loader's own copy"). 2: that write stopped in its last step: nothing starts, the host repeats it before the scope loses its power |
+| 4 | own_copy_app 3 x u32 | the one stream taken then: start in the area APP (`0x6800`), length (458684), CRC-32 (`0x42DB5015`); zeros while own_copy is 0 |
 
 The drive is in `unreadable` when the third byte of its ID names less than 8 MB or no size (`0x17` to `0x1F` are read).
 The areas of the FPGA flash are in it when no chip answers or the bus was busy; the next HELLO looks at the bus again.
@@ -309,7 +311,26 @@ original flag, in this order; each is cut from the backup of that same unit, and
   One state is refused (`ReadOnly`): the power went inside the program of the very last word, the reset vector of the
   original bootloader, and left another address inside the bootloader there. The flash does not tell it from a changed bootloader.
 
-What a power cut leaves:
+**Over the loader's own copy** (`src/engine/own_copy.rs`). An update file of ours makes the original bootloader write a start code
+and this loader to 0x0800C800, in place of the original app. On a bootloader the loader does not know every area is read only, so
+such a scope would keep the loader for ever. One write is open there, and `own_copy` in HELLO says so:
+
+- The rule holds while the flash at 0x0800C800 has the start code (128 B, by its CRC-32) and the very image that runs (length and
+  header CRC-32), the layout is not ours and no bootloader write is begun. Beside an original app it never holds. The rows of
+  HELLO stay as they are: APP is `read only` there, and only this stream passes.
+- The stream is stream 2 of the way back: CHECK, then WRITE, with the original flag, area APP, start, length and CRC-32 of
+  `own_copy_app`. Any other content is `ReadOnly`. The backup proof and the battery floor hold as for every WRITE; no flash chip and no
+  SPI1 bus is asked, because none is touched.
+- The first 24 KB wait in RAM (the bootloader buffer and half of the window). Each page behind them is written and read back. Then
+  the CRC-32 over RAM and flash must be that of the app, and only then the last step replaces the 12 pages of the copy, from RAM, without
+  the host: from the last page to the first, in the first one the reset vector last. Pages behind the app are not touched.
+- A power cut before the last step starts the loader again, and the rule still holds. From the first erase of the last step to its last word
+  (12 erases, at most 6144 words) nothing starts, whatever the order: the copy is broken and the app is not whole. The page of the
+  vectors goes last, so the start code switches the scope off and no half of an app runs.
+- After a fault in the last step own_copy is 2 as long as the loader runs, it does not switch the scope off when idle, and the same CHECK and
+  WRITE go again (after a HELLO: PROOF first). Pages that are right already are not written again.
+
+What a power cut leaves in the way back:
 
 | cut in | a reset starts |
 |---|---|
@@ -371,7 +392,7 @@ Library (`src/lib.rs`), host-tested. Files are below `src/`.
 | `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LOADER_VERSION`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
 | `app_start.rs` | page 0 while the original bootloader is replaced: vectors and a small start code that hand a reset to the app of the original layout |
 | `bootwrite.rs`, `swap.rs` | bootloader write: `BOOTLOADER_MAX`, `BOOT_BUFFER`, `loader_boot_writable`; the order of the page writes |
-| `engine/mod.rs`, `engine/stream.rs`, `engine/commit.rs`, `engine/sign.rs`, `engine/image.rs` | every command: the gates, CHECK and WRITE, BOOT and COMMIT, the sign of a begun bootloader write, IMAGE |
+| `engine/mod.rs`, `engine/stream.rs`, `engine/commit.rs`, `engine/sign.rs`, `engine/own_copy.rs`, `engine/image.rs` | every command: the gates, CHECK and WRITE, BOOT and COMMIT, the sign of a begun bootloader write, the original app over the loader's own copy, IMAGE |
 | `engine/device.rs` | the traits the engine runs over (`Memories`, `Environment`, `Crc32Stream`) |
 | `nor.rs`, `spi_flash.rs`, `bus_quiet.rs` | command sequences of an SPI flash; the two chips and what may be erased in them; the quiet rule of the SPI1 bus |
 | `flash.rs`, `crc.rs`, `battery.rs` | the internal flash as a trait; CRC-32 on the CRC unit; battery reading and floor (3500 mV) |
@@ -419,7 +440,11 @@ drivers were replaced in parts built side by side: "alone" is a part on the stat
 | own workspace, code in the gap behind the header | 19184 | 5392 |
 | way back, power-off when idle | 21736 | 2840 |
 | FPGA slot B with its jump record, a reason for a busy bus | 22472 | 2104 |
-| install or way back again after a power cut that left our marker and no reset vector (present), image of `ramloader.pin` | 23104 | 1472 |
+| install or way back again after a power cut that left our marker and no reset vector, image of `ramloader.pin` | 23104 | 1472 |
+| the original app over the loader's own copy (present) | 24384 | 192 |
+
+The start code of an update file (128 B) and the image must fit the 24 KB the loader replaces as one: a link assert
+refuses an image above 24,448 bytes.
 
 The image of 19184 bytes by module: the sizes `arm-none-eabi-nm -S` gives for functions and constants, each address once. A
 function counts for the module it is written in; what the compiler inlined counts for the caller. The assembler code of

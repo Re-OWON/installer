@@ -163,6 +163,7 @@ fn every_reply_round_trips() {
             set
         },
         areas: full_table(),
+        own_copy: Some(OwnCopy::Begun),
         unreadable: {
             let mut set = AreaSet::new();
             set.insert(Area::Drive);

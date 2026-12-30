@@ -58,4 +58,5 @@ SECTIONS
 }
 ASSERT(SIZEOF(.header) == @LEN@, "the header of the RAM loader image has a wrong length");
 ASSERT(_image_end <= ORIGIN(RAM) + LENGTH(RAM), "the RAM loader does not fit its RAM region");
+ASSERT(_image_end - ORIGIN(RAM) + @START_CODE_BYTES@ <= 24K, "the image and its start code do not fit the pages the loader can replace as one (src/engine/own_copy.rs)");
 ASSERT(SIZEOF(.gap_code) == 96 && ADDR(.vectors) == ORIGIN(RAM) + 128, "the code in the gap of the RAM loader image does not fill it exactly");

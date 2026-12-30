@@ -23,6 +23,11 @@ pub const ORIGINAL_CODE_BYTES: u32 = 0x8004;
 /// boards with a parallel converter bus and the one of the boards with an LVDS converter.
 pub const ORIGINAL_CODE_CRCS: [u32; 2] = [0xD859_BAE6, 0xDD12_52DB];
 
+/// The app of the original layout, one image for every model: length and CRC-32. The loader takes it
+/// over its own copy (`engine::own_copy`) and holds no other byte of it.
+pub const ORIGINAL_APP_BYTES: u32 = 458_684;
+pub const ORIGINAL_APP_CRC: u32 = 0x42DB_5015;
+
 /// Whose flash layout the chip holds, by the flash alone. It decides what may be written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {

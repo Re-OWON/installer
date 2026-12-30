@@ -3,7 +3,9 @@
 //! the package directory first) and fills its values: the loader version, the header constants and
 //! the memory regions from `src/image_header.rs`, the owner of those values.
 //! That the image is built from project source only is the code gate's check `inputs`.
-use image_header::{FORMAT, LEN, LINK_ADDR, LOADER_VERSION, MAGIC, MAX_LEN, WORK};
+use image_header::{
+    FORMAT, LEN, LINK_ADDR, LOADER_VERSION, MAGIC, MAX_LEN, START_CODE_BYTES, WORK,
+};
 use std::{env, fs, path::PathBuf};
 
 #[path = "src/image_header.rs"]
@@ -23,6 +25,7 @@ fn main() {
         ("@MAGIC@", format!("{MAGIC:#X}")),
         ("@FORMAT@", FORMAT.to_string()),
         ("@LEN@", LEN.to_string()),
+        ("@START_CODE_BYTES@", START_CODE_BYTES.to_string()),
     ] {
         assert!(script.contains(name), "link.x does not use {name}");
         script = script.replace(name, &value);

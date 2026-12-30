@@ -18,6 +18,9 @@ pub const LINK_ADDR: u32 = 0x2000_2000;
 /// Most loaded bytes of an image, header included. Both starters hold this much in one piece, and
 /// both keep the RAM up to `LINK_ADDR + MAX_LEN` free.
 pub const MAX_LEN: usize = 24 * 1024;
+/// Bytes of the start code in front of the image where the image is the app of the original layout
+/// (`toolchain/package/loader_start.py`).
+pub const START_CODE_BYTES: u32 = 128;
 /// The loader's working memory, zeroed or filled by the loader itself: above its buffer for a whole
 /// bootloader, below the fault record of the app and the bootloader (`mcu/fw/memory.x`, PRESERVED).
 pub const WORK: core::ops::Range<u32> = 0x2000_D800..0x2000_FF00;

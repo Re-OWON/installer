@@ -11,6 +11,7 @@ mod commit;
 mod device;
 mod image;
 mod jump_record;
+mod own_copy;
 mod sign;
 
 #[cfg(not(target_os = "none"))] // host builds: the tests and `ramloader/host`
@@ -23,10 +24,13 @@ mod tests_commit;
 #[cfg(test)]
 mod tests_original;
 #[cfg(test)]
+mod tests_own_copy;
+#[cfg(test)]
 mod tests_stream;
 
 pub use device::{BootParts, Device, Environment, FlashFault, Memories};
 pub use image::LoaderImage;
+pub use own_copy::{HEAD, START_CODE_CRC};
 
 use self::commit::BootImage;
 
@@ -122,13 +126,15 @@ impl Windows {
 /// The shapes of a write, each with its own erase unit and validity mark: the APP image (pages of
 /// 2 KB, the record last), the app of the original layout (pages of 2 KB, its two vector words
 /// last), the original bootloader with all that lies below its app (pages of 2 KB, page 0 last),
-/// the user drive (sectors of 4 KB, no mark) and an FPGA image (64 KB blocks programmed in 4 KB
+/// the original app over the loader's own copy (pages of 2 KB, those of the copy last), the user
+/// drive (sectors of 4 KB, no mark) and an FPGA image (64 KB blocks programmed in 4 KB
 /// windows, `HELD_LEN` bytes of its first frame last).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     App,
     OriginalApp,
     OriginalBoot,
+    OwnCopy,
     Drive,
     Fpga,
 }
@@ -138,7 +144,7 @@ impl Shape {
     /// (APP), a sector (drive) or a 4 KB slice of a 64 KB block (FPGA).
     fn step(self) -> u32 {
         match self {
-            Shape::App | Shape::OriginalApp | Shape::OriginalBoot => layout::PAGE,
+            Shape::App | Shape::OriginalApp | Shape::OriginalBoot | Shape::OwnCopy => layout::PAGE,
             Shape::Drive => layout::DRIVE_SECTOR,
             Shape::Fpga => WINDOW as u32,
         }
@@ -236,6 +242,9 @@ pub struct Engine<'a, D> {
     /// loader started and no APP write erased anything since. The original bootloader is written
     /// behind it only.
     original_app: bool,
+    /// The pages of the loader's own copy are being replaced and not all of them are: the flash
+    /// starts nothing, and the copy is too broken to show that the original app may go there.
+    own_copy_begun: bool,
     /// What the last finished WRITE of FPGA_B found; it describes the flash, so a HELLO keeps it.
     jump_record: Option<JumpRecord>,
     stream: Option<Stream>,
@@ -255,6 +264,7 @@ impl<'a, D: Device> Engine<'a, D> {
             ours: None,
             unfinished: AreaSet::new(),
             original_app: false,
+            own_copy_begun: false,
             jump_record: None,
             stream: None,
             checked: None,
@@ -301,9 +311,10 @@ impl<'a, D: Device> Engine<'a, D> {
     }
 
     /// Whether the loader may switch the unit off by itself. Not while BOOT is unfinished: the unit
-    /// may not start again, and the image in RAM would be lost.
+    /// may not start again, and the image in RAM would be lost. Not in the last step over the
+    /// loader's own copy either.
     pub fn may_switch_off_idle(&self) -> bool {
-        !self.unfinished.contains(Area::Boot)
+        !self.unfinished.contains(Area::Boot) && !self.own_copy_begun
     }
 
     /// The device, for the loader's main loop (power key, watchdog).
@@ -405,6 +416,7 @@ impl<'a, D: Device> Engine<'a, D> {
             Layout::Original => areas::original_table(),
             Layout::Unknown => areas::table(false),
         };
+        let own_copy = self.own_copy();
         let jedec_drive = self.device.jedec(Space::Spi0);
         // the FPGA may be loading from its flash: an ID read would cut into that
         let jedec_fpga = self.device.spi1_quiet().then(|| self.device.jedec(Space::Spi1));
@@ -418,6 +430,7 @@ impl<'a, D: Device> Engine<'a, D> {
             unfinished: self.unfinished,
             areas,
             unreadable: unreadable(jedec_drive, jedec_fpga),
+            own_copy,
         })
     }
 
@@ -493,6 +506,18 @@ impl<'a, D: Device> Engine<'a, D> {
     /// word-rounded). The one CRC unit must be free.
     fn crc_range(&mut self, space: Space, addr: u32, len: u32) -> Result<u32, Refuse> {
         let mut crc = Crc::start(self.device.boot_parts().0);
+        self.feed_range(&mut crc, space, addr, len)?;
+        Ok(crc.finish(self.device.boot_parts().0))
+    }
+
+    /// Feed `len` bytes at `addr` of `space` to a CRC.
+    fn feed_range(
+        &mut self,
+        crc: &mut Crc,
+        space: Space,
+        addr: u32,
+        len: u32,
+    ) -> Result<(), Refuse> {
         let mut at = 0u32;
         while at < len {
             self.device.kick();
@@ -505,7 +530,7 @@ impl<'a, D: Device> Engine<'a, D> {
             crc.feed(self.device.boot_parts().0, &self.scratch.chunk[..want]);
             at += want as u32;
         }
-        Ok(crc.finish(self.device.boot_parts().0))
+        Ok(())
     }
 }
 

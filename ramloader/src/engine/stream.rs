@@ -78,7 +78,7 @@ fn progress(writing: bool, next: u32, stage: Stage) -> Reply<'static> {
 
 impl Stream {
     /// The flash address of the current window.
-    fn window_addr(&self) -> u32 {
+    pub(super) fn window_addr(&self) -> u32 {
         self.spec.start + self.start + self.window_from
     }
 
@@ -173,17 +173,17 @@ impl<'a, D: Device> Engine<'a, D> {
         let length = chunk.total_length;
         bounds(shape, spec.size, start, length)?;
         let grant = Grant { ours: self.ours(), unfreeze: chunk.flags & UNFREEZE != 0 };
-        let equal_image = if writing {
-            let equal_image = self.write_gate(chunk, flash, shape, grant)?;
+        let (shape, equal_image) = if writing {
+            let gate = self.write_gate(chunk, flash, shape, grant)?;
             // A WRITE consumes its CHECK: a second WRITE needs its own CHECK, so the README's
             // "the host checks, then writes" holds without exception (no CHECK outlives a WRITE).
             self.checked = None;
-            equal_image
+            gate
         } else {
             // CHECK writes nothing, but it precedes a WRITE: forget any earlier passed CHECK (a
             // WRITE must follow its own CHECK).
             self.forget_check();
-            false
+            (shape, false)
         };
         self.boot.end_stream();
         Ok(Stream {
@@ -221,7 +221,7 @@ impl<'a, D: Device> Engine<'a, D> {
             && match shape {
                 Shape::App => self.record_names(length, crc),
                 Shape::OriginalApp => self.record()[0] != formats::APP_MAGIC,
-                Shape::Fpga | Shape::OriginalBoot => true,
+                Shape::Fpga | Shape::OriginalBoot | Shape::OwnCopy => true,
                 Shape::Drive => false,
             }
     }
@@ -235,14 +235,15 @@ impl<'a, D: Device> Engine<'a, D> {
         formats::record(self.device.boot_parts().0)
     }
 
-    /// The gate of a WRITE; `Ok` tells whether the image is in the flash already (`equal_image`).
+    /// The gate of a WRITE; `Ok` names the shape, which is another one over the loader's own copy, and
+    /// tells whether the image is in the flash already (`equal_image`).
     fn write_gate(
         &mut self,
         chunk: &Chunk<'_>,
         flash: layout::Area,
         shape: Shape,
         grant: Grant,
-    ) -> Result<bool, Refuse> {
+    ) -> Result<(Shape, bool), Refuse> {
         let spec = areas::geometry(chunk.area);
         let (start, length) = (chunk.start, chunk.total_length);
         // a CHECK of the same stream must have passed in this session
@@ -260,6 +261,10 @@ impl<'a, D: Device> Engine<'a, D> {
         if !self.proof_ok {
             return Err(refuse(Reason::NotReady, 0));
         }
+        // the CRC unit is free: no stream is open behind a passed CHECK
+        if shape == Shape::OriginalApp && self.own_copy().is_some() {
+            return self.own_copy_gate(length, chunk.total_crc).map(|()| (Shape::OwnCopy, equal));
+        }
         // while page 0 starts the app itself, a cut in its write would leave nothing that starts;
         // an app that is not valid has nothing to lose, and an app of the original layout is
         // written behind a bootloader only; the original bootloader brings a page 0 of its own for
@@ -270,14 +275,14 @@ impl<'a, D: Device> Engine<'a, D> {
             Shape::App => !bootloader_starts(chip) && formats::valid_app(chip).is_some(),
             // one that is there already is not written and loses nothing
             Shape::OriginalApp => !equal && !bootloader_starts(chip),
-            Shape::OriginalBoot | Shape::Drive | Shape::Fpga => false,
+            Shape::OriginalBoot | Shape::OwnCopy | Shape::Drive | Shape::Fpga => false,
         };
         if loses_the_start {
             return Err(refuse(Reason::NotReady, 0));
         }
         self.chips_ok(&[spec.space])?;
         if shape == Shape::OriginalBoot {
-            return self.original_boot_gate(equal).map(|()| equal);
+            return self.original_boot_gate(equal).map(|()| (shape, equal));
         }
         // An image that is in the flash already is not written, so it needs no permission: a way
         // back that a power cut stopped is repeated from its first stream, whatever layout the cut
@@ -285,16 +290,18 @@ impl<'a, D: Device> Engine<'a, D> {
         // APP and FPGA, so their permission is the whole area / slot, as the engine writes it
         let ok = equal
             || match shape {
-                Shape::App | Shape::OriginalApp | Shape::OriginalBoot | Shape::Fpga => {
-                    layout::erase_ok(flash, 0, spec.size, grant)
-                }
+                Shape::App
+                | Shape::OriginalApp
+                | Shape::OriginalBoot
+                | Shape::OwnCopy
+                | Shape::Fpga => layout::erase_ok(flash, 0, spec.size, grant),
                 // a partly covered last sector is erased whole and keeps its old bytes
                 Shape::Drive => {
                     let sectors = length.next_multiple_of(layout::DRIVE_SECTOR);
                     layout::erase_ok(flash, start, sectors, grant)
                 }
             };
-        if ok { Ok(equal) } else { Err(refuse(write_refusal(spec.rule, grant), 0)) }
+        if ok { Ok((shape, equal)) } else { Err(refuse(write_refusal(spec.rule, grant), 0)) }
     }
 
     /// The original bootloader goes over ours and over the start of our app area, so no rule of
@@ -377,7 +384,7 @@ impl<'a, D: Device> Engine<'a, D> {
                 Shape::App | Shape::OriginalApp => 0..VECTOR_BYTES,
                 Shape::Fpga if s.writing => HELD_AT..HELD_END,
                 Shape::Fpga => 0..HEADER_BYTES,
-                Shape::OriginalBoot | Shape::Drive => 0..0,
+                Shape::OriginalBoot | Shape::OwnCopy | Shape::Drive => 0..0,
             };
             s.kept[..kept.len()].copy_from_slice(&self.scratch.buf[kept]);
         }
@@ -445,6 +452,7 @@ impl<'a, D: Device> Engine<'a, D> {
                 erase_tries(&mut self.device, Space::Spi1, s.spec.start)?;
                 s.block_erased = true;
             }
+            Shape::OwnCopy => self.begin_over_own_copy(),
             Shape::Drive => {}
         }
         Ok(())
@@ -492,6 +500,8 @@ impl<'a, D: Device> Engine<'a, D> {
                 erase_tries(&mut self.device, Space::Spi0, addr)?;
                 self.program_pages(Space::Spi0, addr, 0..valid)
             }
+            Shape::OwnCopy if s.equal_image => Ok(()),
+            Shape::OwnCopy => self.own_copy_window(s, valid, equal),
             Shape::Fpga => self.write_fpga_window(s, valid),
         }
     }
@@ -541,7 +551,11 @@ impl<'a, D: Device> Engine<'a, D> {
     /// Program `buf[bytes]` (from a word start on) into an erased internal page at `addr`, one word
     /// at a time, skipping the words that are already all ones; a last word the data does not fill
     /// is padded with ones.
-    fn program_internal(&mut self, addr: u32, bytes: Range<usize>) -> Result<(), Refuse> {
+    pub(super) fn program_internal(
+        &mut self,
+        addr: u32,
+        bytes: Range<usize>,
+    ) -> Result<(), Refuse> {
         let (mut at, valid) = (bytes.start, bytes.end);
         while at < valid {
             let mut word = [0xFF; 4];
@@ -581,7 +595,7 @@ impl<'a, D: Device> Engine<'a, D> {
     /// The whole erase unit at `addr` equals what a fresh write would leave: the data bytes match
     /// and the tail of the unit is erased (all ones). The APP record is no image byte (`APP_MAX`
     /// ends below it): it is not compared here, `equal_image` judges it.
-    fn unit_equals_flash(
+    pub(super) fn unit_equals_flash(
         &mut self,
         space: Space,
         addr: u32,
@@ -641,6 +655,9 @@ impl<'a, D: Device> Engine<'a, D> {
         if s.shape == Shape::OriginalApp {
             self.original_app = true;
         }
+        if s.shape == Shape::OwnCopy {
+            self.own_copy_begun = false;
+        }
         if s.jump_record {
             self.jump_record = None;
             self.jump_record = Some(self.put_jump_record()?);
@@ -652,13 +669,16 @@ impl<'a, D: Device> Engine<'a, D> {
     /// (the held bytes of an FPGA image and the vectors of an app of the original layout,
     /// still erased in the flash; page 0 of the original bootloader) are substituted from RAM.
     fn readback_crc(&mut self, s: &Stream) -> Result<u32, Refuse> {
+        if s.shape == Shape::OwnCopy {
+            return self.own_copy_readback();
+        }
         let mut crc = Crc::start(self.device.boot_parts().0);
         let base = s.spec.start + s.start;
         let (first, waiting): (usize, &[u8]) = match s.shape {
             Shape::Fpga => (HELD_AT, &s.kept),
             Shape::OriginalApp => (0, &s.kept[..VECTOR_BYTES]),
             Shape::OriginalBoot => (0, &self.scratch.buf[PAGE..2 * PAGE]),
-            Shape::App | Shape::Drive => (0, &[]),
+            Shape::App | Shape::OwnCopy | Shape::Drive => (0, &[]),
         };
         let mut at = 0u32;
         while at < s.length {
@@ -720,6 +740,7 @@ impl<'a, D: Device> Engine<'a, D> {
                 }
                 last
             }
+            Shape::OwnCopy => self.replace_own_copy(),
             Shape::Drive => Ok(()),
         }
     }
@@ -734,7 +755,7 @@ fn bounds(shape: Shape, size: u32, start: u32, length: u32) -> Result<(), Refuse
     let aligned = match shape {
         Shape::App => start == 0 && (8..=layout::APP_MAX).contains(&length),
         // from its vectors to, at most, the record of ours that must stay erased
-        Shape::OriginalApp => {
+        Shape::OriginalApp | Shape::OwnCopy => {
             start == ORIGINAL_APP_BASE - layout::APP_BASE
                 && length >= VECTOR_BYTES as u32
                 && start.saturating_add(length) <= layout::APP_MAX
@@ -758,7 +779,7 @@ fn form_check(s: &Stream) -> Result<(), Refuse> {
         Shape::App => formats::vectors_ok(sp, reset, s.length),
         Shape::OriginalApp => app_start::starts_app(sp, reset, s.start + s.length),
         Shape::Fpga => s.original || s.kept.first_chunk().is_some_and(image::is_own_image),
-        Shape::OriginalBoot | Shape::Drive => true,
+        Shape::OriginalBoot | Shape::OwnCopy | Shape::Drive => true,
     };
     if ok { Ok(()) } else { Err(refuse(Reason::NotReady, 0)) }
 }
