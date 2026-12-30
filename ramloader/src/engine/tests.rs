@@ -1251,7 +1251,7 @@ fn hello_reports_our_layout_and_the_passed_ids() {
     assert_eq!(hello.battery_mv, 4000);
     assert_eq!(hello.chip_id, 0x1234_5678);
     assert_eq!(hello.jedec_drive, [0xC8, 0x40, 0x17]);
-    assert_eq!(hello.jedec_fpga, [0xC8, 0x40, 0x15]);
+    assert_eq!(hello.jedec_fpga, Some([0xC8, 0x40, 0x15]));
     assert_eq!(hello.areas.find(Area::App).unwrap().access, Access::Whole);
 }
 
@@ -1278,6 +1278,31 @@ fn hello_names_the_drive_as_unreadable_only_when_its_chip_is_too_small_or_silent
         }
         let read = eng.handle(Request::Read(first));
         assert_eq!(matches!(read, Reply::Read(_)), reads, "{id:02X?}");
+    }
+}
+
+/// The fault: HELLO clocks the flash while the FPGA loads from it, so the FPGA loads wrong bits and
+/// the scope has no picture.
+#[test]
+fn hello_asks_the_fpga_flash_for_its_id_only_on_a_quiet_bus() {
+    let fpga_areas = [Area::FpgaA, Area::Gap, Area::FpgaB];
+    for (quiet, id, unread) in [
+        (true, [0xC8, 0x40, 0x15], false),
+        (true, [0xFF; 3], true),
+        (false, [0xC8, 0x40, 0x15], true),
+    ] {
+        let mut eng = fresh_not_ours();
+        eng.device_mut().spi1_quiet = quiet;
+        eng.device_mut().jedec_fpga = id;
+        let Reply::Hello(hello) = eng.handle(Request::Hello { protocol: 1 }) else {
+            panic!("HELLO answers HELLO");
+        };
+        assert_eq!(hello.jedec_fpga, quiet.then_some(id));
+        for &area in Area::ALL {
+            let left_out = unread && fpga_areas.contains(&area);
+            assert_eq!(hello.unreadable.contains(area), left_out, "{area:?} {quiet} {id:02X?}");
+        }
+        assert_eq!(eng.device_mut().fpga_id_reads, u32::from(quiet));
     }
 }
 

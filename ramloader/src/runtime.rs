@@ -141,7 +141,7 @@ mod tests {
                 battery_mv: 3900,
                 chip_id: 0,
                 jedec_drive: [0; 3],
-                jedec_fpga: [0; 3],
+                jedec_fpga: None,
                 unfinished,
                 areas: AreaTable::new(),
                 unreadable: AreaSet::new(),

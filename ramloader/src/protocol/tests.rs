@@ -155,7 +155,7 @@ fn every_reply_round_trips() {
         battery_mv: 3900,
         chip_id: 0x1234_5678,
         jedec_drive: [0xEF, 0x40, 0x16],
-        jedec_fpga: [0xC8, 0x40, 0x17],
+        jedec_fpga: Some([0xC8, 0x40, 0x17]),
         unfinished: {
             let mut set = AreaSet::new();
             set.insert(Area::App);
@@ -180,6 +180,7 @@ fn every_reply_round_trips() {
     };
     let all = [
         Reply::Hello(hello),
+        Reply::Hello(Hello { jedec_fpga: None, ..hello }),
         Reply::Crc { crc: 0x0BAD_CAFE },
         Reply::Read(&data),
         Reply::Read(&data[..1]),

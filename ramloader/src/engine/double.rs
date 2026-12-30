@@ -78,6 +78,8 @@ pub struct Flash {
     pub spi1_quiet: bool,
     pub jedec_drive: [u8; 3],
     pub jedec_fpga: [u8; 3],
+    /// ID reads of the FPGA flash: each one drives its bus.
+    pub fpga_id_reads: u32,
     /// How often `is_ours` was asked of the chip (the engine must read it once per session).
     pub ours_calls: u32,
     /// Calls to `erase` (failed tries included), to prove the retry count.
@@ -137,6 +139,7 @@ impl Flash {
             spi1_quiet: true,
             jedec_drive: [0xC8, 0x40, 0x17],
             jedec_fpga: [0xC8, 0x40, 0x15],
+            fpga_id_reads: 0,
             ours_calls: 0,
             erase_calls: 0,
             program_calls: 0,
@@ -374,7 +377,10 @@ impl Environment for Fake {
     fn jedec(&mut self, space: Space) -> [u8; 3] {
         match space {
             Space::Spi0 => self.jedec_drive,
-            Space::Spi1 => self.jedec_fpga,
+            Space::Spi1 => {
+                self.fpga_id_reads += 1;
+                self.jedec_fpga
+            }
             Space::Internal => [0; 3],
         }
     }

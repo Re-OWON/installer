@@ -108,9 +108,10 @@ pub struct Hello {
     pub battery_mv: u16,
     /// The chip's device id.
     pub chip_id: u32,
-    /// JEDEC id (manufacturer, type, capacity) of the SPI flash of the drive and of the FPGA.
+    /// JEDEC id (manufacturer, type, capacity) of the SPI flash of the drive.
     pub jedec_drive: [u8; 3],
-    pub jedec_fpga: [u8; 3],
+    /// The same of the FPGA flash; `None` when another master drove the bus, so nobody asked it.
+    pub jedec_fpga: Option<[u8; 3]>,
     /// Areas whose write was started and not finished.
     pub unfinished: AreaSet,
     pub areas: AreaTable,
@@ -278,11 +279,12 @@ fn put_hello(hello: &Hello, put: &mut Put) -> Result<(), Full> {
     put.u16(hello.battery_mv)?;
     put.u32(hello.chip_id)?;
     put.bytes(&hello.jedec_drive)?;
-    put.bytes(&hello.jedec_fpga)?;
+    put.bytes(&hello.jedec_fpga.unwrap_or([0xFF; 3]))?;
     hello.unfinished.put(put)?;
     put.u8(u8::try_from(hello.areas.iter().count()).map_err(|_| Full)?)?;
     hello.areas.iter().try_for_each(|info| info.put(put))?;
-    hello.unreadable.put(put)
+    hello.unreadable.put(put)?;
+    put.u8(u8::from(hello.jedec_fpga.is_some()))
 }
 
 fn get_hello(get: &mut Get) -> Result<Hello, Fault> {
@@ -291,7 +293,7 @@ fn get_hello(get: &mut Get) -> Result<Hello, Fault> {
     let battery_mv = get.u16().ok_or(Fault::Length)?;
     let chip_id = get.u32().ok_or(Fault::Length)?;
     let jedec_drive = get.array().ok_or(Fault::Length)?;
-    let jedec_fpga = get.array().ok_or(Fault::Length)?;
+    let fpga_id = get.array().ok_or(Fault::Length)?;
     let unfinished = AreaSet::get(get).ok_or(Fault::Value)?;
     let count = get.u8().ok_or(Fault::Length)?;
     let mut areas = AreaTable::new();
@@ -299,6 +301,12 @@ fn get_hello(get: &mut Get) -> Result<Hello, Fault> {
         let info = AreaInfo::get(get).ok_or(Fault::Value)?;
         areas.push(info).map_err(|_| Fault::Length)?;
     }
+    let unreadable = AreaSet::get(get).ok_or(Fault::Value)?;
+    let jedec_fpga = match get.u8().ok_or(Fault::Length)? {
+        0 => None,
+        1 => Some(fpga_id),
+        _ => return Err(Fault::Value),
+    };
     Ok(Hello {
         protocol,
         loader_version,
@@ -308,7 +316,7 @@ fn get_hello(get: &mut Get) -> Result<Hello, Fault> {
         jedec_fpga,
         unfinished,
         areas,
-        unreadable: AreaSet::get(get).ok_or(Fault::Value)?,
+        unreadable,
     })
 }
 

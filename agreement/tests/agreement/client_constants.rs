@@ -159,13 +159,14 @@ fn client_hello_layout_is_that_of_the_loader() {
         battery_mv: 0,
         chip_id: 0,
         jedec_drive: [0; 3],
-        jedec_fpga: [0; 3],
+        jedec_fpga: None,
         unfinished: AreaSet::new(),
         areas: AreaTable::new(),
         unreadable: AreaSet::new(),
     });
-    // behind the rows: the set `unreadable`, which the client does not read
-    let head = payload(&hello).len() - 2;
+    // behind the rows: the set `unreadable` and whether the ID of the FPGA flash was read
+    let trailer = size_of::<u16>() + size_of::<u8>();
+    let head = payload(&hello).len() - trailer;
     assert_entries(SESSION, "HELLO_HEAD", [("", head)]);
     assert_entries(SESSION, "ROW_BYTES", [("", AreaInfo::WIRE_LEN)]);
 }

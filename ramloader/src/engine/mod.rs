@@ -406,7 +406,8 @@ impl<'a, D: Device> Engine<'a, D> {
             Layout::Unknown => areas::table(false),
         };
         let jedec_drive = self.device.jedec(Space::Spi0);
-        let jedec_fpga = self.device.jedec(Space::Spi1);
+        // the FPGA may be loading from its flash: an ID read would cut into that
+        let jedec_fpga = self.device.spi1_quiet().then(|| self.device.jedec(Space::Spi1));
         Reply::Hello(Hello {
             protocol: crate::protocol::PROTOCOL_VERSION,
             loader_version: crate::image_header::LOADER_VERSION,
@@ -508,13 +509,14 @@ impl<'a, D: Device> Engine<'a, D> {
     }
 }
 
-/// The areas in flash chips the loader does not read, by the IDs of the chips.
-fn unreadable(drive: [u8; 3], fpga: [u8; 3]) -> AreaSet {
+/// The areas in flash chips the loader does not read, by the IDs of the chips. Those of an FPGA
+/// flash that was not asked are among them.
+fn unreadable(drive: [u8; 3], fpga: Option<[u8; 3]>) -> AreaSet {
     let mut set = AreaSet::new();
     for &area in Area::ALL {
         let space = areas::geometry(area).space;
-        let id = if space == Space::Spi0 { drive } else { fpga };
-        if !chip_reads(space, id) {
+        let id = if space == Space::Spi0 { Some(drive) } else { fpga };
+        if space != Space::Internal && !id.is_some_and(|id| chip_reads(space, id)) {
             set.insert(area);
         }
     }
