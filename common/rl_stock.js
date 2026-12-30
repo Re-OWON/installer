@@ -6,11 +6,10 @@
    Add a version V: write installer/common/stock_vV.js (its own addresses, like stock_v8_8_2.js, setting its own browser global),
    add one row {version, module, global} to VERSIONS below, and add its <script> tag to installer/webinstall/install.html. */
 const RLStock = ((wire, wayBack) => {
-const {Failure, reasonOf, LinkLost} = wire;
+const {Failure, reasonOf, LinkLost} = wire, {MODEL} = wayBack;
 
 const STOCK_PRODUCT = 0x1234;     // the USB product id of a scope on the original firmware, seen on V8.8.2 only
 const STOCK_IDN_MS = 1500;        // a reply to *IDN? is expected within this
-const MODEL = "HDS307S";
 
 // The versions whose original firmware takes the loader, each with its launch module. One row today.
 const VERSIONS = [

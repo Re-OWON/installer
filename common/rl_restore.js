@@ -16,6 +16,9 @@ const MAKER_APP_SHA256 = "23f322cc4e8a143450fb2d9317530d2cc31cbee430ed073ee417b1
 const MAKER_FILE = {KEY: [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92], TABLE: 0x20, ENTRY: 0x40, HEADER: 0xC8, APP_TYPE: 1};
 // Our Scope.upp puts a start code at appAt and the loader image so many bytes behind it: toolchain/package/loader_start.py START_CODE_BYTES.
 const START_CODE_BYTES = 0x80;
+const MODEL = "HDS307S";                                  // the one model this installer is for
+// The name of the model in internal.bin, which an install only reads: ASCII, ended by a zero.
+const MODEL_AT = 0x7D850, MODEL_BYTES = 20;
 const IMAGE_MAGIC = [0x52, 0x4C, 0x44, 0xD2];             // ramloader/src/image_header.rs MAGIC, as it stands in the flash
 const BATTERY_FLOOR_MV = 3500;                            // ramloader/src/battery.rs: the floor of a write
 const ORDER = ["fpga_a", "app", "boot"];                  // the loader takes the bootloader only after the app, in the same start of it
@@ -37,6 +40,20 @@ const RECORD_NOTE = (kept) => `The last ${ORIGINAL.recordBytes} bytes of the app
 
 // Whether `appArea`, the flash from ORIGINAL.appAt on, holds the start code and the loader of our Scope.upp and not an app.
 const holdsLoaderPackage = (appArea) => IMAGE_MAGIC.every((byte, i) => appArea[START_CODE_BYTES + i] === byte);
+
+// The model that internal.bin names, or null.
+function modelOf(internal) {
+  const field = internal.subarray(MODEL_AT, MODEL_AT + MODEL_BYTES), end = field.indexOf(0);
+  return end > 0 && field.subarray(0, end).every((byte) => byte > 0x20 && byte < 0x7F) ? String.fromCharCode(...field.subarray(0, end)) : null;
+}
+
+/* Why nothing is installed on the scope of this backup, or null. Behind the update by our Scope.upp no original firmware is left that could
+   tell its model to *IDN?, so the backup tells it. */
+function otherModel(internal) {
+  const model = modelOf(internal);
+  if (!holdsLoaderPackage(internal.subarray(ORIGINAL.appAt)) || model === MODEL) return null;
+  return `${model ? `This scope is a ${model}` : "The backup does not name the model of this scope"}: Re:OWON is not installed. The scope holds only the loader now.`;
+}
 
 // The app section of the maker's update file {name, blob}; a Failure for any other file.
 async function makerApp({name, blob}) {
@@ -195,7 +212,7 @@ const stateNotRead = (again) => `The state of the scope was not read: do not swi
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
 
-return {ORIGINAL_FLAG, ORIGINAL, MAKER_APP_SHA256, makerApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
+return {ORIGINAL_FLAG, ORIGINAL, MODEL, MODEL_AT, otherModel, MAKER_APP_SHA256, makerApp, BATTERY_FLOOR_MV, ORDER, OriginalUnfit, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
   wholeFirmware, stateSentence, readUnitState, stateNotRead, longestPieceS};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;

@@ -130,7 +130,7 @@ const RLPage = (() => {
   const volts = (mv) => mv === null ? "not read" : `${(mv / 1000).toFixed(2)} V`;
 
   // The card that holds the next step (a mark on a card, nothing is hidden).
-  const CARD_OF = {connect: "connect", chooseRelease: "connect", startLoader: "connect", update: "connect", stopped: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "connect", switch: "install", fixFiles: "install",
+  const CARD_OF = {connect: "connect", chooseRelease: "connect", startLoader: "connect", update: "connect", stopped: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", otherModel: "backup", chooseFiles: "connect", switch: "install", fixFiles: "install",
     chooseBoot: "connect", confirmBoot: "install", confirmDisplay: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore"};
   const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
     stale: "Out of date: the scope was written after this backup."};

@@ -74,6 +74,8 @@ async function installInput(options, path) {
     const part = files.findIndex((file) => file.area === area);
     if (part < 0) files.push(own); else files[part] = own;
   }
+  const otherModel = RLRestore.otherModel(backup["internal.bin"]);
+  if (otherModel) throw new RLWire.Failure(otherModel);
   requireTestedDisplay(RLSession.displayKind(backup["internal.bin"]), options["untested-display"]);
   return {pin, backup, files};
 }
