@@ -453,8 +453,8 @@ def test_a_backup_leaves_out_what_the_loader_does_not_read():
         told = hello_of(port)
         assert (told["rows"], told["layout"], told["drive"]) == (len(W.AREAS), "ours", unit.jedec_drive.hex()), told
         assert told["fpga"] == (unit.jedec_fpga.hex() if unit.spi1_quiet else "ffffff") and told["bytes"] == told["length"], told
-        assert told["trailer"] == {"unreadable": sum(1 << W.AREAS[area] for area in left_out), "fpgaIdRead": unit.spi1_quiet}, told
-        assert told["older"] == {"unreadable": 0, "fpgaIdRead": True}, told
+        assert told["trailer"] == {"unreadable": sum(1 << W.AREAS[area] for area in left_out), "fpgaIdRead": unit.spi1_quiet, "ownCopy": None}, told
+        assert told["older"] == {"unreadable": 0, "fpgaIdRead": True, "ownCopy": None}, told
         for area, code in W.AREAS.items():
             first = struct.pack("<BII", code, 0, 4)
             if area in left_out:
