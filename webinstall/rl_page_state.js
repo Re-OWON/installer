@@ -584,10 +584,9 @@ class Controller {
     });
   }
 
-  // report.txt beside the backup `files`, for a scope without our firmware.
+  // report.txt, and bootloader.bin of an unknown one, beside the backup `files`.
   async keepReport(files, store) {
-    const bytes = report.reportFor(this.session.layout(), files, this.asked);
-    if (bytes) await store.put(report.REPORT_NAME, bytes);
+    for (const [name, bytes] of report.reportFiles(this.session.layout(), files, this.asked)) await store.put(name, bytes);
   }
 
   loadFolder(dir) {

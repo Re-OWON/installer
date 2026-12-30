@@ -1,12 +1,12 @@
 "use strict";
 /* What a finished backup says about its scope: installGate, the one place that decides whether an install may write to it, and report.txt, which tells
-   us the same facts and reasons with the answers of rl_stock.js identifyStock. The tool and the page only ask the gate and store the report beside
-   the backup. No line holds the serial number. Loaded after rl_session.js and rl_restore.js, in the same two ways. */
+   us the same facts and reasons with the answers of rl_stock.js identifyStock, beside bootloader.bin when nobody knows the bootloader. The tool and the
+   page only ask the gate and store what reportFiles gives beside the backup. Neither file holds the serial number. Loaded after rl_session.js and rl_restore.js, in the same two ways. */
 const RLReport = ((wire, core, wayBack) => {
 const {crc32, hex8} = wire;
-const {ORIGINAL, identityOf, otherModel} = wayBack;
+const {ORIGINAL, identityOf, otherModel} = wayBack, {versionOf} = core;
 
-const REPORT_NAME = "report.txt";
+const REPORT_NAME = "report.txt", BOOTLOADER_NAME = "bootloader.bin";
 const FPGA_IMAGE_BYTES = 742437;                          // the length of an image of the original firmware at the start of fpga.bin
 /* The flash chips that an install writes to (ramloader/src/spi_flash.rs chip_fits): the ids of the drive, and the bytes that the FPGA slots need. The
    third byte of an id is the size as a power of two. */
@@ -36,7 +36,7 @@ function chipReasons({jedec_drive: drive, jedec_fpga: fpga}) {
 function installGate(files, boards) {
   const internal = files["internal.bin"], manifest = manifestOf(files), noWayBack = otherModel(internal);
   const bootloader = bootloaderUnknown(internal, manifest.areas) ? "The installer does not know the bootloader of this scope: nothing was written. " +
-    "You can send us report.txt and bootloader.bin: see INSTALL.md." : null;
+    `You can send us ${REPORT_NAME} and ${BOOTLOADER_NAME}: see INSTALL.md.` : null;
   const reasons = [noWayBack ?? core.boardRefusal(internal, boards), bootloader, ...chipReasons(manifest)].filter(Boolean);
   return {reasons, stop: reasons.join(" ") || null, noWayBack, display: core.displayKind(internal)};
 }
@@ -49,29 +49,38 @@ function usedLength(bytes) {
 }
 
 /* `files`: name -> bytes of a whole backup. `asked`: {idn, tag, version} of identifyStock, or null when this run did not start the loader from the
-   original firmware (a page that was loaded again, a backup of its own). */
-function reportText(files, asked) {
+   original firmware (a page that was loaded again, a backup of its own). `gate`: installGate of the files. */
+function reportText(files, asked, {reasons, display}) {
   const internal = files["internal.bin"], fpga = files["fpga.bin"].subarray(0, FPGA_IMAGE_BYTES), {model, tag} = identityOf(internal);
-  const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"]));
-  const code = internal.subarray(0, ORIGINAL.codeBytes), known = ORIGINAL.codeCrcs.includes(crc32(code));
+  const manifest = manifestOf(files), code = internal.subarray(0, ORIGINAL.codeBytes), known = !bootloaderUnknown(internal, manifest.areas);
   return [
-    "Report of a scope with the original firmware. It does not hold the serial number.",
+    "Report of a scope, made with its backup. It does not hold the serial number.",
     `*IDN?: ${asked ? asked.idn : NOT_ASKED}`,
     `:MODel?: ${asked && asked.tag !== null ? asked.tag : NOT_ASKED}`,
     `Version: ${asked ? asked.version : NOT_ASKED}`,
     `Model tag: ${tag ?? "not readable"}`,
     `Model text: ${model ?? "not readable"}`,
+    `Version text: ${versionOf(internal) ?? "not readable"}`,
     `Bootloader: CRC-32 ${crcText(code)} of the first ${code.length} bytes (${known ? "known" : "unknown"}), used length ${usedLength(internal.subarray(0, ORIGINAL.appAt))} bytes`,
     `Display bytes: ${Object.values(core.DISPLAY_AT).map((at) => `0x${hexText(at, 5)}=${hexText(internal[at], 2)}`).join(" ")}`,
+    display.text,
+    `Drive flash ID: ${manifest.jedec_drive}`,
     `FPGA flash ID: ${manifest.jedec_fpga}`,
     `FPGA image: CRC-32 ${crcText(fpga)} of the first ${fpga.length} bytes`,
+    ...(reasons.length ? reasons.map((reason) => `Why nothing is installed: ${reason}`) : ["Nothing speaks against an install."]),
   ].join("\n") + "\n";
 }
 
-// The bytes of report.txt, or null for a scope that holds our firmware: `layout` is Session.layout().
-const reportFor = (layout, files, asked) => layout === "ours" ? null : new TextEncoder().encode(reportText(files, asked));
+/* What is stored beside the backup, as [name, bytes], report.txt last; nothing for a scope with our firmware that an install may write to.
+   `layout` is Session.layout(). */
+function reportFiles(layout, files, asked) {
+  const internal = files["internal.bin"], gate = installGate(files, []);
+  if (layout === "ours" && !gate.reasons.length) return [];
+  const bootloader = bootloaderUnknown(internal, manifestOf(files).areas) ? [[BOOTLOADER_NAME, internal.slice(0, ORIGINAL.appAt)]] : [];
+  return [...bootloader, [REPORT_NAME, new TextEncoder().encode(reportText(files, asked, gate))]];
+}
 
-return {REPORT_NAME, installGate, reportText, reportFor};
+return {installGate, reportFiles};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_restore.js") : RLRestore);
 if (typeof module === "object") module.exports = RLReport;

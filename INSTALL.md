@@ -41,8 +41,10 @@ A release file that you copy to the scope's drive is not installed.
 Do steps 1 to 3 above, then switch the scope off and on: it starts the original firmware. Nothing is written to the scope. The start of the loader
 has not been tried on these models. With the tool, steps 2 and 3 are one command: `node cli/reowon.mjs start REOWON.UPP --backup DIR`
 
-The backup comes with `report.txt`: model, version, checksums. It does not hold the serial number. You can send it to us as an
-[issue on GitHub](https://github.com/Re-OWON/firmware/issues). Keep the other files for yourself: they hold the original firmware and the serial number.
+The backup comes with `report.txt`: model, version, flash chips, checksums, and why nothing is installed. If the installer does not know the
+bootloader of your scope, `bootloader.bin` comes too: a copy of that bootloader, the first 50 KB of the processor flash. Neither file holds the
+serial number. You can send both to us as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues). Keep the other files for yourself:
+they hold the original firmware and the serial number.
 
 ## Go back to the original firmware
 

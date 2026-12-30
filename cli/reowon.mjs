@@ -20,8 +20,9 @@ const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
                the running app, the scope in rescue mode, or a scope with an original firmware that takes the loader;
                --backup DIR: then the backup command with DIR, whose report.txt has the answers of that firmware
   status       what the loader says about itself and the scope
-  backup DIR   every memory of the scope as files in DIR, manifest.json last; for a scope without the Re:OWON firmware
-               also report.txt, which does not hold the serial number
+  backup DIR   every memory of the scope as files in DIR, manifest.json last; for a scope without the Re:OWON firmware,
+               or one that nothing can be installed on, also report.txt, and bootloader.bin when the bootloader is not
+               known; these two do not hold the serial number
   restart      end the loader and start the app of the scope again; not with an unfinished bootloader or app
   install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze] [--untested-display] [--dry]
                not for a scope whose board has no Re:OWON image yet: start and backup work there;
@@ -218,9 +219,9 @@ const COMMANDS = {
   }},
   backup: {operands: 1, options: {}, async run(session, _options, asked, dir) {
     const store = new DiskFolder(dir), record = await session.backup(store);
-    const report = RLReport.reportFor(session.layout(), await store.readAll(), asked);
-    if (report) await store.put(RLReport.REPORT_NAME, report);
-    return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.${report ? ` ${RLReport.REPORT_NAME} is beside them.` : ""}`;
+    const beside = RLReport.reportFiles(session.layout(), await store.readAll(), asked), names = beside.map(([name]) => name).join(" and ");
+    for (const [name, bytes] of beside) await store.put(name, bytes);
+    return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.${names && ` ${names} ${beside.length > 1 ? "are" : "is"} beside them.`}`;
   }},
   restart: {operands: 0, options: {}, run: restart},
   install: {operands: 1, options: INSTALL_OPTIONS, input: installInput, log: Writes, run: install},
