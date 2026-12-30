@@ -149,7 +149,7 @@ def loader_values():
         "JUMP_RECORD_AT": image.JUMP_RECORD_AT, "SPI1_SIZE": image.SPI1_SIZE, "WINDOW": engine.WINDOW,
         "BOOTLOADER_MAX": boot.BOOTLOADER_MAX, "RECORD_MAGIC": struct.pack("<I", formats.APP_MAGIC),
         "MARKER_AT": formats.BOOT_MARKER_AT - base, "MARKER": struct.pack("<2I", *formats.BOOT_MARKER),
-        "ORIGINAL_CODE_BYTES": formats.ORIGINAL_CODE_BYTES, "ORIGINAL_CODE_CRC": formats.ORIGINAL_CODE_CRC,
+        "ORIGINAL_CODE_BYTES": formats.ORIGINAL_CODE_BYTES, "ORIGINAL_CODE_CRCS": tuple(formats.ORIGINAL_CODE_CRCS),
         "ORIGINAL_APP_BASE": Source("app_start.rs").ORIGINAL_APP_BASE,
         "DRIVE_IDS": tuple(int.from_bytes(bytes(jedec), "big") for jedec in Source("spi_flash.rs").DRIVE_IDS),
     }

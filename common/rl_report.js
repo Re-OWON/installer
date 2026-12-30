@@ -25,7 +25,7 @@ function usedLength(bytes) {
 function reportText(files, asked) {
   const internal = files["internal.bin"], fpga = files["fpga.bin"].subarray(0, FPGA_IMAGE_BYTES), {model, tag} = identityOf(internal);
   const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"]));
-  const code = internal.subarray(0, ORIGINAL.codeBytes), known = crc32(code) === ORIGINAL.codeCrc;
+  const code = internal.subarray(0, ORIGINAL.codeBytes), known = ORIGINAL.codeCrcs.includes(crc32(code));
   return [
     "Report of a scope with the original firmware. It does not hold the serial number.",
     `*IDN?: ${asked ? asked.idn : NOT_ASKED}`,

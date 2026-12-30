@@ -48,7 +48,7 @@ export const LOADER = makeImage();
 export const releasePin = (pagePin) => JSON.stringify({...JSON.parse(pagePin), sha256: sha256(LOADER)});
 
 
-const ORIGINAL = {bytes: 0x8004, crc: 0xD859BAE6, erasedTo: 0x7D000};   // its app: ORACLE.original_app_at
+const ORIGINAL = {bytes: RLRestore.ORIGINAL.codeBytes, crc: RLRestore.ORIGINAL.codeCrcs[0], erasedTo: 0x7D000};   // its app: ORACLE.original_app_at
 
 // The 20 bytes of the model tag `tag` in internal.bin (rl_session.js TAG_AT); "" = a scope that names none.
 export const tagField = (tag) => Uint8Array.from({length: 20}, (_, i) => tag.charCodeAt(i) || 0);

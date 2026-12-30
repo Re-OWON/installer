@@ -29,7 +29,7 @@ OPT_ADDRESS, OPT_BYTES = 0x1FFFF7E0, 48  # ramloader/src/layout.rs OPT: flash si
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
 MODEL_IMAGE = W.LoaderImage(22504, 0x5A17C3E8, 22400, 0x90D2461B)     # what the model names in its IMAGE reply (made-up CRCs)
 MODEL_PIN = P.pin_text("5e" * 32, MODEL_IMAGE)
-ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC = flashmap.ORIGINAL_CODE_BYTES, flashmap.ORIGINAL_CODE_CRC
+ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS = flashmap.ORIGINAL_CODE_BYTES, flashmap.ORIGINAL_CODE_CRCS
 MARKER_AT, MARKER = 0x40, b"REOWBOOT"                           # ramloader/src/formats.rs BOOT_MARKER_AT (from the flash base), BOOT_MARKER
 RECORD_AT, RECORD_MAGIC = 0x7CFF0, b"ReOW"                      # layout.rs RECORD (from the flash base), formats.rs APP_MAGIC
 APP_AT, BOOT_BYTES, PAGE = 0x6000, 0x6000, 2048                 # layout.rs APP_BASE (from the flash base), the BOOT area, PAGE
@@ -139,7 +139,7 @@ class Unit:
             struct.pack_into("<II", flash, APP_AT, RAM_END, flashmap.APP_BASE + 0x101)
             flash[RECORD_AT:RECORD_AT + 12] = app_record(4 * PAGE, zlib.crc32(flash[APP_AT:APP_AT + 4 * PAGE]))
         elif layout == "original":
-            flash[ORIGINAL_CODE_BYTES - 4:ORIGINAL_CODE_BYTES] = forged_crc_tail(bytes(flash[:ORIGINAL_CODE_BYTES - 4]), ORIGINAL_CODE_CRC)
+            flash[ORIGINAL_CODE_BYTES - 4:ORIGINAL_CODE_BYTES] = forged_crc_tail(bytes(flash[:ORIGINAL_CODE_BYTES - 4]), ORIGINAL_CODE_CRCS[0])
             struct.pack_into("<II", flash, ORIGINAL_APP_AT, RAM_END, flashmap.ORIGINAL_APP_BASE + 0x101)
         else:
             assert layout == "unknown", layout

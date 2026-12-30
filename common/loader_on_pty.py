@@ -197,7 +197,7 @@ def internal_flash(layout):
     else:
         assert layout == "original", layout
         end = flashmap.ORIGINAL_CODE_BYTES
-        flash[end - 4:end] = forged_crc_tail(bytes(flash[:end - 4]), flashmap.ORIGINAL_CODE_CRC)
+        flash[end - 4:end] = forged_crc_tail(bytes(flash[:end - 4]), flashmap.ORIGINAL_CODE_CRCS[0])
         flash[START_CODE_AT:ORIGINAL_APP_AT] = b"\xFF" * flashmap.PAGE_BYTES
         struct.pack_into("<II", flash, ORIGINAL_APP_AT, RAM_END, flashmap.ORIGINAL_APP_BASE + 0x101)
     return flash

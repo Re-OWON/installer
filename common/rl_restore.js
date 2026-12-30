@@ -6,9 +6,9 @@ const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, sha256Hex, view, Failure, Refused, ORIGINAL_FLAG} = wire;
 const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup, tagOf, textAt, TAG_AT, TAG_BYTES, hasImage, boardRefusal} = core;
 
-/* Offsets in internal.bin. codeBytes, codeCrc: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC; appAt: app_start.rs
+/* Offsets in internal.bin. codeBytes, codeCrcs: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
-const ORIGINAL = {codeBytes: 0x8004, codeCrc: 0xD859BAE6, appAt: 0xC800, recordAt: 0x7CFF0, recordBytes: 16};
+const ORIGINAL = {codeBytes: 0x8004, codeCrcs: [0xD859BAE6, 0xDD1252DB], appAt: 0xC800, recordAt: 0x7CFF0, recordBytes: 16};
 // SHA-256 of the app section of OWON's V8.8.2 update files: the same app for every model of the board `parallel`.
 const OWON_APP_SHA256 = "23f322cc4e8a143450fb2d9317530d2cc31cbee430ed073ee417b1fd859151c8";
 /* OWON's update file (toolchain/package/upp.py): each byte is stored with KEY added; TABLE: the section table, ENTRY bytes for each of
@@ -82,7 +82,7 @@ async function checkFiles(original, originalWhere, now, nowWhere, owonFile = nul
   }
   const internal = original["internal.bin"];
   if (internal.length < ORIGINAL.recordAt + ORIGINAL.recordBytes) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its internal flash file is too short"));
-  if (crc32(internal.subarray(0, ORIGINAL.codeBytes)) !== ORIGINAL.codeCrc) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its bootloader is another one"));
+  if (!ORIGINAL.codeCrcs.includes(crc32(internal.subarray(0, ORIGINAL.codeBytes)))) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its bootloader is another one"));
   if (!needsOwonFile(internal)) return null;
   const other = otherModel(internal);
   if (other) throw new Failure(other);
@@ -169,7 +169,7 @@ async function restore(session, plan, onWritten = () => {}) {
    slotHead = the bytes of FPGA slot A up to FPGA_HELD.END. */
 function unitState({layout, unfinished, bootCodeCrc, ownApp, appHead, appBase, slotHead}) {
   const open = (area, held) => unfinished.includes(area) ? "none" : held;
-  const boot = bootCodeCrc === ORIGINAL.codeCrc ? "original" : layout === "ours" ? "ours" : layout === "unknown" ? "unknown" : "none";
+  const boot = ORIGINAL.codeCrcs.includes(bootCodeCrc) ? "original" : layout === "ours" ? "ours" : layout === "unknown" ? "unknown" : "none";
   const behind = open("boot", boot) === "original" ? "loader" : "none";       // no other bootloader starts it
   const app = ownApp ? "ours" : holdsLoaderPackage(appHead) ? behind : startsApp(appHead, appBase, ORIGINAL.recordAt - ORIGINAL.appAt) ? "original" : "none";
   const slot = slotHead.subarray(FPGA_HELD.AT).every((byte) => byte === 0xFF) ? "none" : isOwnFpgaImage(slotHead) ? "ours" : "original";
