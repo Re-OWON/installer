@@ -10,6 +10,8 @@ const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedArea
 const ORIGINAL = {codeBytes: 0x8004, codeCrc: 0xD859BAE6, appAt: 0xC800, recordAt: 0x7CFF0, recordBytes: 16};
 // SHA-256 of the app section of the maker's V8.8.2 update file for the HDS307S.
 const MAKER_APP_SHA256 = "23f322cc4e8a143450fb2d9317530d2cc31cbee430ed073ee417b1fd859151c8";
+// Our Scope.upp puts a start code at appAt and the loader image so many bytes behind it: toolchain/package/loader_start.py START_CODE_BYTES.
+const START_CODE_BYTES = 0x80;
 const BATTERY_FLOOR_MV = 3500;                            // ramloader/src/battery.rs: the floor of a write
 const ORDER = ["fpga_a", "app", "boot"];                  // the loader takes the bootloader only after the app, in the same start of it
 
