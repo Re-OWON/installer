@@ -13,11 +13,16 @@ With --round-trip then, on the installed flash, `backup` and `restore` (the resu
 compared with the start byte by byte; not started: the emulator has no model for the original bootloader, it fails on the untouched DUMP too),
 and `backup` and `install` again. No serial port of a device and no unit is opened.
 
-Usage: ramloader_e2e_tool.py ELF DUMP BOOTLOADER APP [--after-cut] [--update-app APP2] [--round-trip | --made-backup] [--fault NAME]
+With --from-update-file the first start is not a loader in the RAM: the flash is what the original bootloader leaves of our Scope.upp (its app area
+= the app section of loader_start.py, all else of DUMP), and the run begins at its jump into that section; and the flash of the first cut, behind the
+interim page 0, runs from the reset vector until `status` has its answer: page 0, start code, loader.
+
+Usage: ramloader_e2e_tool.py ELF DUMP BOOTLOADER APP [--from-update-file] [--after-cut] [--update-app APP2] [--round-trip | --made-backup] [--fault NAME]
   ELF: cargo build --release --bin hds307s-ramloader in hds307s/ramloader (any build: nothing here knows an address of it)
   DUMP: the 512 KB internal flash of a unit with the original firmware; BOOTLOADER, APP: the files to install (APP may be a REOWON.UPP).
        The release file is made of the image of this ELF, BOOTLOADER, APP and two made-up FPGA
        images; the tool is a copy of the one beside this script with the pin of this ELF. ramloader.pin is neither read nor written.
+  --from-update-file: see above. Not with --round-trip: the way back needs the app of the maker's file, which this flash does not hold.
   --update-app APP2: the app of the update (a REOWON.UPP or the image itself), another one than APP. Not with --fault.
   --made-backup: the short run: this script writes the backup of the start (that of --update-app too), the tool runs `status` and `install`.
        A short APP makes it shorter still.
@@ -57,13 +62,15 @@ sys.path.insert(0, HERE)   # -I drops the script dir from sys.path
 sys.path.insert(0, os.path.join(HERE, "..", "common"))
 sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "flash"))
 sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "bitstream"))
+sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "package"))
 import boot_own_emu as B  # noqa: E402
+import loader_start  # noqa: E402
 import ramloader_e2e_emu as M  # noqa: E402
 import ramloader_emu as E  # noqa: E402
 import ramloader_pin as P  # noqa: E402
 import reowon_rig  # noqa: E402
 from boot_own_app_emu import FpgaNor, Nor  # noqa: E402
-from flashmap import APP_BASE, CALIBRATION, FLASH_BASE, RECORD_BYTES, STATUS_PAGE  # noqa: E402
+from flashmap import APP_BASE, CALIBRATION, FLASH_BASE, ORIGINAL_APP_BASE, RECORD_BYTES, STATUS_PAGE  # noqa: E402
 from heavy_guard import heavy_guard  # noqa: E402
 from loader_on_pty import made_up_fpga  # noqa: E402
 from ramloader_model import JUMP_RECORD, JUMP_RECORD_AT  # noqa: E402
@@ -104,8 +111,8 @@ class ToolBench(M.Bench):
     After `run`: `start_nors` = the start of both flashes, `finished` = every command ended as wanted."""
     VERDICT = "ramloader_e2e_tool"
 
-    def __init__(self, bed, flash, commands, label="", nors=None, bad_cell=None):
-        super().__init__(bed.loader[0], flash, bed.log, label)
+    def __init__(self, bed, flash, commands, label="", nors=None, bad_cell=None, start=M.Start.IN_RAM):
+        super().__init__(bed.loader[0], flash, bed.log, label, start)
         self.bed, self.commands, self.planted = bed, commands, bad_cell
         if nors:
             self.m.drive, self.m.fpga = Nor(nors[0]), FpgaNor(nors[1])
@@ -362,18 +369,24 @@ def bad_cell(image):
     return FLASH_BASE + next(i for i in range(M.BAD_CELL_FROM, len(image)) if image[i] & 1)
 
 
-def judge_cuts(bed, first, dump):
-    """The starts of the flash behind the bootloader alone and of the flash cut at three places of its write; gives the flash of
-    the middle cut."""
+def updated_flash(dump, image):
+    """The internal flash behind the update of the original bootloader with our Scope.upp: it erases the app area up to the status page."""
+    at, end = ORIGINAL_APP_BASE - FLASH_BASE, STATUS_PAGE - FLASH_BASE
+    return dump[:at] + loader_start.app_section(image).ljust(end - at, b"\xFF") + dump[end:]
+
+
+def judge_cuts(bed, first, dump, app):
+    """The starts of the flash behind the bootloader alone and of the flash cut at three places of its write (`app`: the name of
+    what must start there); gives the flashes of the cuts."""
     log, ops = bed.log, first.r.ops
     # the COMMIT of the bootloader writes its sign at 0x0800C000 first, so the bootloader is whole behind the last write below the app
     app_begins = 1 + max(i for i, op in enumerate(ops) if op[1] < APP_BASE)
     M.start_bootloader(log, "start after the bootloader alone: rescue", bytes(B.apply_ops(dump, ops, app_begins)), first.start_nors[0], False)
     cuts = M.cut_points(ops)
     for k in cuts:
-        name = "cut after flash operation %d of %d: the original app" % (k, app_begins)
+        name = "cut after flash operation %d of %d: %s" % (k, app_begins, app)
         M.start_original(log, name, bytes(B.apply_ops(dump, ops, k)), dump)
-    return bytes(B.apply_ops(dump, ops, cuts[1]))
+    return [bytes(B.apply_ops(dump, ops, k)) for k in cuts]
 
 
 def after_cut(bed, flash, dump):
@@ -385,11 +398,16 @@ def after_cut(bed, flash, dump):
         judge_installed(bed, again, dump)
 
 
-def first_install(bed, dump, fault, made_backup):
+def loader_from_cut(bed, flash):
+    """A power-on of the cut flash over the start code: the loader answers `status` as before the install."""
+    ToolBench(bed, flash, [bed.status()], "power-on after the cut: ", start=M.Start.RESET).run()
+
+
+def first_install(bed, dump, fault, made_backup, start):
     """`status`, `backup` (unless `made_backup`) and `install` on the dump; the bench, or None when the run ends here."""
     log, commands = bed.log, [bed.status()] + [bed.backup("original")] * (not made_backup) + [bed.install("original")]
     planted = ("install", bad_cell(bed.boot)) if fault == "bad-cell" else None
-    first = ToolBench(bed, dump, commands, bad_cell=planted)
+    first = ToolBench(bed, dump, commands, bad_cell=planted, start=start)
     if made_backup:
         bed.made_backup("original", first)
     if not planted:                                  # the bootloader goes first: the fault leaves slot A as it is
@@ -452,6 +470,7 @@ def main():
     p = argparse.ArgumentParser(description="reowon.mjs against the RAM loader image on chip models (see the head of this file).", allow_abbrev=False)
     for name in ("elf", "dump", "bootloader", "app"):
         p.add_argument(name)
+    p.add_argument("--from-update-file", action="store_true")
     p.add_argument("--after-cut", action="store_true")
     p.add_argument("--update-app", metavar="APP2")
     way = p.add_mutually_exclusive_group()
@@ -468,6 +487,8 @@ def main():
         p.error("a run with a fault has no --after-cut and no --update-app")
     if a.fault and FAULTS[a.fault][2] != a.round_trip:
         p.error("the fault %s belongs to the run %s --round-trip" % (a.fault, "with" if FAULTS[a.fault][2] else "without"))
+    if a.from_update_file and a.round_trip:
+        p.error("--from-update-file has no --round-trip")
     if NODE is None:
         p.error("node is not installed")
     with open(a.dump, "rb") as f:
@@ -486,10 +507,14 @@ def main():
             f.write(image)
         pin_line = P.pin_of_build(a.elf, path)
         bed = Bed((image, P.parse(pin_line)), pin_line, boot, app, work, TOOL_CHANGES.get(a.fault))
-        first = first_install(bed, dump, a.fault, a.made_backup)
-        cut = judge_cuts(bed, first, dump) if first and not a.fault else None
-        if cut and a.after_cut and not bed.log.failed():
-            after_cut(bed, cut, dump)
+        if a.from_update_file:
+            dump = updated_flash(dump, image)
+        first = first_install(bed, dump, a.fault, a.made_backup, M.Start.UPDATE_FILE if a.from_update_file else M.Start.IN_RAM)
+        cuts = judge_cuts(bed, first, dump, "the start code" if a.from_update_file else "the original app") if first and not a.fault else None
+        if cuts and a.from_update_file and not bed.log.failed():
+            loader_from_cut(bed, cuts[0])
+        if cuts and a.after_cut and not bed.log.failed():
+            after_cut(bed, cuts[1], dump)
         if first and app2 and not bed.log.failed():
             update_app(bed, first, app2, a.made_backup)
         if first and a.round_trip:

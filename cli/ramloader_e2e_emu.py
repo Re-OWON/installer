@@ -68,6 +68,18 @@ class End(enum.Enum):
     OFF = "the unit switches off"
 
 
+class Start(enum.Enum):
+    """What starts the loader image; the value = the vector table the core begins with, None: a starter has put the image into the RAM."""
+    IN_RAM = None
+    UPDATE_FILE = ORIGINAL_APP_BASE              # the jump of the original bootloader into the app section of our Scope.upp
+    RESET = FLASH_BASE                           # a power-on: whatever page 0 holds
+
+
+# What the original bootloader leaves at its jump: PLL, SysTick and watchdog on, the ports A, B, D, E, SPI0 and USART0 clocked. HYPOTHESIS: its
+# interrupts change nothing, the start code masks them first; none is delivered here.
+AT_JUMP, AT_JUMP_APB2EN = dict(E.CLEAN, vtor=FLASH_BASE, pll=True, wdt=True, syst=True), 0x506C
+
+
 # ---------------------------------------------------------------- the chips
 
 
@@ -183,8 +195,8 @@ def unfinished_writes(fmc, drive, fpga):
 class Machine:
     """The image on the chips, and the hand-over between it and the client thread (`call`)."""
 
-    def __init__(self, image, flash, info, drive, fpga):
-        self.image, self.start_flash, self.info, self.drive, self.fpga = image, flash, info, drive, fpga
+    def __init__(self, image, flash, info, drive, fpga, start=Start.IN_RAM):
+        self.image, self.start_flash, self.info, self.drive, self.fpga, self.start = image, flash, info, drive, fpga, start
         self.bad_cell, self.flash_ops = None, []  # planted fault: bit 0 of the byte at this address reads 0 once its page was erased
         self.op, self.until, self.result = None, 0.0, None
         self.to_host, self.to_cpu = threading.Semaphore(0), threading.Semaphore(0)
@@ -313,8 +325,14 @@ class Machine:
     def prepare(self, mu, st):
         link, _ = E.header_of(self.image)
         self.mu, self.st, self.usb = mu, st, UsbDevice(mu)
-        mu.mem_write(link, self.image)
-        E.set_state(mu, st, E.Monitor(), E.CLEAN)
+        if self.start is Start.IN_RAM:
+            mu.mem_write(link, self.image)
+            E.set_state(mu, st, E.Monitor(), E.CLEAN)
+        else:                                    # the RAM holds junk: the program in the flash has to bring the image there
+            state = AT_JUMP if self.start is Start.UPDATE_FILE else E.CLEAN
+            E.set_state(mu, st, E.Monitor(), dict(state, sp=self.word(self.start.value)))
+            if self.start is Start.UPDATE_FILE:
+                self.put(B.RCU_APB2EN, AT_JUMP_APB2EN)
         E.skip_delays(mu, st, E.Monitor(), self.image, link)
         mu.mem_map(INFO, 0x1000)
         mu.mem_write(INFO, self.info)
@@ -349,10 +367,9 @@ class Machine:
                 self.finished = True
                 self.to_cpu.release()
         self.client = threading.Thread(target=client, daemon=True)
-        _, entry = E.header_of(self.image)
-        link = entry and E.header_of(self.image)[0]
+        link, entry = E.header_of(self.image)
         r = B.run_boot(self.start_flash, b"", max_insn=MAX_INSN, prepare=self.prepare, ranges=((FLASH_BASE, STATUS_PAGE),), jump=False,
-                       nor=lambda _: self.drive, entry=(None, link + entry), inject_at=dict(ops=self.flash_ops))
+                       nor=lambda _: self.drive, entry=self.start.value or (None, link + entry), inject_at=dict(ops=self.flash_ops))
         if r.reset:
             self.end = End.RESET
         if self.end is not End.RUNS_ON:
@@ -463,14 +480,14 @@ class Bench:
     child = None                                 # the process of the client, when it is one
     off_is_the_end = False                       # a step took the release of PA1 as its end; any other release is a problem
 
-    def __init__(self, image, flash, log, label=""):
+    def __init__(self, image, flash, log, label="", start=Start.IN_RAM):
         rnd = random.Random(1227)
         info = bytearray(rnd.randbytes(0x1000))
         struct.pack_into("<H", info, 0x7E0, FLASH_SIZE // 1024)
         drive, fpga = rnd.randbytes(0x40000).ljust(8 << 20, b"\xff"), rnd.randbytes(0x20000).ljust(2 << 20, b"\xff")
         self.flash0, self.log, self.label = bytes(flash), log, label
         self.nor0 = drive, fpga
-        self.m = Machine(image, self.flash0, bytes(info), Nor(drive), FpgaNor(fpga))
+        self.m = Machine(image, self.flash0, bytes(info), Nor(drive), FpgaNor(fpga), start)
         self.port, self.r, self.over = UsbPort(self.m), None, False
         self.step_name = "before the first step"
 
