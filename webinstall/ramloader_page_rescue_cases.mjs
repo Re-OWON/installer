@@ -6,7 +6,7 @@ import RL from "./rl_page_state.js";
 import RLRescue from "../common/rl_rescue.js";
 import RLRestore from "../common/rl_restore.js";
 import {blob, hex, lastWordFor} from "./ramloader_page_rig.mjs";
-import {MemDir, blockedWith, bytesOf, fileOf, ok, originalUnit, owonCore, same, test} from "./ramloader_page_harness.mjs";
+import {MemDir, blockedWith, bytesOf, fileOf, ok, originalUnit, owonCore, same, test, unit} from "./ramloader_page_harness.mjs";
 
 const {ORIGINAL_APP, STAY_ON, DONE} = RLRescue, APP_AT = RLRestore.ORIGINAL.appAt, START_CODE_BYTES = 0x80;
 const UNKNOWN_BOOTLOADER = 0x12345678;                               // a CRC-32 that is not in RLRestore.ORIGINAL.codeCrcs
@@ -105,3 +105,39 @@ test("rescue: behind the write a Connect of the same visit says that the app is 
   assert.ok(dir.files.has("report.txt"));
   same(step(c), [`${WHOLE} ${SEND}`, null]);
 });
+
+/* `run` on a unit whose HELLO says that the last step stopped: own_copy 2 in the byte 3 behind the area rows (ramloader/README.md "Over the loader's own copy";
+   HELLO_TRAILER of rl_wire.js) in place of the 1 of the engine. The engine itself still holds the whole copy, so it refuses the repeat, which has no proof. */
+async function withStoppedLastStep(run) {
+  const reply = unit.changedReply, OWN = 3, HEAD = 9, COUNT_AT = 17, ROWS_AT = 18, ROW = 14;
+  unit.changedReply = function (frame, request) {
+    const out = Buffer.from(reply.call(this, frame, request)), at = HEAD + ROWS_AT + out[HEAD + COUNT_AT] * ROW + OWN;
+    if (RL.KIND_NAMES[out[4] & 0x7F] !== "HELLO" || out[at] !== 1) return out;
+    out[at] = 2;
+    out.writeUInt32LE(RL.crc32(out.subarray(0, -4)), out.length - 4);
+    return out;
+  };
+  try { await run(); } finally { unit.changedReply = reply; }
+}
+
+test("rescue: while nothing in the flash starts, no sentence of the page lets the scope be switched off: at Connect, behind a refusal and behind a lost link", () =>
+  withStoppedLastStep(async () => {
+    const rig = await loaderInPlaceOfTheApp(), c = await connectedOn(rig), said = [];
+    const nothingLetsGo = (warning) => {
+      const {state: s} = c, texts = [JSON.stringify(s), RL.nextStep(s).text, RL.leaveHeading(s), RL.leaveWarning(s), c.unitNow(), ...Object.keys(RL.gates(s)).map((action) => RL.blockedBy(s, action))];
+      for (const text of texts) assert.ok(!/may be switched off|switch (the scope|it) off and on/i.test(text ?? ""), text);
+      assert.equal(RL.leaveWarning(s), warning);
+      said.push(RL.nextStep(s).text);
+    };
+    const {LEFT, LEFT_TEXT} = RLRescue;
+    nothingLetsGo(LEFT_TEXT[LEFT.NOTHING_STARTS]);
+    for (const action of ["backupFolder", "install", "restore", "readState"]) assert.ok(RL.blockedBy(c.state, action), `${action} is not offered`);
+    ok(await c.chooseRescueFile(fileOf("Scope.upp", good)));
+    assert.equal((await rig.run(c.rescue())).ok, false);
+    nothingLetsGo(LEFT_TEXT[LEFT.NOTHING_STARTS]);
+    await unit.fault("cut_at_request_of", {kind: "CHECK"}); await unit.fault("reopen_fails", {value: true});
+    assert.equal((await rig.run(c.rescue())).ok, false);
+    nothingLetsGo(LEFT_TEXT[LEFT.NOT_KNOWN]);
+    same(said, ["Choose OWON's update file for the model of this scope: the write of the original app must be repeated.",
+      "Press Write the original app: the write is repeated.", "Leave the scope on, wait 3 minutes, check the cable, then press Connect and choose the scope again."]);
+  }));
