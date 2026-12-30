@@ -66,7 +66,7 @@ function gates(s) {
     restore: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [!s.afterCommit, BOOT_UNFINISHED],
       [!!s.restore.original, "Choose the folder of the original backup first."],
       [!singleFiles(s).length, "Remove the files chosen in step 3 first: this step writes only the backup."],
-      [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [s.restore.confirmed, CONFIRM_RISK]],
+      [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel], [s.restore.confirmed, CONFIRM_RISK]],
     install: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel],
       [Object.keys(s.files).length > 0, NO_RELEASE],
       [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
@@ -270,7 +270,7 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    page loaded it itself; its loader is the pinned one), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that, or after a way back that was cut in its bootloader, got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed,
-   otherModel (why nothing is installed on the scope of the last proven backup, or null), display (what displayKind says of that backup, or null), displayConfirmed (its question is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
+   otherModel (why nothing is written to the scope of the last proven backup, or null), display (what displayKind says of that backup, or null), displayConfirmed (its question is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    stock (the case of rl_stock.js that Connect found on a scope with the original firmware, or null), update ({name, text}: the answer to a file that was checked as the maker's update, or null),

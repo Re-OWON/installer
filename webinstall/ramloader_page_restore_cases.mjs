@@ -487,8 +487,8 @@ test("connect: a loader that runs from the flash in the place of the app is not 
     ["The loader runs from the scope's flash. Make the backup.", "Take a backup of the scope, or load the folder of an earlier one.", null]);
 });
 
-// The fault: the install goes onto another model, or the right one is refused, on a scope that has no firmware left to tell its model.
-test("install: behind the update by our Scope.upp the backup tells the model, and only an HDS307S gets the install", async () => {
+// The fault: the install or the way back goes onto another model, or the right one is refused, on a scope that has no firmware left to tell its model.
+test("behind the update by our Scope.upp the backup tells the model: another one than the HDS307S gets no install and no way back", async () => {
   const only = "Re:OWON is not installed. The scope holds only the loader now.";
   for (const [model, stop] of [["HDS307S", null], ["HDS272S", `This scope is a HDS272S: ${only}`], ["", `The backup does not name the model of this scope: ${only}`]]) {
     const rig = await originalUnit((internal) => {
@@ -497,17 +497,23 @@ test("install: behind the update by our Scope.upp the backup tells the model, an
       internal.set([0, 1], RL.DISPLAY_AT.type1);                  // an untested display: another model is not asked about it
     }), c = pageOn(rig, RL);
     ok(await rig.run(c.connect()));
-    ok(await rig.run(c.backupFolder(new MemDir())));
+    const backup = folder("now");
+    ok(await rig.run(c.backupFolder(backup)));
     await chooseToInstall(c);
-    if (stop) same([banner(c), RL.blockedBy(c.state, "install"), RL.displayAsked(c.state)], [stop, stop, false]);
-    else assert.equal(RL.nextStep(c.state).id, "confirmDisplay");
+    if (stop) {
+      same([banner(c), RL.blockedBy(c.state, "install"), RL.displayAsked(c.state)], [stop, stop, false]);
+      ok(await rig.run(c.chooseOriginalFolder(backup)));
+      ok(c.setRestoreConfirmed(true));
+      assert.equal(banner(c), stop);
+      await refusedBy(rig, c, stop);
+    } else assert.equal(RL.nextStep(c.state).id, "confirmDisplay");
   }
 });
 
 // ---- changed copies of the page's state file: the named case fails on each
 const CHANGED = [
   {what: "the button does not ask for a backup", noticedBy: NO_BACKUP, how: (err) => err.actual.ok === false && !err.actual.blocked,
-    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [s.restore.confirmed, CONFIRM_RISK]]', to: "[s.restore.confirmed, CONFIRM_RISK]]"},
+    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [!s.otherModel, s.otherModel], [s.restore.confirmed, CONFIRM_RISK]]', to: "[s.restore.confirmed, CONFIRM_RISK]]"},
   {what: "the layout alone says that the scope has the original firmware", noticedBy: BOOT_CUT, how: (err) => err.actual === ORIGINAL_FIRMWARE,
     from: 'if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;',
     to: 'if (this.session.layout() === "original") return ORIGINAL_FIRMWARE;'},

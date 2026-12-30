@@ -47,8 +47,8 @@ function modelOf(internal) {
   return end > 0 && field.subarray(0, end).every((byte) => byte > 0x20 && byte < 0x7F) ? String.fromCharCode(...field.subarray(0, end)) : null;
 }
 
-/* Why nothing is installed on the scope of this backup, or null. Behind the update by our Scope.upp no original firmware is left that could
-   tell its model to *IDN?, so the backup tells it. */
+/* Why neither the install nor the way back writes to the scope of this backup, or null. Behind the update by our Scope.upp no original firmware
+   is left that could tell its model to *IDN?, so the backup tells it. */
 function otherModel(internal) {
   const model = modelOf(internal);
   if (!holdsLoaderPackage(internal.subarray(ORIGINAL.appAt)) || model === MODEL) return null;
@@ -67,7 +67,8 @@ async function makerApp({name, blob}) {
 }
 
 /* What can be judged without the scope: both backups whole, of one unit, and the first one with the original firmware in it. Where the
-   loader package took the place of the original app, that app comes out of `makerFile` {name, blob}: it is the answer, for planRestore; else null. */
+   loader package took the place of the original app, that app comes out of `makerFile` {name, blob}, and only for the model of that file: it is
+   the answer, for planRestore; else null. */
 async function checkFiles(original, originalWhere, now, nowWhere, makerFile = null) {
   const first = await wholeBackup(original, originalWhere, null, OTHER_COPY).catch((err) => { throw err instanceof Failure ? new OriginalUnfit(err.message) : err; });
   const second = await wholeBackup(now, nowWhere);
@@ -78,6 +79,8 @@ async function checkFiles(original, originalWhere, now, nowWhere, makerFile = nu
   if (internal.length < ORIGINAL.recordAt + ORIGINAL.recordBytes) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its internal flash file is too short"));
   if (crc32(internal.subarray(0, ORIGINAL.codeBytes)) !== ORIGINAL.codeCrc) throw new OriginalUnfit(NOT_ORIGINAL(originalWhere, "its bootloader is another one"));
   if (!holdsLoaderPackage(internal.subarray(ORIGINAL.appAt))) return null;
+  const other = otherModel(internal);
+  if (other) throw new Failure(other);
   if (makerFile === null) throw new Failure(`${NO_ORIGINAL_APP}.`);
   return makerApp(makerFile);
 }

@@ -150,15 +150,17 @@ def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_
     the_three_streams()
 
 
+MODEL_AT = 0x7D850                   # rl_restore.js MODEL_AT
 MAKER_APP_BYTES = 458684             # the app section of the maker's V8.8.2 file; the bytes here are made up
 
 
-def put_the_loader_package_into(paths):
-    """The original backup as it is after the update by our Scope.upp: start code and loader image in the place of the app."""
+def put_the_loader_package_into(paths, model=b"HDS307S"):
+    """The original backup as it is after the update by our Scope.upp on a scope of `model`: start code and loader image in the place of the app."""
     data = bytearray(file_of(paths, "original", "internal.bin"))
     data[ORIGINAL_APP_AT:RECORD_AT] = b"\xFF" * (RECORD_AT - ORIGINAL_APP_AT)
     struct.pack_into("<II", data, ORIGINAL_APP_AT, 0x20002000, 0x0800C809)
     struct.pack_into("<I", data, ORIGINAL_APP_AT + START_CODE_BYTES, 0xD2444C52)              # ramloader/src/image_header.rs MAGIC
+    data[MODEL_AT:MODEL_AT + len(model) + 1] = model + b"\0"
     with open(os.path.join(paths["original"], "internal.bin"), "wb") as f:
         f.write(data)
     path = os.path.join(paths["original"], "manifest.json")
@@ -176,11 +178,27 @@ def update_file(paths, name, app):
     return path
 
 
-def test_a_backup_with_the_loader_in_the_place_of_the_app_needs_the_update_file_of_the_maker():
-    """Without it the way back writes the loader and calls it the original firmware."""
+@contextlib.contextmanager
+def with_a_makers_app():
+    """A made-up app that starts, and the tool with the pin of it in the place of the maker's: (tool, app)."""
     app = struct.pack("<II", 0x20008000, 0x0800C901) + bytes(i * 7 % 251 for i in range(MAKER_APP_BYTES - 8))
     pin = "23f322cc4e8a143450fb2d9317530d2cc31cbee430ed073ee417b1fd859151c8"
-    with changed_tool("rl_restore.js", pin, hashlib.sha256(app).hexdigest(), running_image()) as tool, installed_unit() as (loader, paths, unit):
+    with changed_tool("rl_restore.js", pin, hashlib.sha256(app).hexdigest(), running_image()) as tool:
+        yield tool, app
+
+
+def test_the_app_of_the_maker_is_not_written_to_another_model():
+    """The update file of the HDS307S is right, the scope is not: without the stop its app goes into the flash of another scope."""
+    with with_a_makers_app() as (tool, app), installed_unit() as (loader, paths, _unit):
+        put_the_loader_package_into(paths, b"HDS272S")
+        run = reowon(loader, "restore", paths["original"], "--backup", paths["now"], "--maker-file", update_file(paths, "maker.upp", app), tool=tool)
+        one_sentence(run, "This scope is a HDS272S: Re:OWON is not installed. The scope holds only the loader now.")
+        assert loader.kinds == [], loader.kinds
+
+
+def test_a_backup_with_the_loader_in_the_place_of_the_app_needs_the_update_file_of_the_maker():
+    """Without it the way back writes the loader and calls it the original firmware."""
+    with with_a_makers_app() as (tool, app), installed_unit() as (loader, paths, unit):
         put_the_loader_package_into(paths)
         good, other = update_file(paths, "maker.upp", app), update_file(paths, "other.upp", app[:-1] + b"\0")
         command = ("restore", paths["original"], "--backup", paths["now"])
