@@ -23,7 +23,7 @@ use std::time::Duration;
 use unit::HostUnit;
 
 const USAGE: &str = "usage: ramloader-host DIR | ramloader-host --info";
-/// Exit code when the power went inside a COMMIT, as the settings file asked.
+/// Exit code when the power went at a flash operation, as the settings file asked.
 const POWER_CUT: u8 = 3;
 
 /// Why the loader stopped.
@@ -128,15 +128,14 @@ fn after_replies(
     pending: Option<Action>,
 ) -> Result<Option<End>, String> {
     if engine.commit_pending() {
-        engine.device_mut().plan_faults(settings.commit_cut, settings.commit_fault);
+        engine.device_mut().plan_fault(settings.commit_fault);
         engine.run_commit();
-        if engine.device_mut().is_cut() {
-            engine.device_mut().check_files()?;
-            return Ok(Some(End::PowerCut));
-        }
-        engine.device_mut().plan_faults(None, None);
+        engine.device_mut().plan_fault(None);
     }
     engine.device_mut().check_files()?;
+    if engine.device_mut().power_gone().get() {
+        return Ok(Some(End::PowerCut));
+    }
     Ok(pending.map(|action| match action {
         Action::Reset => End::Reset,
         Action::PowerOff => End::PowerOff,
@@ -147,6 +146,7 @@ fn serve(dir: &Path) -> Result<End, String> {
     let settings_path = dir.join("settings.txt");
     let image = image::build();
     let unit = HostUnit::open(dir, image)?;
+    let power_gone = unit.power_gone();
     let mut settings = Settings::read(&settings_path)?;
     let mut scratch = Scratch::new();
     // the image is whole at the start; the settings hold from the first request on
@@ -169,10 +169,16 @@ fn serve(dir: &Path) -> Result<End, String> {
         let packets = piece.chunks(DATA_PACKET_BYTES).chain(piece.is_empty().then_some(&[][..]));
         for packet in packets {
             let mut acting = Acting { engine: &mut engine, pending: None };
+            // a reply that is made after the power went never leaves the unit
+            let send = |reply: &[u8]| {
+                if !power_gone.get() {
+                    port.send(reply);
+                }
+            };
             if packet.is_empty() {
-                link.idle(&mut frame_crc, &mut acting, |reply| port.send(reply));
+                link.idle(&mut frame_crc, &mut acting, send);
             } else {
-                link.receive(packet, &mut frame_crc, &mut acting, |reply| port.send(reply));
+                link.receive(packet, &mut frame_crc, &mut acting, send);
             }
             let pending = acting.pending;
             port.received += packet.len() as u64;

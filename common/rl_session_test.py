@@ -484,7 +484,7 @@ def test_faults_at_the_confirmation_stop_the_update():
             with Core() as core:
                 core.proven()
                 if name == "restart_in_commit":
-                    core.unit.set(commit_cut="%d half" % COMMIT_HALF)
+                    core.unit.set(cut="%d half" % COMMIT_HALF)
 
                 def link(kind, frame, core=core, name=name):
                     if name == "cut" and kind == "COMMIT":

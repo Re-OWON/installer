@@ -2,14 +2,16 @@
 //! before the engine goes on, so the program can be stopped at any time.
 
 use crate::files::ChipFiles;
-use crate::settings::{Cut, ImageBytes, Settings};
+use crate::settings::{ImageBytes, Settings};
 use ramloader::bootwrite::BOOTLOADER_MAX;
 use ramloader::crc::{self, CrcUnit, SoftUnit};
 use ramloader::engine::double::{Fake, Op, OpKind};
 use ramloader::engine::{BootParts, Environment, FlashFault, LoaderImage, Memories};
 use ramloader::flash::{BootFlash, ReadFault};
 use ramloader::layout::{FLASH_BASE, PAGE, Space};
+use std::cell::Cell;
 use std::path::Path;
+use std::rc::Rc;
 
 /// The chips and the CRC unit.
 struct Chips {
@@ -18,6 +20,8 @@ struct Chips {
     /// Entries of the log of `fake` that are in the files.
     stored: usize,
     file_fault: Option<String>,
+    /// The cut of the settings has happened.
+    power_gone: Rc<Cell<bool>>,
     /// What was erased and programmed since the last report; neighbours are one entry.
     changes: Vec<Op>,
     /// From this operation of `fake` on, each one is a flash fault.
@@ -65,6 +69,8 @@ impl Chips {
                 self.file_fault.get_or_insert(fault);
             }
         }
+        let cut = self.fake.cut.is_some_and(|(at, _)| at < self.stored);
+        self.power_gone.set(self.power_gone.get() || cut);
         if self.file_fault.is_some() { Err(FlashFault) } else { done }
     }
 }
@@ -91,6 +97,7 @@ impl HostUnit {
             files,
             stored: 0,
             file_fault: None,
+            power_gone: Rc::default(),
             changes: Vec::new(),
             fault_at: None,
             image_state: crc_unit.crc_state(),
@@ -103,12 +110,14 @@ impl HostUnit {
         self.chips.fake.battery_mv = settings.battery_mv;
         self.chips.fake.chip_id = settings.chip_id;
         self.chips.image = settings.image;
+        let done = self.chips.fake.ops.len();
+        let cut = settings.cut.filter(|cut| done <= cut.operation);
+        self.chips.fake.cut = cut.map(|cut| (cut.operation, cut.torn));
     }
 
-    /// The power goes, or the flash fails, at an operation counted from now.
-    pub fn plan_faults(&mut self, cut: Option<Cut>, fault: Option<usize>) {
+    /// The flash fails from an operation on, counted from now.
+    pub fn plan_fault(&mut self, fault: Option<usize>) {
         let done = self.chips.fake.ops.len();
-        self.chips.fake.cut = cut.map(|cut| (done + cut.operation, cut.torn));
         self.chips.fault_at = fault.map(|operation| done + operation);
     }
 
@@ -128,8 +137,9 @@ impl HostUnit {
         })
     }
 
-    pub fn is_cut(&self) -> bool {
-        self.chips.fake.cut.is_some_and(|(at, _)| at < self.chips.fake.ops.len())
+    /// Whether the power went. It is shared, so it can be asked while a reply borrows the engine.
+    pub fn power_gone(&self) -> Rc<Cell<bool>> {
+        Rc::clone(&self.chips.power_gone)
     }
 
     pub fn check_files(&mut self) -> Result<(), String> {

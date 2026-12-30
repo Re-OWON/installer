@@ -23,7 +23,7 @@ may be stopped at any time and started again on the same files.
 | `battery_mv` | the reading in mV, or `none` | 4000 |
 | `chip_id` | the device id, `0x` for hexadecimal | 0x12345678 |
 | `image` | `intact`, or `changed`: the CRC unit answers wrong for the bytes of the loader image | `intact` |
-| `commit_cut` | `none`, or `N before`, `N half`, `N after`: the power goes at erase or program N (from 0) of a COMMIT | `none` |
+| `cut` | `none`, or `N before`, `N half`, `N after`: the power goes at erase or program N of the flash, counted from 0 at the start of the program, over WRITE and COMMIT. The request it falls into has no reply (that of a COMMIT is sent before its first erase). An N that is over already does nothing | `none` |
 | `commit_fault` | `none`, or `N`: from erase or program N (from 0) of a COMMIT on, each one is a flash fault and changes nothing | `none` |
 
 stderr has `served N replied M unfinished A` at the start and after each piece of input. N and M are all bytes so

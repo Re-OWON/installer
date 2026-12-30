@@ -4,7 +4,8 @@ use ramloader::engine::double::Torn;
 use std::io::ErrorKind;
 use std::path::Path;
 
-/// The power goes at this erase or program of a COMMIT, counted from 0, and how far it got.
+/// The power goes at this erase or program, counted from 0 at the start of the program, and how far
+/// it got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cut {
     pub operation: usize,
@@ -23,7 +24,7 @@ pub struct Settings {
     pub battery_mv: Option<u32>,
     pub chip_id: u32,
     pub image: ImageBytes,
-    pub commit_cut: Option<Cut>,
+    pub cut: Option<Cut>,
     /// From this erase or program of a COMMIT on, counted from 0, each one is a flash fault and
     /// changes nothing.
     pub commit_fault: Option<usize>,
@@ -35,7 +36,7 @@ impl Default for Settings {
             battery_mv: Some(4000),
             chip_id: 0x1234_5678,
             image: ImageBytes::Intact,
-            commit_cut: None,
+            cut: None,
             commit_fault: None,
         }
     }
@@ -69,15 +70,15 @@ impl Settings {
             ("chip_id", [id]) => self.chip_id = number(id)?,
             ("image", ["intact"]) => self.image = ImageBytes::Intact,
             ("image", ["changed"]) => self.image = ImageBytes::Changed,
-            ("commit_cut", ["none"]) => self.commit_cut = None,
-            ("commit_cut", [operation, torn]) => {
+            ("cut", ["none"]) => self.cut = None,
+            ("cut", [operation, torn]) => {
                 let torn = match *torn {
                     "before" => Torn::Before,
                     "half" => Torn::Half,
                     "after" => Torn::After,
                     _ => return None,
                 };
-                self.commit_cut = Some(Cut { operation: operation.parse().ok()?, torn });
+                self.cut = Some(Cut { operation: operation.parse().ok()?, torn });
             }
             ("commit_fault", ["none"]) => self.commit_fault = None,
             ("commit_fault", [operation]) => {
@@ -103,14 +104,14 @@ mod tests {
 
     #[test]
     fn every_setting_is_read_and_a_missing_one_keeps_its_default() {
-        let text = "battery_mv = 3400\nchip_id = 0xAB\n\nimage = changed\ncommit_cut = 7 half\n\
+        let text = "battery_mv = 3400\nchip_id = 0xAB\n\nimage = changed\ncut = 7 half\n\
             commit_fault = 3";
         let cut = Some(Cut { operation: 7, torn: Torn::Half });
         let expected = Settings {
             battery_mv: Some(3400),
             chip_id: 0xAB,
             image: ImageBytes::Changed,
-            commit_cut: cut,
+            cut,
             commit_fault: Some(3),
         };
         assert_eq!(Settings::parse(text), Ok(expected));
@@ -121,9 +122,7 @@ mod tests {
 
     #[test]
     fn an_unknown_name_or_value_is_refused() {
-        for line in
-            ["batery_mv = 1", "battery_mv", "image = other", "commit_cut = 7", "chip_id = x"]
-        {
+        for line in ["batery_mv = 1", "battery_mv", "image = other", "cut = 7", "chip_id = x"] {
             assert_eq!(Settings::parse(line), Err(format!("not a setting: {line}")));
         }
     }

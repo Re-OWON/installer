@@ -64,6 +64,20 @@ fn settings(dir: &Path, text: &str) {
     fs::write(dir.join("settings.txt"), text).unwrap();
 }
 
+/// The pieces of a stream.
+fn chunks(area: Area, start: u32, bytes: &[u8]) -> impl Iterator<Item = Chunk<'_>> {
+    let (total_length, total_crc) = (bytes.len() as u32, zlib(bytes));
+    bytes.chunks(DATA_MAX).enumerate().map(move |(index, data)| Chunk {
+        area,
+        flags: 0,
+        start,
+        offset: (index * DATA_MAX) as u32,
+        total_length,
+        total_crc,
+        data,
+    })
+}
+
 struct Host {
     child: Child,
     requests: ChildStdin,
@@ -86,13 +100,24 @@ impl Host {
 
     /// Sends the request and gives what `look` takes from its reply.
     fn ask<T>(&mut self, request: &Request<'_>, look: impl FnOnce(Reply<'_>) -> T) -> T {
+        self.ask_until_gone(request, look).expect("a reply")
+    }
+
+    /// As `ask`; `None` when the program ends without a reply.
+    fn ask_until_gone<T>(
+        &mut self,
+        request: &Request<'_>,
+        look: impl FnOnce(Reply<'_>) -> T,
+    ) -> Option<T> {
         let mut frame = [0; MAX_FRAME];
         let length = request.encode(&mut SoftUnit::new(), self.seq, &mut frame).unwrap();
         self.requests.write_all(&frame[..length]).unwrap();
         let mut parser = Parser::new();
         let mut byte = [0];
         let reply = loop {
-            self.replies.read_exact(&mut byte).expect("a reply");
+            if self.replies.read(&mut byte).unwrap() == 0 {
+                return None;
+            }
             parser.push(byte[0]);
             if let Some(reply) = parser.poll(&mut SoftUnit::new()) {
                 break reply;
@@ -100,7 +125,7 @@ impl Host {
         };
         assert_eq!(reply.seq, self.seq);
         self.seq = self.seq.wrapping_add(1);
-        look(Reply::decode(reply.kind, reply.payload).unwrap())
+        Some(look(Reply::decode(reply.kind, reply.payload).unwrap()))
     }
 
     fn hello(&mut self) -> (u16, u32) {
@@ -126,16 +151,7 @@ impl Host {
     /// A whole stream; the refusal of the piece that had one.
     fn stream(&mut self, kind: Kind, area: Area, start: u32, bytes: &[u8]) -> Result<(), Reason> {
         let mut stage = Stage::More;
-        for (index, data) in bytes.chunks(DATA_MAX).enumerate() {
-            let chunk = Chunk {
-                area,
-                flags: 0,
-                start,
-                offset: (index * DATA_MAX) as u32,
-                total_length: bytes.len() as u32,
-                total_crc: zlib(bytes),
-                data,
-            };
+        for chunk in chunks(area, start, bytes) {
             let request = match kind {
                 Kind::Check => Request::Check(chunk),
                 Kind::Write => Request::Write(chunk),
@@ -150,6 +166,14 @@ impl Host {
         }
         assert_eq!(stage, Stage::Done);
         Ok(())
+    }
+
+    /// Whether the program was gone before the WRITE of `bytes` had all its replies.
+    fn write_is_cut(&mut self, area: Area, bytes: &[u8]) -> bool {
+        chunks(area, 0, bytes).any(|chunk| {
+            let taken = |reply: Reply<'_>| assert!(matches!(reply, Reply::Write(_)), "{reply:?}");
+            self.ask_until_gone(&Request::Write(chunk), taken).is_none()
+        })
     }
 
     fn write(&mut self, area: Area, start: u32, bytes: &[u8]) -> Result<(), Reason> {
@@ -239,7 +263,7 @@ fn a_new_start_on_the_files_of_a_cut_commit_finishes_it() {
         let before = fs::read(dir.join("internal.bin")).unwrap();
         // another bootloader each round, so every COMMIT has pages to write
         let next = if round % 2 == 0 { boot.clone() } else { bootloader(3) };
-        settings(&dir, &format!("commit_cut = {cut}"));
+        settings(&dir, &format!("cut = {cut}"));
         let mut host = Host::start(&dir);
         host.hello();
         host.prove(&dir);
@@ -256,6 +280,36 @@ fn a_new_start_on_the_files_of_a_cut_commit_finishes_it() {
         host.reset();
         assert_bootloader_and_app(&dir, &next);
     }
+}
+
+/// A reply to the request the power went in would tell a host that its bytes are stored.
+#[test]
+fn a_cut_in_a_write_has_no_reply_and_the_count_goes_on_into_the_commit() {
+    let dir = unit_files("cut_write");
+    let start = || {
+        let mut host = Host::start(&dir);
+        host.hello();
+        host.prove(&dir);
+        host
+    };
+    for cut in ["0 half", "3 before", "9 half", "20 after"] {
+        settings(&dir, &format!("cut = {cut}"));
+        let mut host = start();
+        assert_eq!(host.stream(Kind::Check, Area::App, 0, &app()), Ok(()), "{cut}");
+        assert!(host.write_is_cut(Area::App, &app()), "{cut}");
+        assert_eq!(host.exit_code(), Some(3), "{cut}");
+    }
+    settings(&dir, "cut = 8000 half");
+    let mut host = start();
+    assert_eq!(host.write(Area::App, 0, &app()), Ok(()));
+    assert_eq!(host.commit(&bootloader(9)), Ok(()));
+    assert_eq!(host.exit_code(), Some(3));
+
+    settings(&dir, "");
+    let mut host = start();
+    assert_eq!(host.commit(&bootloader(9)), Ok(()));
+    host.reset();
+    assert_bootloader_and_app(&dir, &bootloader(9));
 }
 
 #[test]
