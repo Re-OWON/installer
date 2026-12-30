@@ -156,8 +156,14 @@ class PtyStarter:
             self.started()
         elif word == "REG?" and self.registers is not None:
             self.say("%%REG %x %x" % (int(rest), self.registers.get(int(rest), 0)))
+        elif word in PART_OFF and self.registers is not None:
+            self.say(PART_OFF[word])
         else:
             self.say("ERR syntax")
+
+
+# The answers of an app whose ADC link is off: mcu/console/src/reply/keys.rs `acq`, mcu/fw/src/console_cmd/adc_link_tests.rs.
+PART_OFF = {"ACQ": "ACQ ERR adc sends no samples", "NOTE?": "NOTE - ADC data out of step"}
 
 
 def start(directory, ports, *args, img=LOADER, change=None):
@@ -403,6 +409,7 @@ def test_a_start_with_a_backup_on_the_board_with_the_adc_link_reports_the_link()
         with open(os.path.join(folder, "report.txt")) as f:
             section = f.read().split("\nADC link: ")[1]
         assert "\nREG? 5 -> %REG 5 100\n" in section and section.count("\nREG? 225 -> %REG e1 5") == 41, section
+        assert "\nState of the scope part: off.\n" in section and "SCReen" not in section, section
 
 
 def test_an_older_original_firmware_is_told_the_way_before_any_packet():

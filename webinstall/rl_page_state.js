@@ -282,7 +282,7 @@ function describeUnit(session) {
    (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that, or after a way back that was cut in its bootloader, got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed,
    gate (what installGate says of the last proven backup and the chosen files, or null), displayConfirmed (the question about its display is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
-   unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for; "link": the link to the ADC is read), message, error ({text, now, todo}), written (the areas of the last install), ended (the
+   unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for; "link": the link to the ADC is read; "signal": the user is asked for a signal on CH1; "curves": they are read), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    stock (the case of rl_stock.js that Connect found on a scope with the original firmware, or null), update ({name, text}: the answer to a file that was checked as OWON's update, or null),
    restore (the way back: original = {name} of the chosen original backup or null, with `unfit` once it was refused as damaged or as none of the original firmware,
@@ -507,12 +507,17 @@ class Controller {
       const onLink = (seconds) => this.set({progress: {what: "link", area: null, done: 0, total: 0, seconds}}), onAsked = (asked) => { this.asked = asked; };
       const started = this.state.link === "original"
         ? startLoaderStock(this.port, this.loaderImage, {onLine, onWait, onAsked})
-        : startLoader(this.port, this.state.link, this.loaderImage, {onLine, onWait, onLink, onAsked});
+        : startLoader(this.port, this.state.link, this.loaderImage, {onLine, onWait, onLink, onSignal: () => this.askSignal(), onAsked});
       if (await started) return this.greetLoader();
       await this.closePort();
       this.set({link: "started"});
     });
   }
+
+  askSignal() {
+    return new Promise((resolve) => { this.signalAsked = resolve; this.set({progress: {what: "signal", area: null, done: 0, total: 0}}); });
+  }
+  answerSignal(connected) { this.set({progress: {what: "curves", area: null, done: 0, total: 0}}); this.signalAsked(connected); }
 
   readState() {
     return this.act("readState", async () => {

@@ -184,6 +184,8 @@ const RLPage = (() => {
       el("section", {class: "panel warn", id: "leave", role: "alert", hidden: ""},
         el("p", {}, el("strong", {"data-id": "leaveHeading"})), el("p", {"data-id": "leave"})),
       el("section", {class: "panel notice", id: "progress", hidden: ""}, el("p", {"data-id": "progress"}),
+        el("div", {class: "row", "data-id": "signal", hidden: ""}, el("button", {type: "button", onclick: () => controller.answerSignal(true)}, "The signal is on"),
+          el("button", {type: "button", onclick: () => controller.answerSignal(false)}, "Go on without a signal")),
         el("progress", {"data-id": "bar", max: "100", "aria-label": "Progress"})),
       el("section", {class: "panel error", id: "error", role: "alert", hidden: ""}, el("h2", {}, "This did not work"), el("p", {"data-id": "errorText"}),
         el("dl", {class: "facts"}, el("dt", {}, "The scope now"), el("dd", {"data-id": "errorNow"}), el("dt", {"data-id": "errorTodoLabel"}, "What to do"), el("dd", {"data-id": "errorTodo"}))),
@@ -330,6 +332,7 @@ const RLPage = (() => {
     const lines = {
       loader: `Sending the loader to the scope: ${p.done} of ${p.total} lines.`,
       link: `Reading the link to the ADC for report.txt. This takes about ${p.seconds} seconds.`,
+      signal: RLStart.SIGNAL_QUESTION, curves: "Reading the curves of CH1 and CH2 for report.txt. This takes up to two minutes.",
       "loader-wait": "The loader is sent. The page waits until it runs on the scope.", read: `Reading ${p.area}:${part}`, check: `Checking ${label(p.area)} in the loader before writing:${part}`,
       write: `Writing ${label(p.area)}:${part}`, boot: `Sending the bootloader to the loader:${part}`,
       commit: `The loader writes the bootloader by itself. This takes up to ${Math.round(p.deadlineS || 0)} seconds.`,
@@ -347,6 +350,7 @@ const RLPage = (() => {
     set(text("leaveHeading", ui.top), RL.leaveHeading(s));
     const working = !!s.busy, bar = text("bar", ui.top);
     show(bar.parentElement, working);
+    show(text("signal", ui.top), working && !!s.progress && s.progress.what === "signal");
     if (working) {
       const {line, value} = progressLine(s);
       set(text("progress", ui.top), line);

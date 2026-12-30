@@ -12,7 +12,7 @@ import RLWire from "../common/rl_wire.js";
 import RLSession from "../common/rl_session.js";
 import RLStartFile from "../common/rl_start.js";
 import {startCommand} from "./rl_start_node.mjs";
-import {TAKE_TIMEOUT_S, makeImage, uncheckedImage, FakeConsole} from "../common/rl_start_fake.mjs";
+import {TAKE_TIMEOUT_S, makeImage, uncheckedImage, screenPoints, FakeConsole} from "../common/rl_start_fake.mjs";
 
 const ORACLE = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const {EMPTY, Failure, LinkLost, concat, pack, toHex} = RLWire;
@@ -226,18 +226,29 @@ function casesOf(RLStart) {
     },
 
     async "the link to the ADC is asked line by line on its board only, and the lane pick is put back"() {
-      const app = async (faults) => {
+      const app = async (faults, signal = true) => {
         const clock = new Clock(), fake = new FakeConsole(STARTERS.app, clock, faults), reads = [];
-        return {told: await RLStart.askLink({transport: fake, clock, onRead: (seconds) => reads.push(seconds)}), fake, clock, reads};
+        const told = await RLStart.askLink({transport: fake, clock, onRead: (seconds) => reads.push(seconds), onSignal: async () => { reads.push(fake.sent.at(-1)); return signal; }});
+        return {state: told && told[0], told: told && told.filter((line) => line.includes(" -> ")), signal: told && told.find((line) => line.startsWith("Signal")), fake, clock, reads};
       };
       const regs = {5: 0x0100, 225: 5, 239: 0x1ff}, asks = (...numbers) => numbers.map((n) => `REG? ${n}`);
       const lines = ["FPGA?", "REG? 5", "NOTE?", ...asks(6, 73, 74, 225, 237, 238, 239), ...Array(40).fill(asks(225, 239)).flat(), "REG 232 0",
-        ...[0, 16, 32, 48, 64, 80, 96, 112].flatMap((value) => [`REG 226 ${value}`, ...asks(233, 234, 235, 236)]), "REG 226 0"];
+        ...[0, 16, 32, 48, 64, 80, 96, 112].flatMap((value) => [`REG 226 ${value}`, ...asks(233, 234, 235, 236)]), "REG 226 0", "ACQ"];
+      const curves = [1, 2].map((ch) => `:DATa:WAVe:SCReen:CH${ch}?`);
       const good = await app({regs});
-      assert.deepEqual(good.fake.sent, lines);
-      assert.deepEqual(good.told.map((line) => line.split(" -> ")[0]), lines);
+      assert.deepEqual(good.fake.sent, [...lines, ...curves]);
+      assert.deepEqual(good.told.map((line) => line.split(" -> ")[0]), [...lines, ...curves]);
+      // The state of the scope part; the user is asked for a signal only when it is up, before the curves are read.
+      assert.deepEqual([good.state, good.signal], ["State of the scope part: up.", "Signal on CH1: connected, says the user."]);
+      assert.deepEqual(good.told.slice(-2), [1, 2].map((ch) => `${curves[ch - 1]} -> 600 points, one signed byte each in hexadecimal, 25 for a division: ${Buffer.from(screenPoints(ch)).toString("hex")}`));
+      assert.equal((await app({regs}, false)).signal, "Signal on CH1: none, says the user.");
+      const unlocked = {...regs, 225: 0};
+      for (const [part, registers, state] of [["starting", unlocked, "starting"], ["off", unlocked, "off"], ["starting", regs, "off"]]) {     // the last: a key closed the note
+        const down = await app({regs: registers, part});
+        assert.deepEqual([down.state, down.signal, down.fake.sent, down.reads], [`State of the scope part: ${state}.`, undefined, [...lines, "NOTE?"], [20]]);
+      }
       assert.deepEqual(good.told.slice(0, 4), ["FPGA? -> %FPGA 49 1 30e1 4 1 beef 30e1 4 match 1111 2222 1 fff", "REG? 5 -> %REG 5 100", "NOTE? -> NOTE - -", "REG? 6 -> %REG 6 0"]);
-      assert.deepEqual([good.told[9], good.told.at(-1), good.reads], ["REG? 239 -> %REG ef 1ff", "REG 226 0 -> %REG e2 0", [20]]);
+      assert.deepEqual([good.told[9], good.told.at(-4), good.reads], ["REG? 239 -> %REG ef 1ff", "REG 226 0 -> %REG e2 0", [20, "ACQ"]]);
       assert.ok(good.clock.t >= 19.5 && good.clock.t < 21, String(good.clock.t));
       for (const board of [0, 0x0200]) {
         const other = await app({regs: {5: board}});
@@ -245,7 +256,7 @@ function casesOf(RLStart) {
       }
       for (const faults of [{mute: ["REG? 74", "REG? 235"]}, {cut: "REG? 235"}, {cut: "REG 226 112"}]) {
         const {told, fake} = await app({regs, ...faults}), missing = faults.mute ?? [faults.cut];
-        assert.deepEqual(fake.sent, lines);
+        assert.deepEqual(fake.sent, [...lines, ...curves]);
         assert.deepEqual([...new Set(told.filter((line) => line.endsWith("no answer")))], missing.map((line) => `${line} -> no answer`));
         assert.equal(fake.regs[226], 0);
       }

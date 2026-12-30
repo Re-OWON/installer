@@ -15,10 +15,19 @@ export function makeImage(length = 300, link = 0x20002000) {
 }
 export const uncheckedImage = () => { const image = makeImage(); image.fill(0, 28, 32); return image; };
 
-// The answers to the lines of askLink: `fpga` of mcu/console/src/reply/screen.rs (the line of its test), `note` of keys.rs, `reg` of bus.rs.
+// The answers to ACQ (`acq` of mcu/console/src/reply/keys.rs) and to NOTE? (mcu/fw/src/console_cmd/adc_link_tests.rs) in the states of the scope part.
+const PARTS = {
+  up: {ACQ: "ACQ started tb 9", "NOTE?": "NOTE - -"},
+  starting: {ACQ: "ACQ ERR adc sends no samples", "NOTE?": "NOTE - -"},
+  off: {ACQ: "ACQ ERR adc sends no samples", "NOTE?": "NOTE - ADC data out of step"},
+};
+// The answer to `:DATa:WAVe:SCReen:CH<n>?` (`screen_query` of mcu/app/src/scpi_tree/screen.rs): the length, then the points; no line end.
+export const screenPoints = (ch) => Uint8Array.from({length: 600}, (_, i) => (i * ch) & 0xFF);
+const SCREEN_QUERY = /^:DATa:WAVe:SCReen:CH([12])\?$/;
+
+// The answers to the other lines of askLink: `fpga` of mcu/console/src/reply/screen.rs (the line of its test), `note` of keys.rs, `reg` of bus.rs.
 const LINK_ROWS = {
   "FPGA?": () => "%FPGA 49 1 30e1 4 1 beef 30e1 4 match 1111 2222 1 fff",
-  "NOTE?": () => "NOTE - -",
   "REG?": (regs, n) => `%REG ${n.toString(16)} ${(regs[n] ?? 0).toString(16)}`,
   REG: (regs, n, value) => { regs[n] = value; return `%REG ${n.toString(16)} ${value.toString(16)}`; },
 };
@@ -30,10 +39,10 @@ const LINK_ROWS = {
    USB suspend for the rescue), gone (the port goes at line n), dropping (the take is gone before every line). `go`: the answer to RAMLOADGO,
    `lost` true: the port goes before that answer is read. `whole`: receive waits its whole ms, as in a browser.
    The app also has the lines of askLink: `regs` {number: value} the FPGA registers (REG writes them too; one that is not named reads 0), `mute` the
-   lines that get no answer, `cut` a line whose first send throws LinkLost while the port stays. */
+   lines that get no answer, `cut` a line whose first send throws LinkLost while the port stays, `part` the state of the scope part (PARTS). */
 export class FakeConsole {
-  constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false, regs = {}, mute = [], cut = null} = {}) {
-    Object.assign(this, {starter, clock, fault, go, lost, begin, whole, regs: {...regs}, mute, cut});
+  constructor(starter, clock, {fault = null, go = null, lost = false, begin = null, whole = false, regs = {}, mute = [], cut = null, part = "up"} = {}) {
+    Object.assign(this, {starter, clock, fault, go, lost, begin, whole, regs: {...regs}, mute, cut, part});
     this.app = starter.name === "app"; this.held = this.app ? "" : "ERR syntax\r\n";
     this.sent = []; this.out = ""; this.taking = this.gone = this.leaving = this.released = false;
     this.length = this.last = this.line = 0; this.staged = [];
@@ -65,6 +74,11 @@ export class FakeConsole {
   answer(word, ...args) {
     if (word === "RAMLOADW") this.lineFault();
     if (this.app && this.taking && this.clock.t - this.last >= TAKE_TIMEOUT_S) this.taking = false;
+    if (this.app && Object.hasOwn(PARTS.up, word)) return PARTS[this.part][word];
+    if (this.app && SCREEN_QUERY.test(word)) {
+      this.out += this.part === "up" ? String.fromCharCode(...pack("I", 600), ...screenPoints(Number(SCREEN_QUERY.exec(word)[1]))) : "\n";
+      return null;
+    }
     if (this.app && Object.hasOwn(LINK_ROWS, word)) return LINK_ROWS[word](this.regs, ...args.map(Number));
     switch (word) {
       case "RAMLOAD": return this.beginTake(Number(args[0]));

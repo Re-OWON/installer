@@ -3,6 +3,7 @@
 // Reads: the release file, ramloader.pin, the list of serial ports. Writes: the console of the starter; nothing with --dry.
 // The serial package comes from installer/cli/package.json (`npm ci` in installer/cli/).
 import {access, realpath} from "node:fs/promises";
+import {createInterface} from "node:readline/promises";
 import {parseArgs} from "node:util";
 import RLWire from "../common/rl_wire.js";
 import RLStart from "../common/rl_start.js";
@@ -20,6 +21,12 @@ const STOCK_BAUD = 115200;        // the original firmware's USB-CDC rate
 const clock = {now: () => performance.now() / 1000, sleep: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000))};
 
 const readsLink = (seconds) => `Reading the link to the ADC for report.txt. This takes about ${seconds} seconds.`;
+// The question of askLink for a signal: true, false, or null when no terminal is there to answer.
+async function askSignal() {
+  if (!process.stdin.isTTY) return null;
+  const terminal = createInterface({input: process.stdin, output: process.stdout});
+  try { return !/^n/i.test((await terminal.question(`${RLStart.SIGNAL_QUESTION}\nPress Enter when the signal is on, or type n and Enter to go on without one: `)).trim()); } finally { terminal.close(); }
+}
 const USAGE = `usage: reowon.mjs [--port PATH] start FILE [--backup DIR] [--console PATH] [--dry]
   start FILE       take the RAM loader of the release file (REOWON.UPP) to one scope and start it; the starter is found by its USB id:
     the app        the scope running the Re:OWON app
@@ -153,7 +160,7 @@ async function run(line, binding, say) {
       connect: (port) => { loaderPort = new NodeSerialPort(binding, port.path); return RLStart.connectLoader(loaderPort); },
     };
     const asked = chosen.starter === STARTERS.app && line.backup !== null
-      ? {link: await RLStart.askLink({transport: starterPort, clock: starterPort, onRead: (seconds) => say(readsLink(seconds))})} : null;
+      ? {link: await RLStart.askLink({transport: starterPort, clock: starterPort, onRead: (seconds) => say(readsLink(seconds)), onSignal: askSignal})} : null;
     await RLStart.start(image, chosen.starter, {transport: starterPort, clock: starterPort, say, loader});
     return asked;
   } finally {

@@ -85,10 +85,10 @@ async function listedLoader(port) {
 /* Sends `image` to the program `name` ("app" or "rescue") on the open `port` (a WebSerialPort) and starts it. True: the loader's port was
    listed, it is open and has said HELLO. False: it is not listed, the user must choose it. A Failure says why nothing was started.
    `onLine(done, total)` hears every line that is sent, `onWait()` that the port of the loader is waited for, `onLink(seconds)` that the link to
-   the ADC is read and how long that takes, `onAsked({link})` what the app said about it, for report.txt. */
-async function startLoader(port, name, image, {onLine, onWait, onLink, onAsked}) {
+   the ADC is read and how long that takes, `onSignal()` that the user is asked for a signal (askLink), `onAsked({link})` what the app said about it, for report.txt. */
+async function startLoader(port, name, image, {onLine, onWait, onLink, onSignal, onAsked}) {
   const total = checked(image).length;
-  if (name === "app") onAsked({link: await askLink({transport: port.transport, clock: port, onRead: onLink})});
+  if (name === "app") onAsked({link: await askLink({transport: port.transport, clock: port, onRead: onLink, onSignal})});
   const transport = {
     receive: (ms) => port.transport.receive(ms),
     send: (bytes) => {

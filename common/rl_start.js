@@ -24,10 +24,18 @@ const REPLY_PREFIXES = ["RAMLOAD", "ERR"];
 const LINK = {
   BOARD_AT: 5, BOARD: 1,             // the board of the HDS2102 and the HDS310S
   FACTS: [6, 73, 74, 225, 237, 238, 239],
+  STATUS: 225,                       // bit 0: the link is locked now
   WATCHED: [225, 239], WATCH_S: 20, EVERY_S: 0.5,
   SNAP: 232, PICK: 226, PICKS: 8, PICK_STEP: 16, LANES: [233, 234, 235, 236],
   SECOND_LINE_S: 0.2,                // FPGA? has a second line when only a power-on loads slot A
+  NO_SAMPLES: "ACQ ERR adc sends no samples",    // the answer to ACQ while the link starts or is off (mcu/console/src/reply/keys.rs)
+  FAULTS: ["ADC sends no clock", "ADC data out of step", "ADC link keeps failing"],    // NOTE? once the start of the link was given up (mcu/ui/src/note.rs)
+  SCREENS: [":DATa:WAVe:SCReen:CH1?", ":DATa:WAVe:SCReen:CH2?"],
+  SCREEN_S: 63,                      // the app waits up to 60 s for a record (READY_MAX_MS, mcu/scope-core/src/acq.rs) and takes no other line meanwhile
+  EMPTY_S: 0.3,                      // after an empty line: how long the rest of a length that begins with that byte is waited for
 };
+const SIGNAL_QUESTION = "Connect a signal to CH1 of the scope now, so that report.txt can hold its curve. The probe on the 1 kHz output of the scope is enough. " +
+  "Without a signal the reading goes on too.";
 // The rescue's answers to a line that is not ours, e.g. the AT text of a program that looks for modems.
 const STRAY = ["ERR syntax", "ERR too long"];
 const SWITCH_OFF_ON = "switch the scope off and on again, it then starts as usual";
@@ -127,11 +135,34 @@ class ConsoleLines {
     }
   }
 
+  // What arrived before a command is dropped.
+  async drop() {
+    this.text = "";
+    while ((await this.transport.receive(0)).length) { /* dropped */ }
+  }
+
+  // A query whose answer is 4 bytes of length, low byte first, then so many bytes: the text for the report. The answer of a query that failed is an
+  // empty line; null: none.
+  async askCounted(command, seconds) {
+    await this.drop();
+    let end = this.clock.now() + seconds, empty = false;
+    await this.send(command);
+    for (;;) {
+      const got = Uint8Array.from(this.text, (c) => c.charCodeAt(0));
+      if (this.text.startsWith("ERR ")) { if (this.text.includes("\n")) return this.text.trim(); } else if (got.length >= 4) {
+        const length = view(got).getUint32(0, true);
+        if (got.length >= 4 + length) return `${length} points, one signed byte each in hexadecimal, 25 for a division: ${toHex(got.subarray(4, 4 + length))}`;
+      } else if (!empty && /^\r?\n$/.test(this.text)) { empty = true; end = this.clock.now() + LINK.EMPTY_S; }
+      const left = end - this.clock.now();
+      if (left <= 0) return empty && got.length < 4 ? "no points" : got.length ? `cut off: ${toHex(got)}` : null;
+      this.text += String.fromCharCode(...await this.transport.receive(Math.min(left, RECEIVE_SLICE_S) * 1000));
+    }
+  }
+
   // One command and its answer, null for none within ANSWER_S. What arrived before is dropped; a held answer to a line of somebody else
   // comes first and is passed over, ours then has ANSWER_S again.
   async ask(command, prefixes = REPLY_PREFIXES) {
-    this.text = "";
-    while ((await this.transport.receive(0)).length) { /* dropped */ }
+    await this.drop();
     const end = this.clock.now() + START.ANSWER_S;
     await this.send(command);
     let line = await this.answer(end, prefixes);
@@ -146,18 +177,30 @@ class ConsoleLines {
 // The start of the answer to a line of askLink. A register is named in it, so an answer that comes late is not taken for the one of the next line.
 function linkAnswers(command) {
   const [word, register] = command.split(" ");
-  return [register === undefined ? {"FPGA?": "%FPGA ", "NOTE?": "NOTE "}[word] : `%REG ${Number(register).toString(16)} `, "ERR"];
+  return [register === undefined ? {"FPGA?": "%FPGA ", "NOTE?": "NOTE ", ACQ: "ACQ "}[word] : `%REG ${Number(register).toString(16)} `, "ERR"];
+}
+
+/* Whether the scope part of the app is "up", "starting" or "off"; null: the app does not say. ACQ tells up from the rest: it starts the acquisition, which
+   the loader ends anyway. NOTE? then names the fault of a link that is off. A key closes that note, so a link that stayed locked through the whole
+   watch (`locked`) while no samples come is off too: a start resets it. */
+async function scopePart(ask, locked) {
+  const answer = await ask("ACQ");
+  if (answer !== null && answer.startsWith("ACQ started")) return "up";
+  if (answer !== LINK.NO_SAMPLES) return null;
+  const note = await ask("NOTE?") ?? "";
+  return locked || LINK.FAULTS.some((fault) => note.includes(fault)) ? "off" : "starting";
 }
 
 /** What our app says about the link between the ADC and the FPGA, for report.txt: each line that was sent with its answer, unchanged; null on a
  *  board without that link. Asked before the take: the loader restarts the processor. transport, clock: as start; onRead(seconds): the
- *  reading begins and takes about so long. */
-async function askLink({transport, clock, onRead}) {
+ *  reading begins and takes about so long; onSignal(): the scope part is up, ask the user SIGNAL_QUESTION -> true: a signal is connected,
+ *  false: go on without one, null: there is nobody to ask. */
+async function askLink({transport, clock, onRead, onSignal}) {
   const lines = new ConsoleLines(transport, clock), told = [];
   const ask = async (command) => {
     let answer = null, second = null;
     try {
-      answer = await lines.ask(command, linkAnswers(command));
+      answer = LINK.SCREENS.includes(command) ? await lines.askCounted(command, LINK.SCREEN_S) : await lines.ask(command, linkAnswers(command));
       if (command === "FPGA?" && answer !== null) second = await lines.next(clock.now() + LINK.SECOND_LINE_S);
     } catch (err) { if (!(err instanceof LinkLost)) throw err; }
     told.push(`${command} -> ${answer ?? "no answer"}`, ...(second ? [second] : []));
@@ -169,10 +212,14 @@ async function askLink({transport, clock, onRead}) {
   onRead(LINK.WATCH_S);
   await ask("NOTE?");
   for (const register of LINK.FACTS) await ask(`REG? ${register}`);
-  const begin = clock.now();
+  const begin = clock.now(), status = `%REG ${LINK.STATUS.toString(16)} `;
+  let locked = true;
   for (let at = 0; at < LINK.WATCH_S && clock.now() < begin + LINK.WATCH_S; at += LINK.EVERY_S) {
     await clock.sleep(Math.max(0, begin + at - clock.now()));
-    for (const register of LINK.WATCHED) await ask(`REG? ${register}`);
+    for (const register of LINK.WATCHED) {
+      const answer = await ask(`REG? ${register}`);
+      if (register === LINK.STATUS) locked &&= answer !== null && answer.startsWith(status) && parseInt(answer.slice(status.length), 16) % 2 === 1;
+    }
   }
   try {
     await ask(`REG ${LINK.SNAP} 0`);
@@ -181,7 +228,13 @@ async function askLink({transport, clock, onRead}) {
       for (const register of LINK.LANES) await ask(`REG? ${register}`);
     }
   } finally { await ask(`REG ${LINK.PICK} 0`); }
-  return told;
+  const part = await scopePart(ask, locked);
+  if (part === "up") {
+    const signal = await onSignal();
+    told.push(`Signal on CH1: ${signal === null ? "nobody was asked" : signal ? "connected, says the user" : "none, says the user"}.`);
+    for (const query of LINK.SCREENS) await ask(query);
+  }
+  return [`State of the scope part: ${part ?? "not known"}.`, ...told];
 }
 
 // ---------------------------------------------------------------- the take
@@ -305,6 +358,6 @@ async function start(image, starter, {transport, clock, say, loader}) {
   return reachLoader({clock, say, loader});
 }
 
-return {START, IMAGE_HEADER, STARTERS, RESCUE_REFUSALS, checked, askLink, waitLoader, connectLoader, reachLoader, start};
+return {START, IMAGE_HEADER, STARTERS, RESCUE_REFUSALS, SIGNAL_QUESTION, checked, askLink, waitLoader, connectLoader, reachLoader, start};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLStart;

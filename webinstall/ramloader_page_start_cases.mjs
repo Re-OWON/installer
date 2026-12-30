@@ -51,16 +51,18 @@ test("start: a loader port that the browser lists says HELLO with no further cli
 // The fault: the first tester of the board with the ADC link sends a report that does not say what is wrong with it.
 test("start: on the board with the ADC link the app is asked about it before the take, the page says so, and report.txt holds the answers", async () => {
   const {rig, c, console, image} = await starterPage(STARTERS.app, {regs: {5: 0x0100}}), dir = new MemDir(), told = [], {onChange} = c;
-  c.onChange = (state) => { onChange(state); if (state.progress && state.progress.what === "link") told.push(state.progress.seconds); };
+  c.onChange = (state) => { onChange(state); if (state.progress && state.progress.what === "link") told.push(state.progress.seconds);
+    if (state.progress && state.progress.what === "signal") { told.push("signal"); queueMicrotask(() => c.answerSignal(false)); } };
   rig.serial.known = true;
   ok(await c.chooseRelease(releaseFile({loader: image})));
   ok(await rig.run(c.startLoader()));
-  assert.equal(told[0], 20);
+  same(told, [20, "signal"]);
   const {sent} = console.fake, take = sent.findIndex((line) => line.startsWith("RAMLOAD "));
-  same([sent[take - 1], sent.slice(take).some((line) => line.startsWith("REG"))], ["REG 226 0", false]);
+  same([sent[take - 1], sent.slice(take).some((line) => line.startsWith("REG"))], [":DATa:WAVe:SCReen:CH2?", false]);
   ok(await rig.run(c.backupFolder(dir)));
   const section = new TextDecoder().decode(dir.files.get("report.txt")).split("\nADC link: ")[1].trimEnd().split("\n").slice(1);
-  same(section.map((line) => line.split(" -> ")[0]), sent.slice(0, take));
+  same(section.filter((line) => line.includes(" -> ")).map((line) => line.split(" -> ")[0]), sent.slice(0, take));
+  same([section[0], section.at(-3)], ["State of the scope part: up.", "Signal on CH1: none, says the user."]);
 });
 
 test("start: a loader port that the browser lists 1 s after the old one vanished says HELLO with no further click", async () => {
