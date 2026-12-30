@@ -514,8 +514,8 @@ for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));
 /* The fault: once there is an image for a second board, the page sends the release of one board, or a restore image of the user's own, to the other
    one. The second board is of this test only; its tag exists with V3.0.1 on a third board. */
 test("install: with a second board only the release file for the board of the scope is written, and no file of the user's own", async () => {
-  RLSession.BOARDS.lvds = {HDS2102S_LS: 4};
-  try { await installWithTwoBoards(); } finally { delete RLSession.BOARDS.lvds; }
+  RLSession.BOARDS.lvds = {HDS2102S_LS: 4}; RLSession.ORIGINAL_IMAGES.lvds = ["62732C27"];           // the image of originalUnit
+  try { await installWithTwoBoards(); } finally { delete RLSession.BOARDS.lvds; delete RLSession.ORIGINAL_IMAGES.lvds; }
 });
 async function installWithTwoBoards() {
   const pageWith = async (version, board) => {
@@ -566,12 +566,12 @@ test("behind the update by our Scope.upp the backup tells the model: one with an
     ok(await rig.run(c.backupFolder(backup)));
     await chooseToInstall(c);
     if (stop) {
-      same([banner(c), RL.blockedBy(c.state, "install"), RL.displayAsked(c.state)], [stop, stop, false]);
+      same([banner(c), RL.blockedBy(c.state, "install"), RL.questionAsked(c.state)], [stop, stop, false]);
       ok(await rig.run(c.chooseOriginalFolder(backup)));
       ok(c.setRestoreConfirmed(true));
       assert.equal(banner(c), stop);
       await refusedBy(rig, c, stop);
-    } else assert.equal(RL.nextStep(c.state).id, "confirmDisplay");
+    } else assert.equal(RL.nextStep(c.state).id, "confirmQuestion");
   }
 });
 

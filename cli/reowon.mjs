@@ -25,7 +25,8 @@ const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
                or one that nothing can be installed on, also report.txt, and bootloader.bin when the bootloader is not
                known; these two do not hold the serial number
   restart      end the loader and start the app of the scope again; not with an unfinished bootloader or app
-  install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze] [--untested-display] [--dry]
+  install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze] [--untested-display]
+               [--unknown-original-image] [--dry]
                not for a scope whose board has no Re:OWON image yet: start and backup work there;
                the first install and every update: the bootloader, the app, the restore image for FPGA slot B and the image
                of FPGA slot A out of the release file; a bootloader that the scope has already is not written again; at
@@ -44,6 +45,8 @@ FILE           the release file REOWON.UPP; its loader must be the one that raml
                update by Scope.upp: the app of the original firmware comes from it
 --untested-display  install on a scope with a display kind that has not been tested on a real scope yet; without it
                install stops there before anything is written
+--unknown-original-image  install on a scope whose original FPGA image this installer does not know: the scope may have
+               another board; without it install stops there before anything is written
 --dry          of install: check the files and the backup, tell the display kind, open no port
 --help         this text`;
 
@@ -52,7 +55,9 @@ const ENDED = {[RLSession.ENDS.RESTARTED]: "The scope was restarted.", [RLSessio
 const EVERY_COMMAND = {port: {type: "string"}, record: {type: "string"}};
 const AREA_OPTIONS = {"fpga-b": "fpga_b", drive: "drive"};       // option of a file of its own -> area
 const TEXT = {type: "string"};
-const INSTALL_OPTIONS = {backup: TEXT, unfreeze: {type: "boolean"}, "untested-display": {type: "boolean"}, dry: {type: "boolean"}, ...Object.fromEntries(Object.keys(AREA_OPTIONS).map((name) => [name, TEXT]))};
+// What an install asks about -> the option that says yes to it.
+const GO_ON_OPTIONS = {[RLReport.ASKS.DISPLAY]: "untested-display", [RLReport.ASKS.IMAGE]: "unknown-original-image"};
+const INSTALL_OPTIONS = {backup: TEXT, unfreeze: {type: "boolean"}, ...Object.fromEntries(Object.values(GO_ON_OPTIONS).map((name) => [name, {type: "boolean"}])), dry: {type: "boolean"}, ...Object.fromEntries(Object.keys(AREA_OPTIONS).map((name) => [name, TEXT]))};
 const RESTORE_OPTIONS = {backup: TEXT, "owon-file": TEXT};
 
 function statusText(hello, status, image) {
@@ -80,16 +85,18 @@ async function installInput(options, path) {
     const part = files.findIndex((file) => file.area === area);
     if (part < 0) files.push(own); else files[part] = own;
   }
-  const {stop, display} = RLReport.installGate(backup, files.map((file) => file.board));
+  const {stop, display, questions} = RLReport.installGate(backup, files.map((file) => file.board));
   if (stop) throw new RLWire.Failure(stop);
-  requireTestedDisplay(display, options["untested-display"]);
+  console.log(display.text);
+  requireYes(questions.filter(({about}) => !options[GO_ON_OPTIONS[about]]));
   return {pin, backup, files};
 }
 
-function requireTestedDisplay(display, goOn) {
-  console.log(display.text);
-  if (!display.tested && !goOn) {
-    throw new RLWire.Failure(`${RLSession.UNTESTED_DISPLAY}: nothing was written. To install all the same, run the same command again with --untested-display.`);
+// Stops an install with all the `open` questions at once: those without their option.
+function requireYes(open) {
+  if (open.length) {
+    throw new RLWire.Failure(`${RLReport.askedText(open, ": nothing was written.")} To install all the same, run the same command again with ` +
+      `${open.map(({about}) => `--${GO_ON_OPTIONS[about]}`).join(" ")}.`);
   }
 }
 

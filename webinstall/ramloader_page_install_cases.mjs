@@ -451,9 +451,9 @@ async function displayOfType2(core) {
   const before = await asked(rig);
   blockedWith(await rig.run(c.install()), "This display kind has not been tested on a real scope yet");
   assert.deepEqual(await asked(rig), before);
-  assert.deepEqual([core.nextStep(c.state).id, core.nextControl(c.state)], ["confirmDisplay", "displayConfirm"]);
+  assert.deepEqual([core.nextStep(c.state).id, core.nextControl(c.state)], ["confirmQuestion", "questionConfirm"]);
   assert.equal(core.blockedBy(c.state, "restore"), "Choose the folder of the original backup first.", "the way back does not ask");
-  ok(c.setDisplayConfirmed(true));
+  ok(c.setQuestionConfirmed(true));
   ok(await rig.run(c.install()));
   assert.equal(c.state.ended, `Installed and read back: the bootloader, the app, FPGA slot B, FPGA slot A. ${SWITCHED_OFF} ${RESTORE_HINT}`);
 }
@@ -462,6 +462,22 @@ test("display: an install on a display of type 2 is asked about before the first
   await displayOfType2(RL);
 });
 test("display, a changed page: without the question its case fails", async () => {
-  const silent = changedCore("[!displayAsked(s) || s.displayConfirmed, CONFIRM_DISPLAY], ", "");
+  const silent = changedCore("[!questionAsked(s) || s.questionConfirmed, confirmFirst(s.gate?.questions ?? [])], ", "");
   await assert.rejects(displayOfType2(silent), (err) => err instanceof assert.AssertionError && err.actual[0] === true);
+});
+
+// The fault: an install on a scope whose original FPGA image nobody compared with ours, which may drive pins of another board, and nobody asked.
+test("original image: one that is not known is asked about before the first write, in one go with the display", async () => {
+  const rig = await originalUnit((internal, fpga) => { internal.set([0, 1], RL.DISPLAY_AT.type1); fpga[5000] ^= 1; }), c = controllerOn(rig);
+  ok(await rig.run(c.connect()));
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await chooseToInstall(c);
+  const before = await asked(rig), [display, image] = c.state.gate.questions.map(({text}) => text);
+  assert.equal(c.state.gate.questions.length, 2);
+  assert.equal(display, RL.UNTESTED_DISPLAY);
+  assert.match(image, /^This installer does not know the original FPGA image of this scope \(CRC-32 [0-9A-F]{8}\)/);
+  blockedWith(await rig.run(c.install()), `${display}. ${image}: confirm first`);
+  assert.deepEqual(await asked(rig), before);
+  ok(c.setQuestionConfirmed(true));
+  ok(await rig.run(c.install()));
 });

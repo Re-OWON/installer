@@ -13,7 +13,7 @@ const {noImageText, unreadText, OriginalUnfit, needsOwonFile, identityOf, owonAp
 const {
   BUSY, NOT_CONNECTED, LINK_LOST, STARTER_RUNS, NO_RELEASE, CHOOSE_AGAIN, START_FIRST, NOTHING_WRITTEN, START_AGAIN, SWITCH_OFF_START, NO_FOLDER, NO_IMAGE_SAVED, NO_IMAGE_CLOSED,
   FPGA_B_SWITCH, BOOT_UNFINISHED, BOOT_UNFINISHED_NOW, BOOT_CUT, WHEN_CUT, STILL_SILENT, ORIGINAL_FIRMWARE, NO_FIRMWARE, NO_APP_CHOSEN,
-  REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, CONFIRM_DISPLAY, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
+  REST_NOT_CHOSEN, NEW_BACKUP_THEN_REST, CHARGE_FIRST, BACKUP_SENTENCE, CONFIRM_RISK, confirmFirst, RESTORE_AGAIN, EITHER_AGAIN, EITHER_BACKUP,
   EITHER_CHOOSE, BOOT_NOT_WHOLE, RESTORE_LINK_LOST, RESTORE_LOST_BEFORE_BOOT, RESTORE_NOT_READ, RESTORE_NOT_READ_BEFORE_BOOT, RESTORE_RUNNING,
   RESTORE_NEXT, NO_OWON_FILE, installedText, END_TEXT, BOOT_THERE, NOT_RESTARTED,
 } = words;
@@ -31,7 +31,7 @@ const wayBackUnread = (s) => s.restore.begun && !s.flash && !s.afterCommit;
 const wayBackInBoot = (s) => wayBackUnread(s) && s.restore.bootBegun;
 const wayBackBeforeBoot = (s) => wayBackUnread(s) && !s.restore.bootBegun;
 const stillSilent = (s) => (s.afterCommit || wayBackInBoot(s)) && s.link === "lost" && s.connectFailed;
-const displayAsked = (s) => !!s.gate && !s.gate.stop && !s.gate.display.tested;          // the question of the install card; the way back never asks it
+const questionAsked = (s) => !!s.gate && !s.gate.stop && s.gate.questions.length > 0;          // the question of the install card; the way back never asks it
 // What the flash holds as it was read last (`s.flash`): a part of a firmware; then also a bootloader that may not start.
 const partOnly = (s) => !!s.flash && s.flash.boot !== "unknown" && wholeFirmware(s.flash) === null;
 const bootNotWhole = (s) => partOnly(s) && s.flash.boot === "none";
@@ -68,7 +68,7 @@ function gates(s) {
     backupDownload: [idle, online],
     loadFolder: [idle, online, folder],
     loadFiles: [idle, online],
-    chooseFile: [idle], chooseRelease: [idle], loadRelease: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle], setDisplayConfirmed: [idle],
+    chooseFile: [idle], chooseRelease: [idle], loadRelease: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle], setQuestionConfirmed: [idle],
     chooseOriginal: [idle], chooseOwonFile: [idle], setRestoreConfirmed: [idle], checkUpdate: [idle],
     restore: [idle, online, [!unknownFlash(s), unknownText(s)], [!s.flash?.unread, unreadText(s.flash?.unread)], [!s.afterCommit, BOOT_UNFINISHED],
       [!!s.restore.original, "Choose the folder of the original backup first."],
@@ -79,7 +79,7 @@ function gates(s) {
       [Object.keys(s.files).length > 0, NO_RELEASE],
       [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
       [!isSingle(s, "fpga_b") || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblem, s.fileProblem],
-      [!displayAsked(s) || s.displayConfirmed, CONFIRM_DISPLAY], [!s.files.boot || s.bootConfirmed, CONFIRM_RISK]],
+      [!questionAsked(s) || s.questionConfirmed, confirmFirst(s.gate?.questions ?? [])], [!s.files.boot || s.bootConfirmed, CONFIRM_RISK]],
   };
 }
 
@@ -166,7 +166,7 @@ function installStep(s) {
   }
   if (isSingle(s, "fpga_b") && !s.unfreeze) return step("switch", FPGA_B_SWITCH);
   if (s.fileProblem) return step("fixFiles", s.fileProblem);
-  if (displayAsked(s) && !s.displayConfirmed) return step("confirmDisplay", CONFIRM_DISPLAY);
+  if (questionAsked(s) && !s.questionConfirmed) return step("confirmQuestion", confirmFirst(s.gate?.questions ?? []));
   const press = s.batteryLow ? "press Install again" : "press Install";
   if (s.files.boot && !s.bootConfirmed) return step("confirmBoot", `Confirm the risk of writing the bootloader, then ${press}.`);
   if (s.batteryLow) return step("install", `Then ${press}.`);
@@ -222,9 +222,9 @@ const nextHeading = (s) => STOPS.includes(nextStep(s).id) ? "Stopped" : "Next st
 // A scope that this page installs nothing on, whatever file is chosen.
 const neverInstalls = (s) => unknownFlash(s) || noImage(s) || !!s.flash?.unread || !!s.gate?.stop || (!!stockStop(s) && s.stock.kind !== "older");
 
-// The control that the text of nextStep(s) names: an action of `gates` with a button, "confirm", "displayConfirm" or "restoreConfirm" (the box of a risk), "switch", or null.
+// The control that the text of nextStep(s) names: an action of `gates` with a button, "confirm", "questionConfirm" or "restoreConfirm" (the box of a risk), "switch", or null.
 const CONTROL_OF = {connect: "connect", chooseRelease: "chooseRelease", startLoader: "startLoader", loadFiles: "loadFiles", chooseFiles: "chooseRelease", chooseBoot: "chooseRelease",
-  switch: "switch", confirmBoot: "confirm", confirmDisplay: "displayConfirm", install: "install", restoreConfirm: "restoreConfirm", restore: "restore", chooseOriginal: "chooseOriginal",
+  switch: "switch", confirmBoot: "confirm", confirmQuestion: "questionConfirm", install: "install", restoreConfirm: "restoreConfirm", restore: "restore", chooseOriginal: "chooseOriginal",
   chooseOwonFile: "chooseOwonFile", update: "checkUpdate"};
 function nextControl(s) {
   const {id} = nextStep(s);
@@ -263,7 +263,7 @@ const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null};
    page loaded it itself; its loader is the pinned one), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that, or after a way back that was cut in its bootloader, got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed,
-   gate (what installGate says of the last proven backup and the chosen files, or null), displayConfirmed (the question about its display is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
+   gate (what installGate says of the last proven backup and the chosen files, or null), questionConfirmed (what the install asks is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for; "link": the link to the ADC is read; "signal": the user is asked for a signal on CH1; "curves": they are read), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    stock (the case of rl_stock.js that Connect found on a scope with the original firmware, or null), update ({name, text}: the answer to a file that was checked as OWON's update, or null),
@@ -288,7 +288,7 @@ class Controller {
     // The way back: the files of both backups ({files, where}), beside the original one OWON's file (`owonFile` {name, blob}, or null).
     this.original = this.present = null;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
-      unfreeze: false, bootConfirmed: false, gate: null, displayConfirmed: false, files: {}, unit: null, status: null, progress: null, message: null, error: null,
+      unfreeze: false, bootConfirmed: false, gate: null, questionConfirmed: false, files: {}, unit: null, status: null, progress: null, message: null, error: null,
       written: [], ended: null, fileProblem: null, stock: null, update: null, restore: {original: null, confirmed: false, begun: false, bootBegun: false}, flash: null};
   }
 
@@ -597,7 +597,7 @@ class Controller {
     if (this.state.backup === "proven") this.set({backup: "none"});
     await this.session.prove(crc);
     this.present = {files, where: `${where} of step 2`};
-    this.set({backup: "proven", displayConfirmed: false});
+    this.set({backup: "proven", questionConfirmed: false});
     this.judgeScope();
   }
 
@@ -678,7 +678,7 @@ class Controller {
 
   setUnfreeze(on) { return this.change("setUnfreeze", () => { this.set({unfreeze: !!on}); this.judge(); }); }
   setBootConfirmed(on) { return this.change("setBootConfirmed", () => this.set({bootConfirmed: !!on})); }
-  setDisplayConfirmed(on) { return this.change("setDisplayConfirmed", () => this.set({displayConfirmed: !!on})); }
+  setQuestionConfirmed(on) { return this.change("setQuestionConfirmed", () => this.set({questionConfirmed: !!on})); }
 
   // What is wrong with the chosen files, as far as the unit is known (its layout, its areas and its app address).
   judge() {
@@ -775,7 +775,7 @@ class Controller {
 return {
   ...wire, ...session, ...pageStart, ...pagePort,
   FILE_AREAS, RELEASE_AREAS, BACKUP_SENTENCE, NO_RELEASE, gates,
-  allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextHeading, nextControl, neverInstalls, singleFilesLine, isSingle, unfinishedText, displayAsked, Controller,
+  askedText: report.askedText, allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextHeading, nextControl, neverInstalls, singleFilesLine, isSingle, unfinishedText, questionAsked, Controller,
 };
 })(typeof module === "object" ? require("../common/rl_wire.js") : RLWire, typeof module === "object" ? require("../common/rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,

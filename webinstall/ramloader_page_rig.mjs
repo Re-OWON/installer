@@ -66,6 +66,14 @@ export const loaderPackageOf = (model) => (internal) => {
   internal.set(tagField(RLStock.MODELS.find((row) => row.model === model)?.tag ?? ""), RLSession.TAG_AT);
 };
 
+// The last 4 bytes, as a little-endian number, that give `head` and them the CRC-32 `crc`.
+function lastWordFor(RL, head, crc) {
+  let state = ~crc >>> 0;
+  for (let i = 0; i < 32; i++) state = (state >>> 31 ? ((state ^ 0xEDB88320) << 1 | 1) : state << 1) >>> 0;
+  return (state ^ ~RL.crc32(head)) >>> 0;
+}
+const ORIGINAL_IMAGE = {bytes: 742437, crc: 0x62732C27};             // rl_report.js FPGA_IMAGE_BYTES; ORIGINAL_IMAGES of rl_session.js, `parallel`
+
 export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: RL.KINDS, areas: RL.AREAS, bootWriteS: ORACLE.boot_write_s});
   unit.chips["internal.bin"][RL.DISPLAY_AT.type1] = 1;             // a display of type 1
@@ -73,6 +81,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   unit.chips["internal.bin"].set(tagField("V8.8.2"), RLSession.VERSION_AT);
   unit.chips["option.bin"].set([0x00, 0x02]);                      // a processor with 512 KB of flash
   const originalFpga = Buffer.from(unit.chips["fpga.bin"]);
+  originalFpga.writeUInt32LE(lastWordFor(RL, originalFpga.subarray(0, ORIGINAL_IMAGE.bytes - 4), ORIGINAL_IMAGE.crc), ORIGINAL_IMAGE.bytes - 4);
   withFpgaHeader(unit.chips["fpga.bin"]);            // a unit with our bootloader and app has our image in FPGA slot A, too: our whole firmware
 
   // ---------------------------------------------------------------- a Session straight on the unit (no streams, no timers)
@@ -298,20 +307,19 @@ export function makeHarness({RL, ORACLE, program, dir}) {
 
   /* A unit with the original firmware: a code of ORIGINAL.bytes with the CRC-32 the loader knows (the last word is solved for it, as in
      ramloader/src/tests_layout.rs with_original_crc), the vectors of its app, a blank page 0x0800C000, no marker and no record,
-     and an image that is not ours in FPGA slot A.
-     `change(internal)` alters the flash before the loader starts; `crc`: which bootloader it is, one that is not in RLRestore.ORIGINAL.codeCrcs
+     and in FPGA slot A bytes with the CRC-32 of the original image.
+     `change(internal, fpga)` alters the flash before the loader starts; `crc`: which bootloader it is, one that is not in RLRestore.ORIGINAL.codeCrcs
      is a bootloader that the loader does not know. */
   async function originalUnit(change = () => {}, crc = ORIGINAL.crc) {
     const ours = {...unit.chips}, internal = Buffer.from(ours["internal.bin"]), code = blob(ORIGINAL.bytes - 4, 71);
     withBytes(code, 0, [0, 0, 1, 0x20, 1, 1, 0, 8]);
-    let state = ~crc >>> 0;
-    for (let i = 0; i < 32; i++) state = (state >>> 31 ? ((state ^ 0xEDB88320) << 1 | 1) : state << 1) >>> 0;
     internal.fill(0xFF, 0, ORIGINAL.erasedTo);
     internal.set(code, 0);
-    internal.writeUInt32LE((state ^ ~RL.crc32(code)) >>> 0, code.length);
+    internal.writeUInt32LE(lastWordFor(RL, code, crc), code.length);
     internal.set([0, 0, 1, 0x20, 1, 0xC9, 0, 8], ORACLE.original_app_at);
-    change(internal);
-    Object.assign(unit.chips, {"internal.bin": internal, "fpga.bin": originalFpga});
+    const fpga = Buffer.from(originalFpga);
+    change(internal, fpga);
+    Object.assign(unit.chips, {"internal.bin": internal, "fpga.bin": fpga});
     try { return await newUnit(); } finally { Object.assign(unit.chips, ours); }
   }
 

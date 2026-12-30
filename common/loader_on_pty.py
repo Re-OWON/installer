@@ -158,15 +158,15 @@ def made_up_bootloader(n, seed):
     return bytes(data)
 
 
-def forged_crc_tail(prefix, target):
-    """The 4 bytes that, appended to `prefix`, give the whole the CRC-32 `target`. CRC-32 is affine over GF(2) in those bytes: the
+def forged_crc_tail(prefix, target, suffix=b""):
+    """The 4 bytes that, between `prefix` and `suffix`, give the whole the CRC-32 `target`. CRC-32 is affine over GF(2) in those bytes: the
     32 unit vectors make 32 columns, an XOR basis over them solves the 32 equations. A unit of the original layout needs flash whose
     first 0x8004 bytes have the CRC-32 of the original bootloader, and that bootloader's bytes are not in the repository."""
-    base = zlib.crc32(prefix + bytes(4))
+    base = zlib.crc32(prefix + bytes(4) + suffix)
     # (reduced column, the set of tail bits whose columns made it); insertion order
     basis = []
     for bit in range(32):
-        column, made = zlib.crc32(prefix + (1 << bit).to_bytes(4, "little")) ^ base, 1 << bit
+        column, made = zlib.crc32(prefix + (1 << bit).to_bytes(4, "little") + suffix) ^ base, 1 << bit
         for pivot, how in basis:
             if column ^ pivot < column:
                 column, made = column ^ pivot, made ^ how
@@ -206,6 +206,20 @@ def internal_flash(layout):
     return flash
 
 
+# rl_report.js FPGA_IMAGE_BYTES, and the original image of the board `parallel` in ORIGINAL_IMAGES of rl_session.js
+ORIGINAL_IMAGE_BYTES, ORIGINAL_IMAGE_CRC = 742437, 0x62732C27
+
+
+@functools.cache
+def fpga_flash(layout, original_crc=ORIGINAL_IMAGE_CRC):
+    """The used start of the FPGA flash, slot A: an image of ours, or made-up bytes with the CRC-32 `original_crc` over the length of an
+    original image. Erased behind the start: the program loads those bytes at once."""
+    if layout == "ours":
+        return made_up_fpga(0x30000, CHIP_BYTES["fpga.bin"])
+    data = random.Random(CHIP_BYTES["fpga.bin"]).randbytes(0x30000 - 4)
+    return data + forged_crc_tail(data, original_crc, b"\xFF" * (ORIGINAL_IMAGE_BYTES - 0x30000))
+
+
 # the size of the flash in KB, as an HDS307S tells it, then made-up bytes
 OPTION_BYTES = struct.pack("<H", CHIP_BYTES["internal.bin"] >> 10) + random.Random(3).randbytes(CHIP_BYTES["option.bin"] - 2)
 
@@ -220,7 +234,7 @@ class EngineUnit:
         self.battery_mv, self.chip_id = 4000, 0x0F300E04
         self.directory = tempfile.TemporaryDirectory(prefix="owon_unit.")
         self.process, self.end, self.changes, self.unfinished = None, None, [], set()
-        contents = {"internal.bin": internal_flash(layout), "option.bin": OPTION_BYTES}
+        contents = {"internal.bin": internal_flash(layout), "option.bin": OPTION_BYTES, "fpga.bin": fpga_flash(layout)}
         for name, size in CHIP_BYTES.items():
             # erased behind the start: the program loads those bytes at once
             data = contents.get(name) or random.Random(size).randbytes(0x30000)

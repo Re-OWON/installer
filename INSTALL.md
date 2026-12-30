@@ -30,6 +30,8 @@ The page and the tool do the same.
    If the screen stays dark or shows RESTORE MODE, switch the scope off and on.
 
 If the installer says that your kind of display has not been tested, nothing has been written yet, and you decide whether to go on.
+The same holds if it does not know the original FPGA image of your scope: the scope may then have another board, and a wrong FPGA image could
+damage it. You can send us `report.txt` out of the backup as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues) first.
 
 If it says that Re:OWON is not made for the board of your scope, or that the scope names no model tag, nothing has been written and the
 install stops there: a wrong FPGA image could damage the scope. Take the installer and the release file from the same release: it refuses another one.

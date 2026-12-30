@@ -590,6 +590,12 @@ async function verifyBackup(files, hello, where, expected = null, helps = null) 
 const BOARDS = {
   "parallel": {"HDS272SE_1": 8, "HDS272S_1": 8, "HDS272_1": 8, "HDS242S_1": 8, "HDS242_1": 8}
 };
+/* Board name -> the CRC-32 values of the original FPGA images (rl_report.js FPGA_IMAGE_BYTES of fpga.bin) that the pins of our image for the board
+   were checked against. One JSON object, too. */
+const ORIGINAL_IMAGES = {
+  "parallel": ["62732C27"],
+  "hds2102_ls": ["6B9C037A"]
+};
 // The only board that an image without a board name (a file of the user's own) is taken for.
 const UNNAMED_BOARD = "parallel";
 // Three texts in internal.bin, in the data that an install only reads: ASCII, ended by a zero. The version is that of the original firmware.
@@ -776,7 +782,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, fpgaUnread, sameChips, wholeBackup, verifyBackup,
-  BOARDS, hasImage, noImageText, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, ORIGINAL_IMAGES, boardOf, hasImage, noImageText, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

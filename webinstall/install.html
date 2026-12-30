@@ -134,7 +134,7 @@ const RLPage = (() => {
 
   // The card that holds the next step (a mark on a card, nothing is hidden).
   const CARD_OF = {connect: "connect", chooseRelease: "connect", startLoader: "connect", update: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "connect", switch: "install", fixFiles: "install",
-    chooseBoot: "connect", confirmBoot: "install", confirmDisplay: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore", chooseOriginal: "restore", chooseOwonFile: "restore"};
+    chooseBoot: "connect", confirmBoot: "install", confirmQuestion: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore", chooseOriginal: "restore", chooseOwonFile: "restore"};
   const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
     stale: "Out of date: the scope was written after this backup."};
   const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost", app: "Firmware runs", rescue: "Rescue mode", original: "Original firmware", started: "Loader started"};
@@ -258,9 +258,9 @@ const RLPage = (() => {
   function buildInstall() {
     const unfreeze = el("input", {type: "checkbox", id: "unfreeze", onchange: (e) => controller.setUnfreeze(e.target.checked)});
     const confirm = el("input", {type: "checkbox", id: "confirm-boot", onchange: (e) => controller.setBootConfirmed(e.target.checked)});
-    const displayConfirm = el("input", {type: "checkbox", id: "confirm-display", onchange: (e) => controller.setDisplayConfirmed(e.target.checked)});
+    const questionConfirm = el("input", {type: "checkbox", id: "confirm-question", onchange: (e) => controller.setQuestionConfirmed(e.target.checked)});
     const install = button("Install", "install", () => controller.install());
-    Object.assign(ui, {unfreeze, confirm, displayConfirm, install});
+    Object.assign(ui, {unfreeze, confirm, questionConfirm, install});
     const slotBSwitch = el("label", {class: "check", style: "grid-column: 1 / -1; margin: 0"}, unfreeze,
       el("span", {}, "Allow writing FPGA slot B. This file then takes the place of the restore image of the release file: leave this off unless you know that you need it."));
     return card("install", 3, "Install", el("div", {},
@@ -271,9 +271,9 @@ const RLPage = (() => {
       el("p", {class: "small when-closed", "data-id": "singleFiles"}),
       el("p", {class: "muted small", "data-id": "fileProblem"}),
       el("p", {"data-id": "display", hidden: ""}),
-      el("div", {"data-id": "displayQuestion", hidden: ""},
-        el("p", {}, `${RL.UNTESTED_DISPLAY}. Do you want to go on?`),
-        el("label", {class: "check"}, displayConfirm, el("span", {}, "Yes, install on this scope all the same."))),
+      el("div", {"data-id": "question", hidden: ""},
+        el("p", {"data-id": "questionText"}),
+        el("label", {class: "check"}, questionConfirm, el("span", {}, "Yes, install on this scope all the same."))),
       el("div", {"data-id": "risk", hidden: ""},
         el("p", {}, "The bootloader starts everything else. If the cable or the battery fails while it is written, the scope may not start again."),
         el("label", {class: "check"}, confirm, el("span", {}, RISK_UNDERSTOOD))),
@@ -411,12 +411,13 @@ const RLPage = (() => {
     set(text("singleFiles", card), single || ""); show(text("singleFiles", card), !!single);
   }
 
-  // The kind of the display is known from the proven backup; an untested one is asked about.
+  // The kind of the display is known from the proven backup; an untested one and an unknown original FPGA image are asked about.
   function drawDisplay(s) {
     const card = ui.cards.install, known = s.backup === "proven" && !!s.gate && !s.gate.stop;
     show(text("display", card), known); set(text("display", card), known ? s.gate.display.text : "");
-    show(text("displayQuestion", card), known && RL.displayAsked(s));
-    ui.displayConfirm.checked = s.displayConfirmed; ui.displayConfirm.disabled = !RL.allowedActions(s).setDisplayConfirmed;
+    const ask = known && RL.questionAsked(s);
+    show(text("question", card), ask); set(text("questionText", card), ask ? `${RL.askedText(s.gate.questions, ".")} Do you want to go on?` : "");
+    ui.questionConfirm.checked = s.questionConfirmed; ui.questionConfirm.disabled = !RL.allowedActions(s).setQuestionConfirmed;
   }
 
   function drawRestore(s) {
@@ -434,7 +435,7 @@ const RLPage = (() => {
 
   // The one filled control is the one that the next step names.
   function drawNext(s) {
-    const next = RL.nextControl(s), boxes = {chooseRelease: ui.rows.release.input, confirm: ui.confirm, displayConfirm: ui.displayConfirm, restoreConfirm: ui.restoreConfirm, switch: ui.unfreeze};
+    const next = RL.nextControl(s), boxes = {chooseRelease: ui.rows.release.input, confirm: ui.confirm, questionConfirm: ui.questionConfirm, restoreConfirm: ui.restoreConfirm, switch: ui.unfreeze};
     for (const {action, control} of ui.gated) control.dataset.next = String(action === next);
     for (const [name, control] of Object.entries(boxes)) control.dataset.next = String(name === next);
   }

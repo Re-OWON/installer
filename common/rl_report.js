@@ -15,6 +15,10 @@ const DRIVE_IDS = ["c22017", "c84017"], FPGA_FLASH_BYTES = 0x200000;
 const DRIVE_BYTES = 0x800000;                             // what a backup holds of a drive: ramloader/src/layout.rs, the area DRIVE
 const SEND_REPORT = "nothing was written. You can send us report.txt: see INSTALL.md.";
 const NOT_ASKED = "not asked in this run";
+// What an install asks about before its first write, and goes on with a yes.
+const ASKS = Object.freeze({DISPLAY: "display", IMAGE: "image"});
+const UNKNOWN_IMAGE = (crc) => `This installer does not know the original FPGA image of this scope (CRC-32 ${crc}), so the scope may have another board than the ones Re:OWON is made for`;
+const SEND_IMAGE = `If the backup has a ${REPORT_NAME}, you can send it to us: see INSTALL.md.`;
 const LINK_HEADING = "ADC link: each line that was sent and the answer of the scope. The numbers behind %REG are hexadecimal.";
 
 const crcText = (bytes) => hex8(crc32(bytes)).toUpperCase();
@@ -55,15 +59,32 @@ function chipReasons(manifest) {
     unread ? `${fpgaNotSaved(manifest, unread)} So ${SEND_REPORT}` : fits ? null : `The FPGA flash of this scope (ID ${fpga}) is too small or of unknown size: ${SEND_REPORT}`];
 }
 
+/* The CRC-32 of the original image in FPGA slot A of the backup when ORIGINAL_IMAGES does not list it for the board of the scope, else null: an image of
+   ours says nothing about the board, and without a board or an fpga.bin the install stops for that reason. */
+function unknownImage(files) {
+  const board = core.boardOf(core.tagOf(files["internal.bin"]));
+  if (board === null || !manifestOf(files).files["fpga.bin"]) return null;
+  const image = files["fpga.bin"].subarray(0, FPGA_IMAGE_BYTES), crc = crcText(image);
+  return core.isOwnFpgaImage(image) || (core.ORIGINAL_IMAGES[board] ?? []).includes(crc) ? null : crc;
+}
+
+function questionsOf(display, imageCrc) {
+  return [display.tested ? null : {about: ASKS.DISPLAY, text: core.UNTESTED_DISPLAY, help: ""},
+    imageCrc === null ? null : {about: ASKS.IMAGE, text: UNKNOWN_IMAGE(imageCrc), help: ` ${SEND_IMAGE}`}].filter(Boolean);
+}
+// All `questions` of an install as one text; `end`: how the last of them ends.
+const askedText = (questions, end) => `${questions.map(({text}) => text).join(". ")}${end}${questions.map(({help}) => help).join("")}`;
+
 /* Whether an install may write to the scope of the whole backup `files` (name -> bytes); it needs no scope. `boards`: as in boardRefusal of rl_session.js.
    The answer: reasons = why not, one sentence each, none: it may; stop = the same as one text, or null; noWayBack = why the way back is closed too, or
-   null; display = displayKind, whose question an install asks when there is no reason. */
+   null; display = displayKind; questions = what an install asks first when there is no reason, {about: one of ASKS, text, help}. */
 function installGate(files, boards) {
   const internal = files["internal.bin"], manifest = manifestOf(files), noWayBack = otherModel(internal);
   const bootloader = bootloaderUnknown(internal, manifest.areas) ? "The installer does not know the bootloader of this scope: nothing was written. " +
     `You can send us ${REPORT_NAME} and ${BOOTLOADER_NAME}: see INSTALL.md.` : null;
   const reasons = [noWayBack ?? core.boardRefusal(internal, boards), bootloader, ...chipReasons(manifest)].filter(Boolean);
-  return {reasons, stop: reasons.join(" ") || null, noWayBack, display: core.displayKind(internal)};
+  const display = core.displayKind(internal);
+  return {reasons, stop: reasons.join(" ") || null, noWayBack, display, questions: questionsOf(display, unknownImage(files))};
 }
 
 // The length of `bytes` without the erased bytes at its end.
@@ -75,7 +96,7 @@ function usedLength(bytes) {
 
 /* `files`: name -> bytes of a whole backup. `asked`: {idn, tag, version} of identifyStock, or null when this run did not start the loader from the
    original firmware (a page that was loaded again, a backup of its own), or {link} of our app: askLink of rl_start.js. `gate`: installGate of the files. */
-function reportText(files, asked, {reasons, display}) {
+function reportText(files, asked, {reasons, display, questions}) {
   const internal = files["internal.bin"], {model, tag} = identityOf(internal), manifest = manifestOf(files);
   const fpga = manifest.files["fpga.bin"] ? files["fpga.bin"].subarray(0, FPGA_IMAGE_BYTES) : null;       // a folder may hold a file of a broken backup
   const code = internal.subarray(0, ORIGINAL.codeBytes), known = !bootloaderUnknown(internal, manifest.areas);
@@ -94,7 +115,7 @@ function reportText(files, asked, {reasons, display}) {
     `FPGA flash ID: ${manifest.fpga_id_read === false ? "not read" : manifest.jedec_fpga}`,
     `FPGA image: ${fpga ? `CRC-32 ${crcText(fpga)} of the first ${fpga.length} bytes` : "not saved"}`,
     ...notSaved(files).filter((sentence) => !reasons.some((reason) => reason.startsWith(sentence))),
-    ...(reasons.length ? reasons.map((reason) => `Why nothing is installed: ${reason}`) : ["Nothing speaks against an install."]),
+    ...(reasons.length ? reasons.map((reason) => `Why nothing is installed: ${reason}`) : ["Nothing speaks against an install.", ...questions.map(({text}) => `An install stops once and asks first: ${text}.`)]),
     ...(asked?.link ? [LINK_HEADING, ...asked.link] : []),
   ].join("\n") + "\n";
 }
@@ -109,7 +130,7 @@ function reportFiles(layout, files, asked) {
   return [...bootloader, [REPORT_NAME, new TextEncoder().encode(reportText(files, asked, gate))]];
 }
 
-return {installGate, notSaved, reportFiles};
+return {ASKS, askedText, installGate, notSaved, reportFiles};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_restore.js") : RLRestore);
 if (typeof module === "object") module.exports = RLReport;

@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "package"))
 import flashmap  # noqa: E402
 from loader_start import START_CODE_BYTES  # noqa: E402
 from loader_on_pty import (  # noqa: E402
-    AREA_AT, CHIP_BYTES, DISPLAY_TYPE_AT, NODE, TAG_AT, TAG_BYTES, SHORT_AREAS, START_CODE_AT, TYPE_2, VERSION_AT, EngineUnit, LoaderOnPty, made_up_fpga, payload_of, running_image, wire, with_payload)
+    AREA_AT, CHIP_BYTES, DISPLAY_TYPE_AT, NODE, TAG_AT, TAG_BYTES, SHORT_AREAS, START_CODE_AT, TYPE_2, VERSION_AT, EngineUnit, LoaderOnPty, fpga_flash, made_up_fpga, payload_of, running_image, wire, with_payload)
 from reowon_rig import (  # noqa: E402
     LOADER, changed_tool, loader_image, pin_of, pinned_tool, release, tool_copy)
 
@@ -420,6 +420,31 @@ def test_the_board_case_sees_an_install_that_does_not_stop():
     raise AssertionError("not seen: an install on a scope of another board that does not stop")
 
 
+def install_on_an_unknown_image(tool=None):
+    """The fault: our FPGA image on a scope with another original image than the one it was checked against, which may have another board."""
+    for display, flags in (b"", ["--unknown-original-image"]), (TYPE_2, ["--untested-display", "--unknown-original-image"]):
+        unit = EngineUnit("original")
+        unit.put("fpga_a", 5000, bytes([unit.bytes_of("fpga_a", 5000, 1)[0] ^ 1]))
+        unit.put("cal", DISPLAY_TYPE_AT, display)
+        with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
+            (upp, parts), backup = release(tmp), new_backup(loader, tmp)
+            crc = "%08X" % zlib.crc32(unit.bytes_of("fpga_a", 0, 742437))                                  # rl_report.js FPGA_IMAGE_BYTES
+            image = "This installer does not know the original FPGA image of this scope (CRC-32 %s), so the scope may have another board" % crc
+            with open(os.path.join(backup, "report.txt"), encoding="utf-8") as f:
+                assert "An install stops once and asks first: " + image in f.read()
+            asked, before = len(loader.kinds), flash_of(unit)
+            run = reowon(loader, "install", upp, "--backup", backup, tool=tool)
+            one_sentence(run, image, ": nothing was written.", "again with %s." % " ".join(flags), *["This display kind has not been tested"] * (len(flags) - 1))
+            assert len(loader.kinds) == asked and flash_of(unit) == before, loader.kinds[asked:]
+            run = reowon(loader, "install", upp, "--backup", backup, *flags, tool=tool)
+            assert (run.returncode, run.stderr) == (0, ""), run.stderr
+            holds(unit, parts)
+
+
+def test_install_stops_on_an_unknown_original_image_until_it_is_told_to_go_on():
+    install_on_an_unknown_image()
+
+
 OWN_BOARD = '"HDS242_1": 8}'          # the end of BOARDS in rl_session.js
 BOARD_CASES = [   # the tag and the version of the scope, the board of the release file, whether --fpga-b gives an image, the answer (None: it goes on)
     (b"HDS2102S_LS", b"V4.7.1", "lvds", False, None),
@@ -458,8 +483,22 @@ def test_an_image_goes_only_to_the_board_it_is_for_once_there_are_two():
                 assert (run.returncode, run.stderr, len(loader.kinds)) == (1, sentence + "\n", asked), (tag, version, board, run.stderr)
 
 
+def test_each_board_knows_its_own_original_image_only():
+    """The fault: the original image of another board passes, or that of the own board is asked about. The row of BOARDS is of this test only."""
+    with changed_tool("rl_session.js", OWN_BOARD, OWN_BOARD + ', "hds2102_ls": {"HDS2102S_LS": 4}', running_image()) as tool:
+        for crc, code in (0x6B9C037A, 0), (0x62732C27, 1):
+            unit = EngineUnit("original")
+            unit.put("fpga_a", 0, fpga_flash("original", crc))
+            for at, text in (TAG_AT, b"HDS2102S_LS"), (VERSION_AT, b"V4.7.1"):
+                unit.put("cal", at, text.ljust(TAG_BYTES, b"\0"))
+            with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
+                (upp, _), backup = release(tmp, board="hds2102_ls"), new_backup(loader, tmp, tool)
+                run = reowon(loader, "install", upp, "--backup", backup, "--dry", tool=tool)
+                assert run.returncode == code and ("(CRC-32 62732C27)" in run.stderr) == bool(code), run.stderr
+
+
 def test_the_display_case_sees_an_install_that_does_not_stop():
-    with changed_tool("reowon.mjs", "if (!display.tested && !goOn)", "if (false)", running_image()) as tool:
+    with changed_tool("reowon.mjs", "if (open.length)", "if (false)", running_image()) as tool:
         try:
             install_on_a_display_of_type_2(tool)
         except AssertionError as err:
