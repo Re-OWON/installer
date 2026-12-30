@@ -594,7 +594,8 @@ const BOARDS = {
    were checked against. One JSON object, too. */
 const ORIGINAL_IMAGES = {
   "parallel": ["62732C27"],
-  "hds2102_ls": ["6B9C037A"]
+  "hds2102_ls": ["6B9C037A"],
+  "hds2202_ls": ["1A8279E0"]
 };
 // The only board that an image without a board name (a file of the user's own) is taken for.
 const UNNAMED_BOARD = "parallel";

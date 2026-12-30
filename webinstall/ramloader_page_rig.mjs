@@ -73,6 +73,10 @@ function lastWordFor(RL, head, crc) {
   return (state ^ ~RL.crc32(head)) >>> 0;
 }
 const ORIGINAL_IMAGE = {bytes: 742437, crc: 0x62732C27};             // rl_report.js FPGA_IMAGE_BYTES; ORIGINAL_IMAGES of rl_session.js, `parallel`
+// Changes the FPGA flash `fpga` so that an original image at its start has the CRC-32 `crc`.
+export const setOriginalImage = (RL, fpga, crc) => {
+  fpga.writeUInt32LE(lastWordFor(RL, fpga.subarray(0, ORIGINAL_IMAGE.bytes - 4), crc), ORIGINAL_IMAGE.bytes - 4);
+};
 
 export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: RL.KINDS, areas: RL.AREAS, bootWriteS: ORACLE.boot_write_s});
@@ -81,7 +85,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   unit.chips["internal.bin"].set(tagField("V8.8.2"), RLSession.VERSION_AT);
   unit.chips["option.bin"].set([0x00, 0x02]);                      // a processor with 512 KB of flash
   const originalFpga = Buffer.from(unit.chips["fpga.bin"]);
-  originalFpga.writeUInt32LE(lastWordFor(RL, originalFpga.subarray(0, ORIGINAL_IMAGE.bytes - 4), ORIGINAL_IMAGE.crc), ORIGINAL_IMAGE.bytes - 4);
+  setOriginalImage(RL, originalFpga, ORIGINAL_IMAGE.crc);
   withFpgaHeader(unit.chips["fpga.bin"]);            // a unit with our bootloader and app has our image in FPGA slot A, too: our whole firmware
 
   // ---------------------------------------------------------------- a Session straight on the unit (no streams, no timers)

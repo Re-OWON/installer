@@ -8,8 +8,8 @@ import RL from "./rl_page_state.js";
 import RLRestore from "../common/rl_restore.js";
 import RLSession from "../common/rl_session.js";
 import RLStart from "../common/rl_start.js";
-import {blob, fpgaBlob, tagField} from "./ramloader_page_rig.mjs";
-import {SLOT_A, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
+import {blob, fpgaBlob, hex, setOriginalImage, tagField} from "./ramloader_page_rig.mjs";
+import {SLOT_A, bytesOf, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
   bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore, owonCore, loaderPackageOf} from "./ramloader_page_harness.mjs";
 
 const {STARTERS} = RLStart;
@@ -517,20 +517,33 @@ test("install: with a second board only the release file for the board of the sc
   RLSession.BOARDS.lvds = {HDS2102S_LS: 4}; RLSession.ORIGINAL_IMAGES.lvds = ["62732C27"];           // the image of originalUnit
   try { await installWithTwoBoards(); } finally { delete RLSession.BOARDS.lvds; delete RLSession.ORIGINAL_IMAGES.lvds; }
 });
+// The page behind the backup of a scope with this model tag, version and FPGA flash.
+async function pageOfScope(tag, version, changeFpga = () => {}) {
+  const rig = await originalUnit((internal, fpga) => {
+    internal.set(tagField(tag), RLSession.TAG_AT);
+    internal.set(tagField(version), RLSession.VERSION_AT);
+    changeFpga(fpga);
+  });
+  const c = pageOn(rig, RL);
+  ok(await rig.run(c.connect()));
+  ok(await rig.run(c.backupFolder(folder("now"))));
+  return {rig, c};
+}
+async function chooseBoard(c, board) {
+  ok(await c.chooseRelease(releaseFile({board})));
+  ok(c.setBootConfirmed(true));
+}
+async function refused({rig, c}, words) {
+  const sent = rig.written.length, answer = await rig.run(c.install());
+  same([answer.ok, answer.blocked, answer.text.includes(words)], [false, true, true], answer.text);
+  same([writes(rig), rig.written.length], [0, sent]);
+}
 async function installWithTwoBoards() {
   const pageWith = async (version, board) => {
-    const rig = await originalUnit((internal) => { internal.set(tagField("HDS2102S_LS"), RLSession.TAG_AT); internal.set(tagField(version), RLSession.VERSION_AT); });
-    const c = pageOn(rig, RL);
-    ok(await rig.run(c.connect()));
-    ok(await rig.run(c.backupFolder(folder("now"))));
-    same(c.state.gate.stop === null, version === "V4.7.1");
-    if (board) { ok(await c.chooseRelease(releaseFile({board}))); ok(c.setBootConfirmed(true)); }
-    return {rig, c};
-  };
-  const refused = async ({rig, c}, words) => {
-    const sent = rig.written.length, answer = await rig.run(c.install());
-    same([answer.ok, answer.blocked, answer.text.includes(words)], [false, true, true], answer.text);
-    same([writes(rig), rig.written.length], [0, sent]);
+    const page = await pageOfScope("HDS2102S_LS", version);
+    same(page.c.state.gate.stop === null, version === "V4.7.1");
+    await chooseBoard(page.c, board);
+    return page;
   };
   await refused(await pageWith("V3.0.1", "lvds"), "original firmware V3.0.1");
   await refused(await pageWith("V4.7.1", "parallel"), "the release file is for another board");
@@ -543,6 +556,37 @@ async function installWithTwoBoards() {
   await refused(good, "A file of your own does not say");
   ok(c.removeFile("fpga_b"));
   same(c.state.gate.stop, null);
+}
+
+/* The fault: an HDS2202S, HDS2202 or HDS3202S gets the image of another board or not the one of its own, or another scope gets theirs.
+   The rows of BOARDS are of this test only. */
+test("install: the models with the board hds2202_ls take the release file of that board only, and no other scope takes it", async () => {
+  const {BOARDS} = RLSession, before = {...BOARDS};
+  Object.assign(BOARDS, {hds2102_ls: {HDS2102S_LS: 4}, hds2202_ls: {HDS2202S_LS: 2, HDS2202_LS: 2, HDS2202SE_LS: 2}});
+  try { await installOnHds2202(); } finally { for (const board of Object.keys(BOARDS)) delete BOARDS[board]; Object.assign(BOARDS, before); }
+});
+async function installOnHds2202() {
+  const OTHER = "the release file is for another board", image = fpgaBlob(20000, 96);
+  const scope = (tag, version, crc) => pageOfScope(tag, version, (fpga) => setOriginalImage(RL, fpga, crc));
+  for (const tag of ["HDS2202S_LS", "HDS2202_LS", "HDS2202SE_LS"]) {
+    const page = await scope(tag, "V2.5.1", 0x1A8279E0), {rig, c} = page;
+    same([c.state.gate.stop, c.state.gate.questions], [null, []]);
+    for (const board of ["parallel", "hds2102_ls"]) {
+      await chooseBoard(c, board);
+      await refused(page, OTHER);
+    }
+    ok(await c.chooseRelease(releaseFile({board: "hds2202_ls", fpga_a: image})));
+    ok(c.setBootConfirmed(true));
+    ok(await rig.run(c.install()));
+    same(await bytesOf("fpga_a", 0, image.length), hex(image));
+  }
+  for (const [tag, version, crc] of [["HDS2102S_LS", "V4.7.1", 0x6B9C037A], ["HDS272SE_1", "V8.8.2", 0x62732C27]]) {
+    const page = await scope(tag, version, crc);
+    await chooseBoard(page.c, "hds2202_ls");
+    await refused(page, OTHER);
+    const {questions} = (await scope("HDS2202S_LS", "V2.5.1", crc)).c.state.gate;       // the original image of that scope is not one of this board
+    same([questions.length, /does not know the original FPGA image/.test(questions[0]?.text)], [1, true]);
+  }
 }
 
 test("connect: a loader that runs from the flash in the place of the app is not called the original firmware", async () => {
