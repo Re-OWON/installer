@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn every_setting_is_read_and_a_missing_one_keeps_its_default() {
         let text = "battery_mv = 3400\nchip_id = 0xAB\n\nimage = changed\ncut = 7 half\n\
-            commit_fault = 3\npage_fault = 0x0800C800";
+            commit_fault = 3\npage_fault = 0x08010000";
         let cut = Some(Cut { operation: 7, torn: Torn::Half });
         let expected = Settings {
             battery_mv: Some(3400),
@@ -119,7 +119,7 @@ mod tests {
             image: ImageBytes::Changed,
             cut,
             commit_fault: Some(3),
-            page_fault: Some(0x0800_C800),
+            page_fault: Some(0x0801_0000),
         };
         assert_eq!(Settings::parse(text), Ok(expected));
         let no_reading = Settings { battery_mv: None, ..Settings::default() };

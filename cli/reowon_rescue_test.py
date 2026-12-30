@@ -23,17 +23,17 @@ sys.path.insert(0, os.path.join(HERE, "..", "firmware", "toolchain", "package"))
 import upp  # noqa: E402
 from loader_start import START_CODE_BYTES  # noqa: E402
 from loader_on_pty import (  # noqa: E402
-    NODE, ORIGINAL_APP_AT, RECORD_AT, EngineUnit, build_program, forged_crc_tail, kind_code, payload_of, running_image, wire)
+    NODE, ORIGINAL_APP_AT, RECORD_AT, EngineUnit, build_program, flashmap, forged_crc_tail, kind_code, payload_of, running_image, wire)
 from reowon_restore_test import HEAD, RecordingLoader  # noqa: E402
 from reowon_rig import LOADER, pin_of, pinned_tool, tool_copy  # noqa: E402
 
 APP_BYTES, APP_CRC = 458684, 0x42DB5015            # rl_rescue.js ORIGINAL_APP; the bytes here are made up
 APP_START = 0x6800
 BOOTLOADER_BYTES = ORIGINAL_APP_AT                 # bootloader.bin of rl_report.js
-LAST_STEP_PAGE = "0x0800D800"                        # ramloader/README.md: one of the 12 pages from 0x0800C800, which the last step writes
+LAST_STEP_PAGE = flashmap.ORIGINAL_APP_BASE + 2 * flashmap.PAGE_BYTES           # ramloader/README.md: the last step writes the first 12 pages of the app
 STAYS_ON = "The original app is only partly written, and the scope would not start again: do not switch it off and do not unplug it. "
 LOADER_WHOLE = "The original app is not back yet. The loader is still whole in the flash: the scope may be switched off, and it then starts the loader again. "
-NOT_TAKEN = "The flash did not take the data at address 0x0800d800: the area stays unfinished, write it again. "
+NOT_TAKEN = f"The flash did not take the data at address 0x{LAST_STEP_PAGE:08x}: the area stays unfinished, write it again. "
 ON_USB = "Leave it on USB power and run the same command again."
 RESCUED = "The original app is back in the scope, and its CRC-32 is right. The loader is no longer in the flash. Switch the scope off and on: it starts the original firmware.\n"
 
