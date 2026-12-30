@@ -2,7 +2,8 @@
 //! power cut at every flash operation, and each refusal of the flag, the range, the CRC, the
 //! vectors and a page 0 without a bootloader. Its bootloader, the last stream, is in `boot`; the
 //! refusals all three streams share are in `refusals`, a layout that is not ours in `foreign`, a
-//! page 0 with a cut erase in `torn`, one a COMMIT left in `torn_commit`.
+//! page 0 with a cut erase in `torn`, one a COMMIT left in `torn_commit`,
+//! one with our marker and no reset vector in `torn_end`.
 
 use super::double::{Fake, LOADER_IMAGE, OpKind, Torn, zlib};
 use super::tests::{Bytes, app_image, check, pattern, prove, ready, write};
@@ -17,6 +18,7 @@ mod foreign;
 mod refusals;
 mod torn;
 mod torn_commit;
+mod torn_end;
 
 type Loader = Engine<'static, Fake>;
 type Answer = Result<Stage, (Reason, u32)>;

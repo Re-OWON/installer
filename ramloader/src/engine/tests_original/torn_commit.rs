@@ -16,7 +16,7 @@ const PAGE_LEN: usize = PAGE as usize;
 const DONE: Answer = Ok(Stage::Done);
 
 /// A backup whose page 0 is full of code; the pages behind it hold few words, as in `Backup::new`.
-fn full_page_0() -> Backup {
+pub(super) fn full_page_0() -> Backup {
     let mut backup = Backup::new();
     let end = ORIGINAL_CODE_BYTES as usize;
     let mut code = backup.boot[..end - 4].to_vec();
@@ -26,7 +26,7 @@ fn full_page_0() -> Backup {
 }
 
 /// A unit with its original firmware, all as the backup has it.
-fn original(backup: &Backup) -> Loader {
+pub(super) fn original(backup: &Backup) -> Loader {
     let mut device = Fake::new();
     device.set_up_erased(FLASH_BASE);
     device.set_up_bytes(Space::Internal, FLASH_BASE, &backup.boot).unwrap();
@@ -57,7 +57,7 @@ fn install(eng: &mut Loader, own: &[u8], app: &[u8]) -> Answer {
 }
 
 /// The operations of a whole COMMIT that erase page 0.
-fn page_0_erases(before: &mut Loader, own: &[u8]) -> [usize; 2] {
+pub(super) fn page_0_erases(before: &mut Loader, own: &[u8]) -> [usize; 2] {
     let mut whole = restarted(before);
     replace(&mut whole, own);
     let ops = &whole.device_mut().ops;
@@ -67,7 +67,7 @@ fn page_0_erases(before: &mut Loader, own: &[u8]) -> [usize; 2] {
 }
 
 /// The unit after the power went at an operation of the COMMIT.
-fn cut_at(before: &mut Loader, own: &[u8], at: usize, torn: Torn) -> Loader {
+pub(super) fn cut_at(before: &mut Loader, own: &[u8], at: usize, torn: Torn) -> Loader {
     let mut eng = restarted(before);
     eng.device_mut().cut = Some((at, torn));
     replace(&mut eng, own);
@@ -118,7 +118,7 @@ fn a_page_0_a_cut_erase_of_a_commit_left_takes_the_install_again_and_the_way_bac
 }
 
 /// A bootloader of ours with few words a page, so a test can cut every operation.
-fn sparse_bootloader() -> Bytes {
+pub(super) fn sparse_bootloader() -> Bytes {
     let mut own = bootloader(3 * PAGE - 98, 9);
     let vectors_and_marker = 0x48;
     for (at, byte) in own.iter_mut().enumerate().skip(vectors_and_marker) {
@@ -207,7 +207,7 @@ fn sign_page(backup: &Backup) -> Bytes {
     internal(&mut cut_at(&mut before, &own, first, Torn::Before), SIGN_PAGE, PAGE_LEN)
 }
 
-fn set_sign_page(eng: &mut Loader, page: &[u8]) {
+pub(super) fn set_sign_page(eng: &mut Loader, page: &[u8]) {
     eng.device_mut().set_up_erased(SIGN_PAGE);
     eng.device_mut().set_up_bytes(Space::Internal, SIGN_PAGE, page).unwrap();
     eng.device_mut().ops.clear();

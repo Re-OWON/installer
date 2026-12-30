@@ -207,6 +207,37 @@ fn a_cut_at_every_operation_leaves_nothing_that_starts_only_inside_the_two_page_
     assert!(counts.iter().all(|count| *count > 0), "{counts:?}");
 }
 
+/// Our marker is in page 0 long before its reset vector: a unit that starts nothing, has no app of
+/// ours and counts as our layout. The same install goes on from there, also when nothing else of
+/// page 0 but its vectors is missing.
+#[test]
+fn a_cut_at_every_word_of_the_last_page_0_takes_the_same_commit_again() {
+    let img = bootloader(2 * PAGE - 98, 7);
+    let before = original_unit(APP_VECTORS);
+    let mut whole = loader(before.persisted());
+    replace(&mut whole, &img);
+    let ops = whole.device_mut().ops.clone();
+    let last = ops.iter().rposition(|op| op.kind == OpKind::Erase).unwrap();
+    assert_eq!((ops[last].addr, ops.len() - last), (FLASH_BASE, 1 + PAGE as usize / 4));
+    let mut marker_alone = 0;
+    for at in last..ops.len() {
+        // a cut after an operation is the one before the next; after the last one all is written
+        for torn in [Torn::Before, Torn::Half] {
+            let mut device = before.persisted();
+            device.cut = Some((at, torn));
+            let mut eng = loader(device);
+            replace(&mut eng, &img);
+            let mut eng = loader(eng.device_mut().persisted());
+            marker_alone += u32::from(is_ours(&**eng.device_mut()));
+            replace(&mut eng, &img);
+            assert!(holds_bootloader(&mut eng, &img), "{at} {torn:?}");
+            let same = eng.device_mut().same_outside_the_bootloader(whole.device_mut());
+            assert!(same, "{at} {torn:?}");
+        }
+    }
+    assert!(marker_alone > 0);
+}
+
 /// The app starts after the cut, and a loader started from it recognises the page 0 it left.
 #[test]
 fn a_loader_started_after_a_cut_finishes_the_write() {

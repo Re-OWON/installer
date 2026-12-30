@@ -12,7 +12,7 @@ use crate::bootwrite::{BOOTLOADER_MAX, stack_pointer_ok};
 use crate::crc;
 use crate::flash::{BootFlash, FlashFault};
 use crate::formats::{self, Layout};
-use crate::layout::{self, APP_BASE, FLASH_BASE, Grant, PAGE, Space};
+use crate::layout::{self, APP_BASE, APP_MAX, FLASH_BASE, Grant, PAGE, Space};
 use crate::protocol::{Area, Chunk, Progress, Reason, Reply, Stage};
 use crate::swap;
 
@@ -124,11 +124,20 @@ impl<D: Device> Engine<'_, D> {
         self.stream = None;
     }
 
+    /// Whose way COMMIT and its write take. A cut in the last write of page 0 over the original
+    /// bootloader leaves our marker there without a reset vector: the layout counts as ours, but
+    /// the app that can start is the original one, as the sign tells.
+    fn layout_to_replace(&mut self) -> Layout {
+        let (chip, _) = self.device.boot_parts();
+        let sign_stands = app_start::page_0(chip).is_some_and(|start| sign::stands(chip, &start));
+        if sign_stands && starts_nothing(chip) { Layout::Original } else { self.found_layout() }
+    }
+
     /// Page 0 starts the app while the write runs, so a cut leaves a unit that starts: the app must
     /// be valid by its record on our layout, have the vectors of an app on the original one. There
     /// the write needs a page for its sign too, and erases no bytes of anybody else for it.
     fn may_replace(&mut self) -> Result<(), Refuse> {
-        let layout = self.found_layout();
+        let layout = self.layout_to_replace();
         let (chip, _) = self.device.boot_parts();
         let app_starts = match layout {
             Layout::Ours => formats::valid_app(chip).is_some(),
@@ -195,7 +204,7 @@ impl<D: Device> Engine<'_, D> {
     /// Write the image in RAM. Over the original bootloader the sign comes first: until our app is
     /// written it tells a page 0 torn by a power cut from a foreign bootloader.
     fn write_bootloader(&mut self) -> Result<(), FlashFault> {
-        let ours = self.ours();
+        let layout = self.layout_to_replace();
         let (chip, image) = self.device.boot_parts();
         // `swap` begins with an interim page 0 whatever the flash holds
         let equal =
@@ -203,12 +212,14 @@ impl<D: Device> Engine<'_, D> {
         if equal {
             return Ok(());
         }
-        let start = if ours {
+        let start = if layout == Layout::Ours {
             None
         } else {
             // COMMIT saw the vectors of this app, and no request since could change them
             let start = app_start::page_0(chip).ok_or(FlashFault)?;
             sign::put(&mut self.device, &start).map_err(|_| FlashFault)?;
+            // a marker in page 0 goes with its first erase; after a fault COMMIT comes this way again
+            self.ours = Some(false);
             Some(start)
         };
         let (chip, image) = self.device.boot_parts();
@@ -238,6 +249,13 @@ fn app_vectors(chip: &impl BootFlash) -> [u32; 2] {
 /// compared with the vectors of the app too.
 pub(super) fn bootloader_starts(chip: &impl BootFlash) -> bool {
     swap::bootloader_starts(chip) && !swap::begun(chip, app_vectors(chip))
+}
+
+/// A reset starts neither a bootloader nor the app of our layout: page 0 has no whole reset vector.
+fn starts_nothing(chip: &impl BootFlash) -> bool {
+    let app = app_vectors(chip);
+    let starts_app = swap::begun(chip, app) && formats::vectors_ok(app[0], app[1], APP_MAX);
+    !swap::bootloader_starts(chip) && !starts_app
 }
 
 /// The word at an offset of the image in RAM; erased behind the buffer, as the flash is there.
