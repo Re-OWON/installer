@@ -17,6 +17,7 @@ use crate::formats::{ORIGINAL_APP_BYTES, ORIGINAL_APP_CRC};
 use crate::image_header::{LEN, START_CODE_BYTES};
 use crate::layout::{PAGE, Space};
 use crate::protocol::{Area, OwnCopy, Reason};
+use core::ops::Range;
 
 /// The pages that can hold the copy: `BOOT_BUFFER` and the free half of the window buffer hold
 /// their new content. `link.x` refuses a longer image.
@@ -129,28 +130,40 @@ impl<D: Device> Engine<'_, D> {
 
     /// Write the page at `page` of the app and compare it; one that holds its content stays.
     fn head_page(&mut self, page: u32) -> Result<(), Refuse> {
+        let whole = page..page + PAGE;
         for _ in 0..TRIES {
-            if self.head_page_holds(page) {
+            if self.head_holds(whole.clone()) {
                 return Ok(());
             }
             self.device.kick();
             let _ = self.erase_and_program(page); // judged by what the page holds then
         }
-        let took = self.head_page_holds(page);
+        let took = self.head_holds(whole);
         if took { Ok(()) } else { Err(refuse(Reason::FlashFault, ORIGINAL_APP_BASE + page)) }
     }
 
-    fn head_page_holds(&mut self, page: u32) -> bool {
-        (page..page + PAGE).step_by(4).all(|at| {
+    /// The flash holds these bytes of the app.
+    fn head_holds(&mut self, bytes: Range<u32>) -> bool {
+        bytes.step_by(4).all(|at| {
             let new = self.head_word(at);
             self.device.boot_parts().0.word(ORIGINAL_APP_BASE + at) == new
         })
     }
 
+    /// The first two words go last, and only over a rest that reads back right: in the first page
+    /// they are the vectors, all that the bootloader looks at before it starts the app.
     fn erase_and_program(&mut self, page: u32) -> Result<(), FlashFault> {
         self.device.erase(Space::Internal, ORIGINAL_APP_BASE + page)?;
-        let vectors = page..page + 8;
-        for at in (vectors.end..page + PAGE).step_by(4).chain(vectors.step_by(4)) {
+        let rest = page + 8..page + PAGE;
+        self.program_head(rest.clone())?;
+        if !self.head_holds(rest) {
+            return Err(FlashFault);
+        }
+        self.program_head(page..page + 8)
+    }
+
+    fn program_head(&mut self, bytes: Range<u32>) -> Result<(), FlashFault> {
+        for at in bytes.step_by(4) {
             let word = self.head_word(at);
             if word != u32::MAX {
                 let address = ORIGINAL_APP_BASE + at;

@@ -6,9 +6,8 @@ extern crate std;
 
 use super::double::{Fake, OpKind, zlib};
 use super::own_copy::HEAD;
-use super::sign::SIGN_PAGE;
-use super::{BootParts, Engine, LoaderImage};
-use crate::app_start::{self, ORIGINAL_APP_BASE};
+use super::{Engine, LoaderImage};
+use crate::app_start::ORIGINAL_APP_BASE;
 use crate::formats::{
     ORIGINAL_APP_BYTES, ORIGINAL_APP_CRC, ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS,
 };
@@ -313,20 +312,13 @@ fn the_repeat_of_the_last_step_needs_no_battery_and_no_proof() {
     }
 }
 
-/// The first page of the app holds its vectors and a bad word, and the page below still has the
-/// sign of a bootloader write for that app. Taken for the way back, the repeat would be refused,
-/// and the scope is lost with its power.
+/// The bootloader starts whatever stands behind good vectors: with a wrong word there the next
+/// power-on would run a damaged app.
 #[test]
-fn the_repeat_is_not_taken_for_the_way_back_of_a_bootloader_write() {
+fn no_vectors_stand_before_a_wrong_word_in_the_first_page() {
     let ((copy, image), app) = (own_copy(), original_app());
-    let sign = app_start::page_0(scope(&app).boot_parts().0).unwrap();
-    let mut fake = scope(&copy);
-    fake.set_up_erased(SIGN_PAGE);
-    let sign = sign.map(u32::to_le_bytes).concat();
-    fake.set_up_bytes(Space::Internal, SIGN_PAGE, &sign).unwrap();
-    let mut unit = stopped_in_the_last_step(fake.persisted(), image, &app, 0);
-    assert!(app_area(&mut unit)[..8] == app[..8], "the vectors stand");
-    unit.device_mut().battery_mv = Some(3000);
+    let mut unit = stopped_in_the_last_step(scope(&copy), image, &app, 0);
+    assert_eq!(app_area(&mut unit)[..8], [0xFF; 8], "the vectors are erased");
     assert_eq!(state(&mut unit), Some(OwnCopy::Begun));
     check_and_write(&mut unit, &app).unwrap();
     assert!(app_area(&mut unit) == app && state(&mut unit).is_none());

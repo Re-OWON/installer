@@ -327,7 +327,8 @@ such a scope would keep the loader for ever. One write is open there, and `own_c
   the host: from the last page to the first, in the first one the reset vector last. Pages behind the app are not touched.
 - A power cut before the last step starts the loader again, and the rule still holds. From the first erase of the last step to its last word
   nothing starts, whatever the order: the copy is broken and the app is not whole. The page of the vectors goes last, so the start
-  code switches the scope off and no half of an app runs.
+  code switches the scope off and no half of an app runs. The two vector words are written only when the rest of their page reads back
+  right, so a word the flash took wrong without an error leaves a page that starts nothing, and own_copy is 2.
 - **The host waits 3 minutes for the reply to the last piece.** The loader answers nothing on USB until the last step ends. The step is 12
   pages with up to 5 tries each, so at most 60 tries. The driver waits up to 1000 ms for an erase and as long for each word
   (`BUSY_TIMEOUT_MS` in `src/fmc.rs`), and the first operation that fails ends the try: at most one slow erase and one word that times
@@ -452,7 +453,8 @@ drivers were replaced in parts built side by side: "alone" is a part on the stat
 | FPGA slot B with its jump record, a reason for a busy bus | 22472 | 2104 |
 | install or way back again after a power cut that left our marker and no reset vector, image of `ramloader.pin` | 23104 | 1472 |
 | the original app over the loader's own copy | 24404 | 172 |
-| a part of a sign of another app is taken, one reader for the words of a buffer (present) | 24272 | 304 |
+| a part of a sign of another app is taken, one reader for the words of a buffer | 24272 | 304 |
+| the vectors of the original app only over a page that reads back right (present) | 24276 | 300 |
 
 The start code of an update file (128 B) and the image must fit the 24 KB the loader replaces as one: a link assert
 refuses an image above 24,448 bytes.
