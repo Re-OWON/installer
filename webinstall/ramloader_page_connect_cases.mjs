@@ -6,7 +6,7 @@ import {unhex, hex, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {plain, raises, DATE, sessionOn, fresh, test, same, webPort, webSession, PIECE, bytesOf, controllerOn, unreadable, ok, bootPage,
   blockedWith, unit, MemDir, newUnit, DRIVE, ORACLE} from "./ramloader_page_harness.mjs";
 
-// ---- wire: the example frames of ramloader/README.md, the times, REOWON.UPP
+// ---- wire: the example frames of ramloader/README.md, the times, the update file of a release
 test("documented frames: HELLO and READ byte for byte, and read back by the FrameReader", () => {
   const hello = unhex("D5A5524C01" + "0201" + "0100" + "01" + "6FBDCC1F");
   same(RL.encode(RL.KINDS.HELLO, 0x0102, Uint8Array.of(1)), hello);

@@ -20,11 +20,11 @@ must be high before the start code copies the loader.
 
 Usage: ramloader_e2e_tool.py ELF DUMP BOOTLOADER APP [--from-update-file] [--after-cut] [--update-app APP2] [--round-trip | --made-backup] [--fault NAME]
   ELF: cargo build --release --bin hds307s-ramloader in ramloader (any build: nothing here knows an address of it)
-  DUMP: the 512 KB internal flash of a unit with the original firmware; BOOTLOADER, APP: the files to install (APP may be a REOWON.UPP).
+  DUMP: the 512 KB internal flash of a unit with the original firmware; BOOTLOADER, APP: the files to install (APP may be the update file of a release).
        The release file is made of the image of this ELF, BOOTLOADER, APP and two made-up FPGA
        images; the tool is a copy of the one beside this script with the pin of this ELF. ramloader.pin is neither read nor written.
   --from-update-file: see above. Not with --round-trip: the way back needs the app of OWON's file, which this flash does not hold.
-  --update-app APP2: the app of the update (a REOWON.UPP or the image itself), another one than APP. Not with --fault.
+  --update-app APP2: the app of the update (the update file of a release or the image itself), another one than APP. Not with --fault.
   --made-backup: the short run: this script writes the backup of the start (that of --update-app too), the tool runs `status` and `install`.
        A short APP makes it shorter still.
   --fault NAME: one planted fault (FAULTS); PASS = exactly the step the fault belongs to FAILs.
@@ -483,7 +483,7 @@ def way_back(bed, first, dump, fault):
 
 
 def app_bytes(path):
-    """The app out of `path`: a REOWON.UPP or the image itself."""
+    """The app out of `path`: the update file of a release or the image itself."""
     with open(path, "rb") as f:
         blob = f.read()
     fmt = reowon_rig.update_file

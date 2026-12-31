@@ -2,7 +2,7 @@
 """The Web Serial page of the RAM loader (install.html) under node: its core (the files that its script tags name) runs against the
 engine of the loader (the program ramloader-host, built here) through a fake navigator.serial, a virtual clock and a fake backup folder
 (ramloader_page_test.mjs, ramloader_page_harness.mjs and the ramloader_page_*_cases.mjs).
-This wrapper holds what only Python can say (the oracle, a temporary file for the node run): the format of REOWON.UPP, files of it built by
+This wrapper holds what only Python can say (the oracle, a temporary file for the node run): the format of the update file, files of it built by
 update_file.py, and the pin of the program. Without node the test FAILS (it never skips).
 Reads: install.html and its core files, the modules named. Writes: a temporary directory (oracle, page, chip files) and the build of
 ramloader-host in ramloader/target. Opens no port. Exit: 0 PASS, 1 FAIL, 97 refused on a machine that is not the build host (heavy_guard.py).

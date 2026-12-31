@@ -6,9 +6,9 @@ A release has one file for each board. Look up your model:
 
 | model | original firmware before the first install | release file |
 |---|---|---|
-| HDS307S, HDS272S, HDS272, HDS242S, HDS242 | V8.8.2 | `REOWON-HDS307S-HDS272-HDS242.UPP` |
-| HDS2102S, HDS2102, HDS310S | V4.7.1 | `REOWON-HDS2102-HDS310S.UPP` |
-| HDS2202S, HDS2202, HDS3202S | V2.5.1 | `REOWON-HDS2202-HDS3202S.UPP` |
+| HDS307S, HDS272S, HDS272, HDS242S, HDS242 | V8.8.2 | `reowon-hds307s-update-….upp` |
+| HDS2102S, HDS2102, HDS310S | V4.7.1 | `reowon-hds2102_ls-update-….upp` |
+| HDS2202S, HDS2202, HDS3202S | V2.5.1 | `reowon-hds2202_ls-update-….upp` |
 
 - HDS2102S, HDS2102 and HDS310S: at most 125 MSa/s for each channel with both on, 250 MSa/s with one on. A signal above 62.5 MHz, with one channel on above 125 MHz, shows a wrong, lower frequency.
 - HDS2202S, HDS2202 and HDS3202S: at most 125 MSa/s, with one channel on too. A signal above 62.5 MHz shows a wrong, lower frequency.
@@ -48,14 +48,14 @@ If it says that there is no Re:OWON image for the board of your scope, or that t
 install stops there: a wrong FPGA image could damage the scope. It also refuses the release file for another board.
 Take the installer and the release file from the same release: it refuses another one.
 
-A `REOWON-*.UPP` that you copy to the scope's drive is not installed.
+A `reowon-…-update-….upp` that you copy to the scope's drive is not installed.
 
 ## Last way: the loader as an update file
 
 For an HDS307S, HDS272S, HDS272, HDS242S or HDS242, if "Start the loader" fails, the PC does not find the scope, or you cannot update an older
 V8 to V8.8.2. Simulated, not run on a scope. It replaces the original app **without a backup of it**: first get OWON's update file for your model
 from https://en.owon.com.cn/download.html and keep it, the way back needs it (tool: `--owon-file`).
-Take `Scope-<model>.upp` from the [release](https://github.com/Re-OWON/firmware/releases). On the scope: System key, F4, USB: MSC. Copy the file to
+Take `reowon-hds307s-starter_<model>-….upp` from the [release](https://github.com/Re-OWON/firmware/releases). On the scope: System key, F4, USB: MSC. Copy the file to
 the drive as `Scope.upp`. Then System key, System, 1/2, Upgrade. After the update do "Install or update" from step 3; on the page press "Connect" first.
 
 ## Your scope is not in the table above
