@@ -597,11 +597,11 @@ const ORIGINAL_IMAGES = {
   "hds2102_ls": ["6B9C037A"],
   "hds2202_ls": ["1A8279E0"]
 };
-/* Board name -> the name of its update file in a release, with the models it is for, as a sentence for the user names it: the page loads the file
-   that the manifest of the release names. */
-const RELEASE_FILES = ofEachBoard((row) => row.release_file);
-/* The release file in a sentence for the user of the page or the tool. `board`: the board of the scope, or null while no backup names its model. */
-const releaseFileOf = (board) => (board === null ? "the release file for your model" : `the release file ${RELEASE_FILES[board]}`);
+// Board name -> the names on the cases of its scopes, as a sentence lists them.
+const MODEL_NAMES = ofEachBoard(({models}) => models.map(({model}) => model).join(", ").replace(/, ([^,]*)$/, " or $1"));
+/* The release file in a sentence for the user of the page or the tool. `board`: the board of the scope, or null while no backup names its model.
+   The start of the name is that of toolchain/package/file_names.py; the models are in the names of 0.1.2 and older, so the sentence fits those too. */
+const releaseFileOf = (board) => (board === null ? "the release file for your model" : `the release file for the ${MODEL_NAMES[board]} (reowon-${board}-update-….upp)`);
 /* The board that the word in an update file or a manifest of a release names: the releases up to 0.1.2 call the board `hds307s` "parallel". Every reader
    of such a word asks here, so BOARDS and what is compared with it have the one name. */
 const boardNamed = (word) => (word === "parallel" ? "hds307s" : word);
@@ -790,7 +790,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, fpgaUnread, sameChips, wholeBackup, verifyBackup,
-  BOARDS, ORIGINAL_IMAGES, RELEASE_FILES, releaseFileOf, boardNamed, boardOf, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, ORIGINAL_IMAGES, releaseFileOf, boardNamed, boardOf, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_boards.js") : RLBoards);

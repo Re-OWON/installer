@@ -7,8 +7,6 @@ const RLBoards = {
  "unnamed_board": "hds307s",
  "boards": {
   "hds307s": {
-   "fpga": "hds307s",
-   "release_file": "REOWON-HDS307S-HDS272-HDS242.UPP",
    "update_version": "V8.8.2",
    "models": [
     {"model": "HDS307S", "tag": "HDS272SE_1", "tried": true},
@@ -19,8 +17,6 @@ const RLBoards = {
    ]
   },
   "hds2102_ls": {
-   "fpga": "hds2102_ls",
-   "release_file": "REOWON-HDS2102-HDS310S.UPP",
    "update_version": "V4.7.1",
    "models": [
     {"model": "HDS2102S", "tag": "HDS2102S_LS", "tried": false},
@@ -29,8 +25,6 @@ const RLBoards = {
    ]
   },
   "hds2202_ls": {
-   "fpga": "hds2202_ls",
-   "release_file": "REOWON-HDS2202-HDS3202S.UPP",
    "update_version": "V2.5.1",
    "models": [
     {"model": "HDS2202S", "tag": "HDS2202S_LS", "tried": false},
