@@ -9,7 +9,7 @@ To use it, read [INSTALL.md](INSTALL.md).
 - `common/`: what the page and the tool share, also [the start from the original firmware V8.8.2](https://re-owon.github.io/firmware/reverse-engineering/stock-ram-launch/).
 - `ramloader/`: the program that both start in the memory of the scope (Rust); its protocol is in `ramloader/README.md`.
 - `agreement/`: tests that the loader and the firmware agree.
-- `webinstall/site_make.py` puts the page together for https://re-owon.github.io/installer/; `.github/workflows/page.yml` checks every change and publishes the page from `main`.
+- `webinstall/site_make.py` puts the page together for https://re-owon.github.io/installer/; `.github/workflows/page.yml` checks every change and publishes the page when you start it by hand.
 - `firmware/`: the firmware sources. How an install works inside: `docs/developer/17-dualboot-mcu.md` there.
 
 ## Build and test
@@ -20,6 +20,9 @@ You also need rustup, Python 3, Node.js 20 or newer, the binutils for arm-none-e
     (cd ramloader && cargo build --release)     # the loader
     python3 -I check.py                         # the checks that GitHub runs
 
-To change something: make a branch, open a pull request, merge it when `check` is green. The page then goes out from `main`.
+To change something: make a branch, open a pull request, merge it when `check` is green. That does not change the live page.
+
+To publish the page of `main`: on GitHub open Actions, choose the workflow Page, click Run workflow, keep the branch `main`, and click Run workflow.
+The page loads the newest release of the firmware, so make that release first.
 
 License: GPL-3.0-or-later, see [LICENSE](LICENSE).
