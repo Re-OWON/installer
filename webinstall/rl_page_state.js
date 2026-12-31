@@ -284,10 +284,6 @@ class Controller {
     this.slotBPart = null;
     // bootTry: the bootloader file of the running install; `found` = the unit had that bootloader already.
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
-    // The chip id of the unit whose FPGA slot A this page wrote and whose install has not ended since; null: none.
-    this.slotAWrittenOn = null;
-    // The chip id of the unit that this page met with the original firmware and that was not switched off by the loader since; null: none.
-    this.originalOn = null;
     // The answers of the program from which this page started the loader (identifyStock, or {link} of askLink), for report.txt; null: none.
     this.asked = null;
     // The way back: the files of both backups ({files, where}), beside the original one OWON's file (`owonFile` {name, blob}, or null).
@@ -460,9 +456,6 @@ class Controller {
       throw err;
     }
     this.set({board: null, started: null});
-    const {chipId} = this.session.hello;                       // an install may have begun in a session that was lost
-    this.session.slotAWritten = this.slotAWrittenOn === chipId;
-    if (this.session.beganOnOriginal) this.originalOn = chipId; else this.session.beganOnOriginal = this.originalOn === chipId;
     if (this.state.afterCommit && this.pendingBoot) {          // the bootloader may be half written: that is looked at before anything else
       this.set({link: "connected", unit: describeUnit(this.session)});
       this.judge();
@@ -539,8 +532,6 @@ class Controller {
       return;
     }
     const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing, {proven: this.state.backup === "proven", loads: !!this.web, board: this.state.board}) : END_TEXT[end];
-    if (end !== null && end !== ENDS.NO_ANSWER && this.session.slotAWritten) this.slotAWrittenOn = null;     // without an answer the loader may still run
-    if (end === ENDS.SWITCHED_OFF) this.originalOn = null;
     const then = [found && BOOT_THERE, last, !missing && restoreModeHint(this.state.written, end)].filter(Boolean).join(" ");
     this.end(installedText(this.state.written.map((w) => w.area), then));
     if (missing) { this.set({unwritten: missing === "app" ? "app" : null}); return this.judge(); }
@@ -775,7 +766,6 @@ class Controller {
   areaWritten(item) {
     const {area} = item;
     if (area === "boot") return;
-    if (area === "fpga_a") this.slotAWrittenOn = this.session.hello.chipId;
     if (area === "fpga_b") this.slotBPart = null;
     this.dropFile(area);
     this.set({written: [...this.state.written, item], files: {...this.state.files}, ...(area === "app" ? {backup: "stale"} : {})});

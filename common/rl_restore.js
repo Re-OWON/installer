@@ -4,7 +4,7 @@
    two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, sha256Hex, view, Failure, Refused, ORIGINAL_FLAG} = wire;
-const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, sameChips, wholeBackup, verifyBackup, fpgaUnread, tagOf, textAt, MODEL_AT, MODEL_BYTES, boardRefusal} = core;
+const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, slotHolds, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, sameChips, wholeBackup, verifyBackup, fpgaUnread, tagOf, textAt, MODEL_AT, MODEL_BYTES, boardRefusal} = core;
 
 /* Offsets in internal.bin. codeBytes, codeCrcs: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
@@ -200,8 +200,7 @@ function unitState({layout, unfinished, bootCodeCrc, ownApp, appHead, appBase, s
   const boot = ORIGINAL.codeCrcs.includes(bootCodeCrc) ? "original" : layout === "ours" ? "ours" : layout === "unknown" ? "unknown" : "none";
   const behind = open("boot", boot) === "original" ? "loader" : "none";       // no other bootloader starts it
   const app = ownApp ? "ours" : holdsLoaderPackage(appHead) ? behind : startsApp(appHead, appBase, ORIGINAL.recordAt - ORIGINAL.appAt) ? "original" : "none";
-  const slot = !slotHead ? "unread" : slotHead.subarray(FPGA_HELD.AT).every((byte) => byte === 0xFF) ? "none" : isOwnFpgaImage(slotHead) ? "ours" : "original";
-  return {fpga_a: slotHead ? open("fpga_a", slot) : slot, app: open("app", app), boot: open("boot", boot)};
+  return {fpga_a: slotHead ? open("fpga_a", slotHolds(slotHead)) : "unread", app: open("app", app), boot: open("boot", boot)};
 }
 
 // "ours" or "original" when all three parts are of that firmware (a slot that is not read says nothing), "loader" for a scope whose program is our loader, else null.

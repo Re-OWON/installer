@@ -39,7 +39,8 @@ The steps have the numbers of the cards on the page.
    It does not hold the serial number. The other files do: keep them for yourself.
 3. **Install.** This takes a few minutes. The PC shows the progress, the scope does not.
    Page: tick the box about the risk and press "Install". Tool: `node cli/reowon.mjs install FILE --backup DIR`
-   After the first install the scope switches itself off: press the power key. After an update it restarts by itself.
+   After the first install the scope switches itself off: press the power key. After an update it restarts by itself; if an earlier try was
+   cut short, it may switch itself off here too.
    If the screen stays dark or shows RESTORE MODE, switch the scope off and on.
 
 If the installer says that your kind of display has not been tested, nothing has been written yet, and you decide whether to go on.

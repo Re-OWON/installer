@@ -144,6 +144,7 @@ class Unit:
         if layout == "ours":                                                # our bootloader and a valid app: COMMIT asks for both
             flash[MARKER_AT:MARKER_AT + len(MARKER)] = MARKER
             struct.pack_into("<II", flash, APP_AT, RAM_END, flashmap.APP_BASE + 0x101)
+            self.memory["spi1"][0x20:0x24], self.memory["spi1"][0x38:0x40] = b"\xCC\x55\xAA\x33", b"\xC3\x00\x00\x06\x00\x00\x00\x01"   # an image of ours in slot A
             flash[RECORD_AT:RECORD_AT + 12] = app_record(4 * PAGE, zlib.crc32(flash[APP_AT:APP_AT + 4 * PAGE]))
         elif layout == "original":
             flash[ORIGINAL_CODE_BYTES - 4:ORIGINAL_CODE_BYTES] = forged_crc_tail(bytes(flash[:ORIGINAL_CODE_BYTES - 4]), ORIGINAL_CODE_CRCS[0])

@@ -89,7 +89,7 @@ test("boot: COMMIT, the loader writes alone, STATUS at the deadline of the write
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
   assert.ok(port.now() - t0 >= ORACLE.boot_write_s);
   same(BOOT_COUNTS(await unit.query("executed"), before), [1, 1, 1, 0]);
-  same(await session.endUpdate(), {end: "restarted", missing: null});
+  same(await session.endUpdate(RL.ENDS.RESTARTED), {end: "restarted", missing: null});
   assert.equal((await unit.query("executed")).RESET, 1);
   assert.equal(await unit.query("gone"), true);
   assert.ok(session.commitDeadline() > ORACLE.boot_write_s && ORACLE.boot_write_s > RL.replyDeadlineS());

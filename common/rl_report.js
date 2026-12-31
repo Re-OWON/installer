@@ -61,16 +61,19 @@ function chipReasons(manifest) {
 }
 
 /* The CRC-32 of the original image in FPGA slot A of the backup when ORIGINAL_IMAGES does not list it for the board of the scope, else null: an image of
-   ours says nothing about the board, and without a board or an fpga.bin the install stops for that reason. An install writes the bootloader before the
-   slot: once that is no longer the original one, the question was answered, and slot A may hold a part of our image after a power cut. */
+   ours says nothing about the board, and without a board or an fpga.bin the install stops for that reason. */
 function unknownImage(files) {
   const internal = files["internal.bin"], board = core.boardOf(core.tagOf(internal));
-  if (board === null || !holdsOriginalCode(internal) || !manifestOf(files).files["fpga.bin"]) return null;
+  if (board === null || !manifestOf(files).files["fpga.bin"]) return null;
   const image = files["fpga.bin"].subarray(0, FPGA_IMAGE_BYTES), crc = crcText(image);
   return core.isOwnFpgaImage(image) || (core.ORIGINAL_IMAGES[board] ?? []).includes(crc) ? null : crc;
 }
 
-function questionsOf(display, imageCrc) {
+/* An install writes the bootloader first: once that is no longer the original one in the backup, the questions were answered, and FPGA slot A may hold a
+   part of our image after a power cut. */
+function questionsOf(files, display) {
+  if (!holdsOriginalCode(files["internal.bin"])) return [];
+  const imageCrc = unknownImage(files);
   return [display.tested ? null : {about: ASKS.DISPLAY, text: core.UNTESTED_DISPLAY, help: ""},
     imageCrc === null ? null : {about: ASKS.IMAGE, text: UNKNOWN_IMAGE(imageCrc), help: ` ${SEND_IMAGE}`}].filter(Boolean);
 }
@@ -86,7 +89,7 @@ function installGate(files, boards) {
     `You can send us ${REPORT_NAME} and ${BOOTLOADER_NAME}: see INSTALL.md.` : null;
   const reasons = [noWayBack ?? core.boardRefusal(internal, boards), bootloader, ...chipReasons(manifest)].filter(Boolean);
   const display = core.displayKind(internal);
-  return {reasons, stop: reasons.join(" ") || null, noWayBack, display, questions: questionsOf(display, unknownImage(files))};
+  return {reasons, stop: reasons.join(" ") || null, noWayBack, display, questions: questionsOf(files, display)};
 }
 
 // The length of `bytes` without the erased bytes at its end.

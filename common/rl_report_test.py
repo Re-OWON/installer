@@ -19,7 +19,7 @@ SERIAL_AT, SERIAL_BYTES = 0x7D828, 20                    # rl_restore.js SCOPE_N
 MADE_UP_SERIAL = b"SN12345678"
 CASES = r"""
 const assert = require("node:assert/strict"), fs = require("node:fs"), [dir, folder, real] = process.argv.slice(1);
-const {installGate, reportFiles} = require(dir + "/rl_report.js"), {AREAS} = require(dir + "/rl_wire.js"), {ORIGINAL} = require(dir + "/rl_restore.js");
+const {installGate, reportFiles} = require(dir + "/rl_report.js"), {AREAS} = require(dir + "/rl_wire.js"), {ORIGINAL} = require(dir + "/rl_restore.js"), {DISPLAY_AT} = require(dir + "/rl_session.js");
 const [ours, original] = ["ours", "original"].map((name) => new Uint8Array(fs.readFileSync(`${folder}/${name}.bin`)));
 const GOOD = {jedec_drive: "c22017", jedec_fpga: "c84015"}, SERIAL = [0x7D828, 20];
 
@@ -65,6 +65,9 @@ check("begun install", "original", backup(strange(original), BOOT), [], REPORT);
 const asksForImage = (internal) => installGate(backup(internal, BOOT), []).questions.some(({about}) => about === "image");
 assert.deepEqual([original, strange(original)].map(asksForImage), [true, false], "the question for an unknown image, before and in an install");
 check("our own bootloader", "ours", backup(ours, ALL), [], []);
+// the owner looks at Re:OWON on that display already, so an update that stops and asks guards nothing
+const asksForDisplay = (internal) => { const type2 = internal.slice(); type2.set([0, 1], DISPLAY_AT.type1); return installGate(backup(type2, ALL), []).questions.some(({about}) => about === "display"); };
+assert.deepEqual([original, ours].map(asksForDisplay), [true, false], "the question for an untried display, before the first install and at an update");
 check("our firmware on a board without the ADC link", "ours", backup(ours, ALL), [], [], {link: null});
 const LINK = {link: ["REG? 5 -> %REG 5 100", "REG? 6 -> no answer"]};
 assert.ok(check("our firmware with the ADC link", "ours", backup(ours, ALL), [], REPORT, LINK).split("\nADC link: ")[1].endsWith(`\n${LINK.link.join("\n")}\n`));

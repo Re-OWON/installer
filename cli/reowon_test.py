@@ -564,20 +564,20 @@ def test_the_display_case_sees_an_install_that_does_not_stop():
     raise AssertionError("not seen: an install on an untested display that does not stop")
 
 
-def installed_again(loader, tmp, tool=None):
+def installed_again(loader, tmp, tool=None, first=False):
     """The install of the release file with a new backup on a unit with our layout, which must end well; gives what it told and what the
-    loader wrote."""
+    loader wrote. `first`: it finishes a first install, so the scope is switched off."""
     (upp, parts), backup = release(tmp), new_backup(loader, tmp, tool)
     run = reowon(loader, "install", upp, "--backup", backup, tool=tool)
     assert (run.returncode, run.stderr) == (0, ""), (run.returncode, run.stderr)
-    assert run.stdout.endswith(NEW_IMAGE) and "undefined" not in run.stdout, run.stdout
+    assert run.stdout.endswith(SWITCHED_OFF if first else NEW_IMAGE) and "undefined" not in run.stdout, run.stdout
     holds(loader.unit, parts)
-    assert (loader.kinds.count("OFF"), loader.kinds.count("RESET")) == (0, 1) and not loader.unit.unfinished, loader.unit.unfinished
+    assert (loader.kinds.count("OFF"), loader.kinds.count("RESET")) == ((1, 0) if first else (0, 1)) and not loader.unit.unfinished, loader.kinds
     return run.stdout, loader.order
 
 
 def not_written_again(told, log, parts):
-    assert log == [*REST, ("RESET", "")], log
+    assert log[:-1] == REST and log[-1][0] in ("OFF", "RESET"), log                 # installed_again judges which of the two
     assert told.count(ALREADY_THERE % zlib.crc32(parts["boot"])) == 1 and "to the bootloader" not in told, told
 
 
@@ -836,7 +836,7 @@ def install_after_a_stop(at, tool=None):
         upp, parts = release(tmp)
         stopped(first, at, signal.SIGINT, "install", upp, "--backup", new_backup(first, tmp, tool), tool=tool)
         assert unit.layout() == "ours", unit.layout()
-        not_written_again(*installed_again(loader, tmp, tool), parts)
+        not_written_again(*installed_again(loader, tmp, tool, first=True), parts)
 
 
 def test_the_same_install_after_a_stop_behind_the_bootloader_writes_the_rest():

@@ -73,6 +73,8 @@ function isOwnFpgaImage(head) {
   const has = (at, bytes) => bytes.every((byte, i) => head[at + i] === byte);
   return has(0x20, [0xCC, 0x55, 0xAA, 0x33]) && has(0x38, [0xC3, 0, 0, 6]) && (head[0x3F] & 1) === 1;
 }
+// What an FPGA slot holds by its bytes up to FPGA_HELD.END: "ours", "original" (any other image) or "none" (erased or half written).
+const slotHolds = (head) => head.subarray(FPGA_HELD.AT).every((byte) => byte === 0xFF) ? "none" : isOwnFpgaImage(head) ? "ours" : "original";
 
 // The mask of the unfinished areas in a reply to HELLO or STATUS, as names.
 const unfinishedAreas = (mask) => Object.entries(AREAS).filter(([, code]) => mask >> code & 1).map(([name]) => name);
@@ -138,8 +140,6 @@ class Session {
     this.hello = null; this.proofCrc = null; this.at = [0, 0];
     this.reported = null;                         // the newest reply with `batteryMv` and `unfinished`: a Hello, or what status() gave
     this.installed = false;                       // a bootloader was written in this session: INSTALLED_ACCESS holds, not the table of HELLO
-    this.slotAWritten = false;                    // FPGA slot A was written, here or (told by the caller) in an earlier session with this unit
-    this.beganOnOriginal = false;                 // a HELLO, here or (told by the caller) in an earlier session, found the original firmware
   }
 
   layout() { return this.installed ? "ours" : this.hello.layout(); }
@@ -155,7 +155,6 @@ class Session {
 
   async sayHello(deadlineS) {
     this.reported = this.hello = new Hello(await this.link.ask("HELLO", Uint8Array.of(WIRE.PROTOCOL), deadlineS));
-    if (this.hello.layout() === "original") this.beganOnOriginal = true;
     return this.hello;
   }
 
@@ -328,7 +327,6 @@ class Session {
       await this.stream("CHECK", area, flags, offset, data);
       return this.stream("WRITE", area, flags, offset, data);
     }, `writing ${label}`, goOn);
-    if (area === "fpga_a") this.slotAWritten = true;
     return {area, offset, length: data.length, crc32: crc};
   }
 
@@ -390,13 +388,14 @@ class Session {
 
   /* Writes a plan in `order`, all in one session with one backup proof: no HELLO between the bootloader and the app. A bootloader the
      unit has already is not written again (`progress` tells "boot-present"): the loader replaces one only while the app is whole, which it
-     is not when an install was stopped behind the bootloader. The unit is ended last (`endUpdate`). `onWritten(item)` hears each written area;
+     is not when an install was stopped behind the bootloader. The unit is ended last (`endUpdate`), as `endOf` says before the first write. `onWritten(item)` hears each written area;
      the answer is {written: the list of them, end, missing: what `endUpdate` answered}. */
   async update(plan, onWritten = () => {}, order = INSTALL_ORDER) {
     requireInstall(this.layout(), plan.map((item) => item.area));
     const done = [], boot = plan.find((item) => item.area === "boot"), fileCrc = boot ? crc32(boot.data) : null;
     const present = !!boot && await this.resumable(() => this.holdsBoot(boot.data, fileCrc), "comparing the bootloader");
     if (present) this.progress({what: "boot-present", area: "boot", length: boot.data.length, crc32: fileCrc});
+    const end = await this.resumable(() => this.endOf(plan), "reading FPGA slot A");
     let bootWritten = false;
     for (const area of order) {
       const item = plan.find((p) => p.area === area);
@@ -418,19 +417,27 @@ class Session {
       onWritten(done.at(-1));
     }
     if (done.some(({area}) => area === "boot" || area === "app")) this.proofCrc = null;       // the internal flash is another one now
-    return {written: done, ...(await this.endUpdate())};
+    return {written: done, ...(await this.endUpdate(end))};
   }
 
-  /* The end of every update, and the only place that restarts the unit or switches it off: off when FPGA slot A was written and the install
-     began on the original firmware, whose FPGA image may still run (see ENDS), else a restart. The answer is {end: one of ENDS, missing: null}. A unit that would start no app keeps running the loader: `end` is null then and `missing` the area that
+  /* Which of ENDS a plan takes, from the unit before its first write: off when the FPGA may run the image of the original firmware (see ENDS).
+     That is so while slot A holds no whole image of ours. When an earlier run wrote slot A, the loader still tells of it: it wrote slot B before, and
+     its `jumpRecord` is 0 only until then. An update that was cut behind slot B looks the same, and a power-on loads slot A there too. */
+  async endOf(plan) {
+    if ((await this.status()).jumpRecord) return ENDS.SWITCHED_OFF;
+    if (!plan.some(({area}) => area === "fpga_a")) return ENDS.RESTARTED;
+    return slotHolds(await this.read("fpga_a", 0, FPGA_HELD.END)) === "ours" ? ENDS.RESTARTED_NEW_IMAGE : ENDS.SWITCHED_OFF;
+  }
+
+  /* The end of every update, and the only place that restarts the unit or switches it off: `end` is
+     what `endOf` answered. The answer is {end: one of ENDS, missing: null}. A unit that would start no app keeps running the loader: `end` is null then and `missing` the area that
      `missingToStart` names. Without an answer of the loader it is a NotRestarted. */
-  async endUpdate() {
+  async endUpdate(end) {
     let missing;
     try { missing = await this.resumable(() => this.missingToStart(), "checking the app before the restart"); } catch (err) {
       throw err instanceof Refused || err instanceof Interrupted ? new NotRestarted(err) : err;
     }
     if (missing !== null) return {end: null, missing};
-    const behindSlotA = this.beganOnOriginal ? ENDS.SWITCHED_OFF : ENDS.RESTARTED_NEW_IMAGE, end = this.slotAWritten ? behindSlotA : ENDS.RESTARTED;
     // The loader refuses neither request (ramloader/src/engine/mod.rs dispatch). It replies before the end; a lost link does not tell whether it had the request.
     try { await this.ask(end === ENDS.SWITCHED_OFF ? "OFF" : "RESET"); } catch (err) {
       if (!(err instanceof LinkLost)) throw err;
@@ -789,7 +796,7 @@ function checkAppFile(name, data, loadAddress, row) {
 
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
-  requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, fpgaUnread, sameChips, wholeBackup, verifyBackup,
+  requireInstall, updateFileAreas, isOwnFpgaImage, slotHolds, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, fpgaUnread, sameChips, wholeBackup, verifyBackup,
   BOARDS, ORIGINAL_IMAGES, releaseFileOf, boardNamed, boardOf, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };

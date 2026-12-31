@@ -533,6 +533,27 @@ def test_an_update_of_ours_that_wrote_slot_a_restarts_and_says_that_the_image_is
         assert got == ([0, 1], "restarted, new FPGA image", None), (cut, got)
 
 
+def test_a_first_install_cut_behind_the_bootloader_ends_switched_off_in_the_second_run():
+    """The fault: a restart, which leaves the FPGA image of the original firmware running and the owner with a dark or wrong screen."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files, unit = small_install(tmp, 43) | save(tmp, fpga_a=made_up_fpga(70000, 44)), rig.unit_of("original")
+        with Core(unit, keep_unit=True) as core:
+            core.proven()
+
+            def no_app(name, frame):
+                if name != "WRITE":
+                    return frame
+                core.port.refuse(frame, "FlashFault", flashmap.APP_BASE)
+                return None
+            core.port.on_request = no_app
+            refused(lambda: core.update(files, False), "The bootloader is written and confirmed")
+        with Core(unit) as core:
+            core.backup(os.path.join(tmp, "b"))
+            core.prove(os.path.join(tmp, "b"))
+            done = core.update(files, False)
+            assert (done["end"], core.ran("OFF", "RESET")) == ("switched off", [1, 0]), done
+
+
 def test_an_update_without_slot_a_ends_with_a_restart():
     got = ended("drive", made_up(5000, 42))
     assert got == ([0, 1], "restarted", None), got
@@ -574,7 +595,7 @@ def test_a_slow_proof_and_a_slow_erase_are_waited_for():
 MUTANTS = (
     ("the app before the bootloader", 'INSTALL_ORDER = ["boot", "app",', 'INSTALL_ORDER = ["app", "boot",'),
     ("the drive before the FPGA image", '"fpga_a", "drive"];', '"drive", "fpga_a"];'),
-    ("the restart behind slot A", 'if (area === "fpga_a") this.slotAWritten = true;', ""),
+    ("the restart behind slot A", "ENDS.RESTARTED_NEW_IMAGE : ENDS.SWITCHED_OFF;", "ENDS.RESTARTED_NEW_IMAGE : ENDS.RESTARTED_NEW_IMAGE;"),
     ("the restart before the app", "await this.bootImage(item.data);", 'await this.bootImage(item.data); await this.ask("RESET");'),
     ("the proof sent twice", "    let bootWritten = false;\n", "    let bootWritten = false;\n    await this.prove(this.proofCrc);\n"),
 )

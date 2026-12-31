@@ -386,7 +386,7 @@ FAULTS = {
 }
 
 
-TOOL_CHANGES = {"restart-for-off": ("rl_session.js", 'this.beganOnOriginal ? ENDS.SWITCHED_OFF', 'false ? ENDS.SWITCHED_OFF')}  # fault -> `change` of tool_copy
+TOOL_CHANGES = {"restart-for-off": ("rl_session.js", 'ENDS.RESTARTED_NEW_IMAGE : ENDS.SWITCHED_OFF;', 'ENDS.RESTARTED_NEW_IMAGE : ENDS.RESTARTED_NEW_IMAGE;')}  # fault -> `change` of tool_copy
 
 
 def bad_cell(image):

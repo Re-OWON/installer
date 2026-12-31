@@ -64,14 +64,14 @@ const updateLeads = (from, to) => numbersOf(from)[0] === numbersOf(to)[0] && isO
 
 // Why the loader cannot be started on a scope of this case, or null: it can, or the scope gave no answer that names a version.
 function stopSentence({kind, model, version, row}) {
-  if (kind === "otherModel") return `The scope answers as ${model}. Re:OWON is only for the ${MODELS.map((known) => known.model).join(", ")}.`;
+  const ask = `Please open an issue at ${ISSUES_URL} with the model, the version and a photo of the circuit board.`;
+  if (kind === "otherModel") return `The scope answers as ${model}. Re:OWON is only for the ${MODELS.map((known) => known.model).join(", ")}: nothing was written. ${ask}`;
   if (kind !== "older" && kind !== "noWay") return null;
   if (kind === "older") return `The scope runs the original firmware ${version}. The loader starts only from ${row.version}: update the scope to it first.`;
   const why = isOlder(version, row.version)
     ? `it runs the original firmware ${version}, and OWON's update does not lead from there to ${row.version}, the only version the loader starts from`
     : `we do not know its original firmware ${version}, which is newer than the ${row.version} the loader is made for, and OWON's update does not go back`;
-  return `Re:OWON cannot be installed on this scope yet: ${why}. ` +
-    `Please open an issue at ${ISSUES_URL} with the model, the version and a photo of the circuit board.`;
+  return `Re:OWON cannot be installed on this scope yet: ${why}. ${ask}`;
 }
 
 // The guide for "older" in one line, for a caller that has no page to draw it on.
