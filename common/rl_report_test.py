@@ -61,6 +61,9 @@ const unknown = backup(strange(original), NONE);
 assert.match(check("unknown bootloader", "unknown", unknown, [BOOTLOADER], BOTH), /first 32772 bytes \(unknown\)/);
 assert.deepEqual(Buffer.from(reportFiles("unknown", unknown, null)[0][1]), Buffer.from(unknown["internal.bin"].subarray(0, ORIGINAL.appAt)));
 check("begun install", "original", backup(strange(original), BOOT), [], REPORT);
+// the power went while slot A was written: an install that asks for the original image then sends an owner away who only has to repeat it
+const asksForImage = (internal) => installGate(backup(internal, BOOT), []).questions.some(({about}) => about === "image");
+assert.deepEqual([original, strange(original)].map(asksForImage), [true, false], "the question for an unknown image, before and in an install");
 check("our own bootloader", "ours", backup(ours, ALL), [], []);
 check("our firmware on a board without the ADC link", "ours", backup(ours, ALL), [], [], {link: null});
 const LINK = {link: ["REG? 5 -> %REG 5 100", "REG? 6 -> no answer"]};

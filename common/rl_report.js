@@ -26,10 +26,11 @@ const hexText = (n, digits) => n.toString(16).toUpperCase().padStart(digits, "0"
 
 const manifestOf = (files) => JSON.parse(new TextDecoder().decode(files["manifest.json"]));
 
+const holdsOriginalCode = (internal) => ORIGINAL.codeCrcs.includes(crc32(internal.subarray(0, ORIGINAL.codeBytes)));
+
 /* The CRC-32 of the bootloader is not in the list, and the loader opens no area for a write. It opens them all behind our own bootloader, and the one of the
    bootloader while a first install is not finished: in both cases it knows what is there. */
-const bootloaderUnknown = (internal, areas) => !ORIGINAL.codeCrcs.includes(crc32(internal.subarray(0, ORIGINAL.codeBytes))) &&
-  !Object.values(areas).some((row) => row.access);
+const bootloaderUnknown = (internal, areas) => !holdsOriginalCode(internal) && !Object.values(areas).some((row) => row.access);
 
 // The size of a chip as its ID tells it; 0: the ID tells none.
 function chipBytes(id) { const power = parseInt(id.slice(4), 16); return power < 32 ? 2 ** power : 0; }
@@ -60,10 +61,11 @@ function chipReasons(manifest) {
 }
 
 /* The CRC-32 of the original image in FPGA slot A of the backup when ORIGINAL_IMAGES does not list it for the board of the scope, else null: an image of
-   ours says nothing about the board, and without a board or an fpga.bin the install stops for that reason. */
+   ours says nothing about the board, and without a board or an fpga.bin the install stops for that reason. An install writes the bootloader before the
+   slot: once that is no longer the original one, the question was answered, and slot A may hold a part of our image after a power cut. */
 function unknownImage(files) {
-  const board = core.boardOf(core.tagOf(files["internal.bin"]));
-  if (board === null || !manifestOf(files).files["fpga.bin"]) return null;
+  const internal = files["internal.bin"], board = core.boardOf(core.tagOf(internal));
+  if (board === null || !holdsOriginalCode(internal) || !manifestOf(files).files["fpga.bin"]) return null;
   const image = files["fpga.bin"].subarray(0, FPGA_IMAGE_BYTES), crc = crcText(image);
   return core.isOwnFpgaImage(image) || (core.ORIGINAL_IMAGES[board] ?? []).includes(crc) ? null : crc;
 }
