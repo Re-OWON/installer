@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import RL from "./rl_page_state.js";
 import {hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {plain, test, same, PIECE, bytesOf, fileOf, controllerOn, ok, blockedWith, connectedPage, provenPage, asked, bootPage,
-  kindsSent, RESTARTED, NEW_IMAGE, SWITCHED_OFF, NO_ANSWER, RESTORE_HINT, NO_FIRMWARE, REST_LEFT, originalUnit, unit, MemDir, choosePart, chooseToInstall, releaseFile, releaseBytes, changedCore, RELEASE} from "./ramloader_page_harness.mjs";
+  RELEASE_WORDS, kindsSent, RESTARTED, NEW_IMAGE, SWITCHED_OFF, NO_ANSWER, RESTORE_HINT, NO_FIRMWARE, REST_LEFT, originalUnit, unit, MemDir, choosePart, chooseToInstall, releaseFile, releaseBytes, changedCore, RELEASE} from "./ramloader_page_harness.mjs";
 
 test("controller: no bootloader write without its confirmation; the confirmation is used up by one try", async () => {
   const {rig, c} = await provenPage(), image = bootBlob(4000, 42);
@@ -288,13 +288,13 @@ test("install: the drive alone on a scope without an app: written, not restarted
   ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 98))));
   ok(await rig.run(c.install()));
   const ended = "Installed and read back: the drive. The scope did not restart, because the app is not whole: the scope may be switched off (it then " +
-    `starts the Re:OWON bootloader, which finds no app and waits in rescue mode). Next, choose the release file ${RELEASE} in step 1 and press Install.`;
+    `starts the Re:OWON bootloader, which finds no app and waits in rescue mode). Next, choose ${RELEASE_WORDS.hds307s} in step 1 and press Install.`;
   same(RL.nextStep(c.state), {id: "chooseFiles", text: ended});
   assert.deepEqual([c.state.link, c.state.unwritten, c.state.error, RL.leaveWarning(c.state)], ["connected", "app", null, NO_FIRMWARE]);
   assert.deepEqual([since().RESET, since().OFF], [0, 0]);
   ok(await rig.run(c.backupFolder(new MemDir())));
   ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 98))));
-  blockedWith(await rig.run(c.install()), `The scope has no complete firmware: choose the release file ${RELEASE} in step 1.`);
+  blockedWith(await rig.run(c.install()), `The scope has no complete firmware: choose ${RELEASE_WORDS.hds307s} in step 1.`);
   ok(c.removeFile("drive"));
   await chooseToInstall(c);
   ok(await rig.run(c.install()));

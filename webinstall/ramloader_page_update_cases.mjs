@@ -1,9 +1,9 @@
-// Cases of the page tests: our Scope-<model>.upp as the last way to the loader (rl_page_update.js), behind "Start the loader" and OWON's own
+// Cases of the page tests: the starter of the release as the last way to the loader (rl_page_update.js), behind "Start the loader" and OWON's own
 // update. The scope on the original firmware is the StockPort of ramloader_page_rig.mjs, the loader the engine. Run by ramloader_page_test.mjs.
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import RLStock from "../common/rl_stock.js";
-import {test, same, ok, blockedWith, newUnit, originalUnit, controllerOn, loaderPackageOf, releaseBytes, releaseServer, MemDir} from "./ramloader_page_harness.mjs";
+import {test, same, ok, blockedWith, newUnit, originalUnit, controllerOn, loaderPackageOf, releaseBytes, releaseServer, MemDir, NAMES, NAMES_0_1_2} from "./ramloader_page_harness.mjs";
 import {drawnPage} from "./ramloader_page_draw_cases.mjs";
 
 const HDS307S_MODELS = ["HDS307S", "HDS272S", "HDS272", "HDS242S", "HDS242"];
@@ -13,10 +13,10 @@ const UPDATES = Object.fromEntries(HDS307S_MODELS.map((model) => [model, ["hds30
 const idn = (model, version) => ({idn: new TextEncoder().encode(`OWON,${model},1,${version}`)});
 const SILENT = {idn: new Uint8Array(0)};
 
-// The page from the web on a scope with the original firmware, connected. `updates`: the Scope-<model>.upp files of the release.
-async function stockPage(opts, {rig, updates = UPDATES} = {}) {
+// The page from the web on a scope with the original firmware, connected. `updates`: the starters of the release, `names`: how it calls them.
+async function stockPage(opts, {rig, updates = UPDATES, names} = {}) {
   rig ??= await newUnit();
-  const stock = rig.startsFromStock(opts), c = controllerOn(rig), server = releaseServer({hds307s: releaseBytes()}, updates);
+  const stock = rig.startsFromStock(opts), c = controllerOn(rig), server = releaseServer({hds307s: releaseBytes()}, updates, names);
   ok(await c.loadRelease(server.get));
   ok(await rig.run(c.connect()));
   assert.equal(c.state.link, "original");
@@ -33,12 +33,15 @@ test("own update: from an older firmware the file of the model is saved as Scope
   same(offered(c), [true, true]);
   ok(await c.saveUpdate());
   same(saved(c), [["Scope.upp", "the update file for the HDS272S"]]);
-  same([c.state.message, server.asked.at(-1), stock.sent.length], ["The update file for the HDS272S is saved as Scope.upp.", "/firmware/Scope-HDS272S.upp", 1]);
+  same([c.state.message, server.asked.at(-1), stock.sent.length], ["The update file for the HDS272S is saved as Scope.upp.", "/firmware/reowon-hds307s-starter_hds272s-1.2.3-012345678.upp", 1]);
   rig.serial.console = null;                                     // the update is done: the scope runs the loader
   ok(await rig.run(c.connect()));
   same([c.state.link, c.state.stock, ...offered(c), RL.nextStep(c.state).id], ["connected", null, false, false, "backup"]);
   ok(await rig.run(c.backupFolder(new MemDir())));
   assert.equal(c.state.backup, "proven");
+  const old = await stockPage(idn("HDS272S", "V8.5.0"), {names: NAMES_0_1_2});
+  ok(await old.c.saveUpdate());
+  same([saved(old.c), old.server.asked.at(-1)], [saved(c), "/firmware/Scope-HDS272S.upp"]);
 });
 
 // The fault: the way without a backup stands beside the one with it, or is missing where that one failed.
@@ -96,7 +99,7 @@ test("own update: not for another board, not from a release without such files, 
 
 // The fault: a damaged file reaches the scope, whose updater has erased the original app by then.
 test("own update: a file with a wrong SHA-256, a short one and one that does not come are not saved", async () => {
-  const {c, server} = await stockPage(idn("HDS307S", "V8.5.0")), name = "Scope-HDS307S.upp", good = server.files[name];
+  const {c, server} = await stockPage(idn("HDS307S", "V8.5.0")), name = NAMES.starter("hds307s", "HDS307S"), good = server.files[name];
   const changed = Uint8Array.from(good);
   changed[5] ^= 1;
   for (const [bytes, words] of [[changed, "is damaged or not complete"], [good.subarray(0, 9), "is damaged or not complete"], [null, "could not be loaded from the web"]]) {

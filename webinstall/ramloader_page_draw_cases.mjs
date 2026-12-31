@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import RLStart from "../common/rl_start.js";
-import {test, same, ok, html, newUnit, originalUnit, controllerOn, fileOf, owonCore, loaderPackageOf, releaseFile, releaseBytes, RELEASE, PAGE_PIN, RELEASE_PIN, releaseServer, MemDir} from "./ramloader_page_harness.mjs";
+import {test, same, ok, html, newUnit, originalUnit, controllerOn, fileOf, owonCore, loaderPackageOf, releaseFile, releaseBytes, RELEASE, RELEASE_WORDS, PAGE_PIN, RELEASE_PIN, releaseServer, MemDir} from "./ramloader_page_harness.mjs";
 
 // ---- the page's own script on elements that keep only what it sets and asks
 class Element {
@@ -134,8 +134,8 @@ test("drawing: the page loaded again behind the start of the loader asks for the
   same(page.filled(c.state), BACKUP);
   ok(await rig.run(c.backupFolder(new MemDir())));
   same(page.filled(c.state), CHOOSER);
-  const NO_RELEASE = `No release file is chosen: choose the release file ${RELEASE} in step 1.`;
-  assert.deepEqual([page.text("next"), page.text("release"), RL.blockedBy(c.state, "install")], [`Choose the release file ${RELEASE} in step 1.`, NO_RELEASE, NO_RELEASE]);
+  const NO_RELEASE = `No release file is chosen: choose ${RELEASE_WORDS.hds307s} in step 1.`;
+  assert.deepEqual([page.text("next"), page.text("release"), RL.blockedBy(c.state, "install")], [`Choose ${RELEASE_WORDS.hds307s} in step 1.`, NO_RELEASE, NO_RELEASE]);
   ok(await c.chooseRelease(releaseFile()));
   same(page.filled(c.state), CONFIRM);
   assert.equal(page.text("release"), `Release file: ${RELEASE}.`);

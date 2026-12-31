@@ -56,7 +56,7 @@ async function stockPage(idn) {
   return p;
 }
 
-// The page from the web on a scope with the original firmware (`opts` as StockPort), connected; the release has a Scope-<model>.upp for each model of the board.
+// The page from the web on a scope with the original firmware (`opts` as StockPort), connected; the release has a starter for each model of the board.
 async function webStockPage(opts) {
   const rig = await newUnit(), models = ["HDS307S", "HDS272S", "HDS272", "HDS242S", "HDS242"];
   rig.startsFromStock(opts);

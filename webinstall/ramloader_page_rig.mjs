@@ -44,7 +44,16 @@ export const fpgaBlob = (n, seed) => withFpgaHeader(blob(n, seed));
 
 export const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-export const RELEASE = RLSession.RELEASE_FILES.hds307s;
+// The names of the files of a release: today's (toolchain/package/file_names.py) and those of 0.1.2, which calls the board `hds307s` "parallel".
+export const NAMES = {update: (board) => `reowon-${board}-update-1.2.3-012345678.upp`,
+  starter: (board, model) => `reowon-${board}-starter_${model.toLowerCase()}-1.2.3-012345678.upp`};
+const FILES_0_1_2 = {parallel: "REOWON-HDS307S-HDS272-HDS242.UPP", hds2102_ls: "REOWON-HDS2102-HDS310S.UPP", hds2202_ls: "REOWON-HDS2202-HDS3202S.UPP"};
+export const NAMES_0_1_2 = {update: (board) => FILES_0_1_2[board], starter: (_board, model) => `Scope-${model}.upp`};
+export const RELEASE = NAMES.update("hds307s");
+// Board -> its release file in a sentence for the user.
+export const RELEASE_WORDS = {hds307s: "the release file for the HDS307S, HDS272S, HDS272, HDS242S or HDS242 (reowon-hds307s-update-….upp)",
+  hds2102_ls: "the release file for the HDS2102S, HDS2102 or HDS310S (reowon-hds2102_ls-update-….upp)",
+  hds2202_ls: "the release file for the HDS2202S, HDS2202 or HDS3202S (reowon-hds2202_ls-update-….upp)"};
 // The loader of the release files made here, and the pin line of the page changed to name it.
 export const LOADER = makeImage();
 export const releasePin = (pagePin) => JSON.stringify({...JSON.parse(pagePin), sha256: sha256(LOADER)});
@@ -376,13 +385,13 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   }
   const releaseFile = (parts) => fileOf(RELEASE, releaseBytes(parts));
 
-  // The server of the page with a release, `upps` = {board: the bytes of its file}, `updates` = {model: [board, the bytes of its Scope.upp]} or null, `names` = {board: the name of its file}: `get` answers like fetch, `files` may be changed (null: error 404), `asked` = the addresses.
-  function releaseServer(upps, updates = null, names = RL.RELEASE_FILES) {
-    const rows = Object.entries(upps).map(([board, upp]) => ({name: names[board], board, length: upp.length, sha256: sha256(upp)}));
+  // The server of the page with a release, `upps` = {board: the bytes of its file}, `updates` = {model: [board, the bytes of its starter]} or null, `names`: NAMES or NAMES_0_1_2: `get` answers like fetch, `files` may be changed (null: error 404), `asked` = the addresses.
+  function releaseServer(upps, updates = null, names = NAMES) {
+    const rows = Object.entries(upps).map(([board, upp]) => ({name: names.update(board), board, length: upp.length, sha256: sha256(upp)}));
     const manifest = {version: "1.2.3", app_build: "1.2.3+0123456789", files: rows}, named = rows.map(({name, board}) => [name, upps[board]]);
     if (updates) {
-      manifest.loader_packages = Object.entries(updates).map(([model, [board, upp]]) => ({name: `Scope-${model}.upp`, model, board, length: upp.length, sha256: sha256(upp)}));
-      named.push(...Object.entries(updates).map(([model, [, upp]]) => [`Scope-${model}.upp`, upp]));
+      manifest.loader_packages = Object.entries(updates).map(([model, [board, upp]]) => ({name: names.starter(board, model), model, board, length: upp.length, sha256: sha256(upp)}));
+      named.push(...Object.entries(updates).map(([model, [board, upp]]) => [names.starter(board, model), upp]));
     }
     const server = {asked: [], files: {...Object.fromEntries(named), "manifest.json": new TextEncoder().encode(JSON.stringify(manifest))}};
     server.get = async (url, {cache}) => {

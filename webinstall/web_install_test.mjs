@@ -7,12 +7,12 @@ import {join} from "node:path";
 import RL from "./rl_page_state.js";
 import RLStart from "../common/rl_start.js";
 import {FakeConsole} from "../common/rl_start_fake.mjs";
-import {makeHarness, sha256, unhex, RELEASE} from "./ramloader_page_rig.mjs";
+import {makeHarness, sha256, unhex} from "./ramloader_page_rig.mjs";
 import {webInstall} from "./web_install.mjs";
 
 const [site, release, program, dir, ...chosen] = process.argv.slice(2);
 // The parts of the update file for the board of the unit, {length, sha256}, by the packer that made it.
-const {parts: PARTS} = JSON.parse(readFileSync(join(release, "manifest.json"), "utf8")).files.find(({name}) => name === RELEASE);
+const {parts: PARTS} = JSON.parse(readFileSync(join(release, "manifest.json"), "utf8")).files.find(({board}) => RL.boardNamed(board) === "hds307s");
 const BOOT_WRITE_S = 4;                      // as in ramloader_page_test.py: a stand-in, not measured
 const PUMP_MS = 10, STILL_MS = 1500;
 const SMALL_DRIVE = {drive: 0x20000};        // the backup of the whole drive chip is in the first case alone

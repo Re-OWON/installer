@@ -7,7 +7,7 @@ import {createRequire} from "node:module";
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {makeHarness, bootBlob, owonFiles, RELEASE, releasePin, sha256} from "./ramloader_page_rig.mjs";
-export {fileOf, sha256, RELEASE, LOADER, loaderPackageOf} from "./ramloader_page_rig.mjs";
+export {fileOf, sha256, NAMES, NAMES_0_1_2, RELEASE, RELEASE_WORDS, LOADER, loaderPackageOf} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir] = process.argv.slice(2);
 export const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));

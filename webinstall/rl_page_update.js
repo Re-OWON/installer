@@ -1,6 +1,6 @@
 "use strict";
-/* The loader by the update function of the original firmware: when the page offers our Scope-<model>.upp of the web release, and how it saves the
-   file. The last way: "Start the loader" and OWON's own update stand before it. Loaded after rl_session.js, rl_stock.js and rl_page_words.js,
+/* The loader by the update function of the original firmware: when the page offers the starter of the web release for the model, and how it saves
+   the file. The last way: "Start the loader" and OWON's own update stand before it. Loaded after rl_session.js, rl_stock.js and rl_page_words.js,
    before rl_page_release.js and rl_page_state.js, whose Controller (`page` here) has a short method for each step.
    state.started: the start from the original firmware in this visit, {model (of its *IDN? or picked by the user, or null), failed}, or null: none, or a loader answered. */
 const RLPageUpdate = ((session, stock, words) => {

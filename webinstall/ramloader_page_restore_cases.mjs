@@ -10,7 +10,7 @@ import RLSession from "../common/rl_session.js";
 import RLStart from "../common/rl_start.js";
 import {blob, fpgaBlob, hds2102Of, hex, setOriginalImage, tagField} from "./ramloader_page_rig.mjs";
 import {SLOT_A, bytesOf, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
-  bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore, owonCore, loaderPackageOf} from "./ramloader_page_harness.mjs";
+  bootPage, chooseToInstall, releaseFile, RELEASE_WORDS, RELEASE_PIN, changedCore, owonCore, loaderPackageOf} from "./ramloader_page_harness.mjs";
 
 const {STARTERS} = RLStart;
 const CHIPS = ["internal.bin", "option.bin", "drive.bin", "fpga.bin"];
@@ -555,7 +555,7 @@ test("install: the release file goes only to a scope of its board, on that of th
 
 // The fault: an HDS2202S, HDS2202 or HDS3202S gets the image of another board or not the one of its own, or another scope gets theirs.
 test("install: the models with the board hds2202_ls take the release file of that board only, and no other scope takes it", async () => {
-  const other = (file) => `the release file is for another board: nothing was written. Use the release file ${file}.`, image = fpgaBlob(20000, 96);
+  const other = (board) => `the release file is for another board: nothing was written. Use ${RELEASE_WORDS[board]}.`, image = fpgaBlob(20000, 96);
   const scope = (tag, version, crc) => pageWith((internal, fpga) => {
     internal.set(tagField(tag), RLSession.TAG_AT);
     internal.set(tagField(version), RLSession.VERSION_AT);
@@ -566,18 +566,18 @@ test("install: the models with the board hds2202_ls take the release file of tha
     same([c.state.gate.stop, c.state.gate.questions], [null, []]);
     for (const board of ["hds307s", "hds2102_ls"]) {
       await chooseBoard(c, board);
-      await refused(page, other("REOWON-HDS2202-HDS3202S.UPP"));
+      await refused(page, other("hds2202_ls"));
     }
     ok(await c.chooseRelease(releaseFile({board: "hds2202_ls", fpga_a: image})));
     ok(c.setBootConfirmed(true));
     ok(await rig.run(c.install()));
     same(await bytesOf("fpga_a", 0, image.length), hex(image));
   }
-  for (const [tag, version, crc, file] of [["HDS2102S_LS", "V4.7.1", 0x6B9C037A, "REOWON-HDS2102-HDS310S.UPP"],
-    ["HDS272SE_1", "V8.8.2", 0x62732C27, "REOWON-HDS307S-HDS272-HDS242.UPP"]]) {
+  for (const [tag, version, crc, board] of [["HDS2102S_LS", "V4.7.1", 0x6B9C037A, "hds2102_ls"],
+    ["HDS272SE_1", "V8.8.2", 0x62732C27, "hds307s"]]) {
     const page = await scope(tag, version, crc);
     await chooseBoard(page.c, "hds2202_ls");
-    await refused(page, other(file));
+    await refused(page, other(board));
     const {questions} = (await scope("HDS2202S_LS", "V2.5.1", crc)).c.state.gate;       // the original image of that scope is not one of this board
     same([questions.length, /does not know the original FPGA image/.test(questions[0]?.text)], [1, true]);
   }

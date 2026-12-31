@@ -445,16 +445,20 @@ def test_install_stops_on_an_unknown_original_image_until_it_is_told_to_go_on():
     install_on_an_unknown_image()
 
 
+# board -> its release file in a sentence for the user
+RELEASE_OF = {"hds307s": "the release file for the HDS307S, HDS272S, HDS272, HDS242S or HDS242 (reowon-hds307s-update-….upp)",
+              "hds2102_ls": "the release file for the HDS2102S, HDS2102 or HDS310S (reowon-hds2102_ls-update-….upp)",
+              "hds2202_ls": "the release file for the HDS2202S, HDS2202 or HDS3202S (reowon-hds2202_ls-update-….upp)"}
 BOARD_CASES = [   # the tag and the version of the scope, the board of the release file, whether --fpga-b gives an image, the answer (None: it goes on)
     (b"HDS2102S_LS", b"V4.7.1", "hds2102_ls", False, None),
     (b"HDS2102S_LS", b"V3.0.1", "hds2102_ls", False,
      "This scope came with the original firmware V3.0.1, and Re:OWON is made only for the board with V4: nothing was written."),
     (b"HDS2102S_LS", b"V4.7.1", "hds307s", False,
-     "This scope has the model tag HDS2102S_LS, and the release file is for another board: nothing was written. Use the release file REOWON-HDS2102-HDS310S.UPP."),
+     "This scope has the model tag HDS2102S_LS, and the release file is for another board: nothing was written. Use %s." % RELEASE_OF["hds2102_ls"]),
     (b"HDS2102S_LS", b"V4.7.1", "hds2102_ls", True, "A file of your own does not say which board it is for: nothing was written. "
      "Use only the release file on a scope with the model tag HDS2102S_LS."),
     (b"HDS272SE_1", b"V8.8.2", "hds2102_ls", False,
-     "This scope has the model tag HDS272SE_1, and the release file is for another board: nothing was written. Use the release file REOWON-HDS307S-HDS272-HDS242.UPP."),
+     "This scope has the model tag HDS272SE_1, and the release file is for another board: nothing was written. Use %s." % RELEASE_OF["hds307s"]),
     (b"HDS272SE_1", b"V8.8.2", "hds307s", True, None),
     (b"HDS272SE_1", b"V8.8.2", "parallel", True, None),       # a release file of 0.1.2
     (b"HDS272SE_1", b"", "hds307s", False,
@@ -482,6 +486,28 @@ def test_an_image_goes_only_to_the_board_it_is_for():
             assert (run.returncode, run.stderr, len(loader.kinds)) == (1, sentence + "\n", asked), (tag, version, board, run.stderr)
 
 
+# the file for the HDS307S and the one for the HDS2102S as a release calls them, the word for the board of the first, and what of the second name the user is told
+RELEASES = [("REOWON-HDS307S-HDS272-HDS242.UPP", "REOWON-HDS2102-HDS310S.UPP", "parallel", ("HDS2102", "HDS310S")),                    # 0.1.2
+            ("reowon-hds307s-update-0.1.3-6f3a1b2c4.upp", "reowon-hds2102_ls-update-0.1.3-6f3a1b2c4.upp", "hds307s", ("reowon-hds2102_ls-update-",))]
+
+
+def test_a_release_with_the_old_names_and_one_with_the_new_install_and_a_wrong_file_is_told_by_the_name_of_its_release():
+    """The fault: the owner of an HDS2102S who took the wrong file reads a name that his release does not have."""
+    for first, second, word, told in RELEASES:
+        for tag, version, own in ((b"HDS272SE_1", b"V8.8.2", True), (b"HDS2102S_LS", b"V4.7.1", False)):
+            unit = EngineUnit()
+            for at, text in (TAG_AT, tag), (VERSION_AT, version):
+                unit.put("cal", at, text.ljust(TAG_BYTES, b"\0"))
+            with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
+                backup = new_backup(loader, tmp)
+                run = reowon(loader, "install", release(tmp, first, board=word)[0], "--backup", backup, "--dry")
+                assert run.returncode == (0 if own else 1), (first, tag, run.stderr)
+                if not own:
+                    one_sentence(run, "the release file is for another board", *told)
+                    run = reowon(loader, "install", release(tmp, second, board="hds2102_ls")[0], "--backup", backup, "--dry")
+                    assert run.returncode == 0, (second, run.stderr)
+
+
 def original_scope(tag, version, crc):
     """A scope with its original firmware: the model tag, the version of the firmware, the CRC-32 of its original FPGA image."""
     unit = EngineUnit("original")
@@ -495,7 +521,6 @@ def original_scope(tag, version, crc):
 ORIGINAL_SCOPES = {"hds307s": ((b"HDS272SE_1",), b"V8.8.2", 0x62732C27),
                    "hds2102_ls": ((b"HDS2102S_LS", b"HDS2102_LS", b"HDS2102SE_LS"), b"V4.7.1", 0x6B9C037A),
                    "hds2202_ls": ((b"HDS2202S_LS", b"HDS2202_LS", b"HDS2202SE_LS"), b"V2.5.1", 0x1A8279E0)}
-RELEASE_OF = {"hds307s": "REOWON-HDS307S-HDS272-HDS242.UPP", "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP", "hds2202_ls": "REOWON-HDS2202-HDS3202S.UPP"}
 
 
 def test_each_board_knows_its_own_original_image_only():
@@ -519,7 +544,7 @@ def test_each_release_file_installs_on_every_model_of_its_board_and_on_no_other(
                     if board != own:
                         upp, _ = release(tmp, board=board)
                         run = reowon(loader, "install", upp, "--backup", backup)
-                        one_sentence(run, "This scope has the model tag %s, and the release file is for another board: nothing was written. Use the release file %s."
+                        one_sentence(run, "This scope has the model tag %s, and the release file is for another board: nothing was written. Use %s."
                                      % (tag.decode(), RELEASE_OF[own]))
                         assert flash_of(unit) == before, (tag, board)
                 upp, parts = release(tmp, board=own)
