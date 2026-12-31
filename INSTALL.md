@@ -10,6 +10,8 @@ A release has one file for each board. Look up your model:
 | HDS2102S, HDS2102, HDS310S | V4.7.1 | `REOWON-HDS2102-HDS310S.UPP` |
 | HDS2202S, HDS2202, HDS3202S | V2.5.1 | `REOWON-HDS2202-HDS3202S.UPP` |
 
+- HDS2102S, HDS2102 and HDS310S: at most 125 MSa/s for each channel with both on, 250 MSa/s with one on. A signal above 62.5 MHz, with one channel on above 125 MHz, shows a wrong, lower frequency.
+- HDS2202S, HDS2202 and HDS3202S: at most 125 MSa/s, with one channel on too. A signal above 62.5 MHz shows a wrong, lower frequency.
 - The scope shows its version with System key, System, About. An HDS307S, HDS272S, HDS272, HDS242S or HDS242 with another version: connect the scope, the page shows the way.
 - Tried on an HDS307S only. An install can leave a scope that does not start.
 - Keep the charger connected the whole time. Never switch the scope off while something is written.
