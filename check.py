@@ -19,8 +19,10 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 CARGO = os.path.expanduser("~/.cargo/bin/cargo")
 PC = ("--target", "x86_64-unknown-linux-gnu")
-# These import emulator modules that the firmware repository does not hold (.github/workflows/page.yml names them too).
-NEED_EMULATOR = {"cli/ramloader_e2e_end_test.py", "cli/ramloader_e2e_stall_test.py", "common/ramloader_emu_usb_test.py"}
+# Not run here, with the reason (.github/workflows/page.yml names them too).
+EMULATOR = "needs emulator modules that are not in firmware/"
+NOT_RUN = {"cli/ramloader_e2e_end_test.py": EMULATOR, "cli/ramloader_e2e_stall_test.py": EMULATOR, "common/ramloader_emu_usb_test.py": EMULATOR,
+           "webinstall/web_install_test.py": "needs a release and Chrome, by hand"}
 AT_ONCE = min(4, os.cpu_count() or 1)       # the Python tests mostly wait for a pseudo terminal
 
 
@@ -43,10 +45,10 @@ def site():
 def python_tests():
     tests = sorted(f for d in ("webinstall", "common", "cli") for f in glob.glob(d + "/*_test.py", root_dir=HERE))
     for name in tests:
-        if name in NEED_EMULATOR:
-            print("NOT RUN %s: needs emulator modules that are not in firmware/" % name)
+        if name in NOT_RUN:
+            print("NOT RUN %s: %s" % (name, NOT_RUN[name]))
     with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
-        return list(pool.map(lambda name: passed(name, sys.executable, "-I", name), [name for name in tests if name not in NEED_EMULATOR]))
+        return list(pool.map(lambda name: passed(name, sys.executable, "-I", name), [name for name in tests if name not in NOT_RUN]))
 
 
 def main(args):

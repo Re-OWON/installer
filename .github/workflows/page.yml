@@ -4,6 +4,7 @@
 #   cli/ramloader_e2e_end_test.py: imports the emulator of the scope, which is not in the firmware repository
 #   cli/ramloader_e2e_stall_test.py: the same
 #   common/ramloader_emu_usb_test.py: the same
+#   webinstall/web_install_test.py: needs a release and Chrome, by hand
 name: Page
 on:
   pull_request:
