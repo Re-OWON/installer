@@ -24,6 +24,8 @@ const LOADER_USB = {name: "Re:OWON loader", vendor_id: 0x5345, product_id: 0x123
 const POLL_MS = 100, PAGE_LOADS_WITHIN_S = 60, STEP_WITHIN_S = 1800, DOWNLOADS_SETTLE_MS = 1000, CHROME_ENDS_WITHIN_MS = 5000;
 const TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".txt": "text/plain; charset=utf-8"};
 const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
+/** A sleep that does not keep the program alive once all else has ended: the limit of a wait. */
+const limit = (ms) => new Promise((done) => { setTimeout(done, ms).unref(); });
 
 class StepFailed extends Error {}
 
@@ -114,7 +116,7 @@ class Browser {
     const loaded = new Promise((done) => { this.on("Page.loadEventFired", () => done(true)); });
     const {errorText} = await this.call("Page.navigate", {url});
     if (errorText) throw new StepFailed(`${url}: ${errorText}`);
-    if (!await Promise.race([loaded, sleep(PAGE_LOADS_WITHIN_S * 1000)])) throw new StepFailed(`${url} did not load`);
+    if (!await Promise.race([loaded, limit(PAGE_LOADS_WITHIN_S * 1000)])) throw new StepFailed(`${url} did not load`);
   }
 
   /** Runs `code(...args)` in the page as a click of the user would, and gives its result. */
@@ -127,7 +129,7 @@ class Browser {
 
   async close() {
     if (!this.gone) this.call("Browser.close", {}, undefined).catch(() => {});
-    await Promise.race([this.ended, sleep(CHROME_ENDS_WITHIN_MS)]);
+    await Promise.race([this.ended, limit(CHROME_ENDS_WITHIN_MS)]);
     if (!this.gone) this.child.kill();
   }
 }
