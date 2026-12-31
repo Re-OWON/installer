@@ -229,7 +229,7 @@ function stateSentence(state, again) {
   const starts = state.app !== "ours" ? STARTS_WITHOUT.app
     : state.fpga_a === "none" ? STARTS_WITHOUT.fpga_a
     : "the Re:OWON firmware, with the image of the original firmware in FPGA slot A";
-  return `${holds}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${then}.`;
+  return `${holds}: the scope may be switched off (it then starts ${starts}), but its firmware is not complete yet; ${then}.`;
 }
 
 /* The state of the unit that answers `session`, read now: {fpga_a, app, boot, unread, sentence}; unread = fpgaUnread. It sends STATUS, CRC and READ only, so it needs

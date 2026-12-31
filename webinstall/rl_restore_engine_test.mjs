@@ -145,10 +145,10 @@ const UNTOUCHED = `Nothing of the original firmware is in the flash; the scope m
 const CUTS = [
   {area: "fpga_a", offset: 0x12000, layout: "ours", access: [1, 1, 2], oldProof: true,
     state: "With nothing of the original firmware in the flash, FPGA slot A unfinished: the scope may be switched off (it then starts the Re:OWON firmware, without an image " +
-      `in FPGA slot A), but it is not restored yet; ${AGAIN}`},
+      `in FPGA slot A), but its firmware is not complete yet; ${AGAIN}`},
   {area: "app", offset: 0x3000, layout: "ours", access: [1, 1, 2], oldProof: false,
     state: "With FPGA slot A of the original firmware in the flash, the app unfinished: the scope may be switched off (it then starts the Re:OWON bootloader, which finds " +
-      `no app and waits in rescue mode), but it is not restored yet; ${AGAIN}`},
+      `no app and waits in rescue mode), but its firmware is not complete yet; ${AGAIN}`},
   {area: "boot", offset: 0x2000, layout: "original", access: [1, 0, 0], oldProof: false,
     state: "With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may not start again; " +
       `leave it on USB power, ${AGAIN}`},

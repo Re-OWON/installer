@@ -161,9 +161,9 @@ const cutBehind = (area, offset) => (progress) => {
 
 const STATE = {
   fpga_a: "With nothing of the original firmware in the flash, FPGA slot A unfinished: the scope may be switched off (it then starts the Re:OWON firmware, without an image in FPGA " +
-    `slot A), but it is not restored yet; ${AGAIN}`,
+    `slot A), but its firmware is not complete yet; ${AGAIN}`,
   app: "With FPGA slot A of the original firmware in the flash, the app unfinished: the scope may be switched off (it then starts the Re:OWON bootloader, which " +
-    `finds no app and waits in rescue mode), but it is not restored yet; ${AGAIN}`,
+    `finds no app and waits in rescue mode), but its firmware is not complete yet; ${AGAIN}`,
   boot: "With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may not start " +
     `again; leave it on USB power, ${AGAIN}`,
 };

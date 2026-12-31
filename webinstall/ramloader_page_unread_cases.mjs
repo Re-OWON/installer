@@ -81,7 +81,7 @@ for (const [name, chips, parts, message, sentence] of [
   ["our firmware", {}, ["ours", "ours"], NOT_READ,
     `${NOT_READ} So nothing is written to the scope. Take a backup: report.txt comes with it. The scope may be switched off: it then starts the Re:OWON firmware.`],
   ["a way back that was cut behind the app", {original_app: true}, ["original", "ours"], null, "With the app of the original firmware in the flash: the scope may be switched off " +
-    "(it then starts the Re:OWON bootloader, which finds no app and waits in rescue mode), but it is not restored yet; ask for help: nothing is written, because the FPGA flash was not read (the FPGA was using its lines)."],
+    "(it then starts the Re:OWON bootloader, which finds no app and waits in rescue mode), but its firmware is not complete yet; ask for help: nothing is written, because the FPGA flash was not read (the FPGA was using its lines)."],
 ]) {
   test(`unread: ${name}: the page says what the scope starts, takes the backup and offers nothing for writing`, async () => {
     const {c, rig, report} = await backedUp({layout: "ours", spi1_quiet: false, ...chips}, ({state}) => {

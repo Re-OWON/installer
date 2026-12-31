@@ -37,7 +37,7 @@ function held(start, installed) {
 }
 
 // The sentence of each state the cases reach, by what the chip files hold of fpga_a, app, boot.
-const OFF = (starts) => `the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${AGAIN}.`;
+const OFF = (starts) => `the scope may be switched off (it then starts ${starts}), but its firmware is not complete yet; ${AGAIN}.`;
 const RESCUE = OFF("the Re:OWON bootloader, which finds no app and waits in rescue mode");
 const STAY_ON = `do not switch the scope off, it may not start again; leave it on USB power, ${AGAIN}.`;
 const SENTENCE = {
