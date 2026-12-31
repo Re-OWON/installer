@@ -2,8 +2,8 @@
 """The backup of a scope with a flash chip that the loader does not read, with the command line tool (reowon.mjs) on a pseudo terminal. The
 loader is ramloader_model.py, because the ID of each chip and the use of the FPGA's lines can be set there. A fault here leaves the owner
 of an unknown scope without a backup, or lets a way back write a part that was never saved.
-Reads: a copy of the tool (reowon_rig.py), its serial package (`npm ci` in installer/cli/; without it the test FAILS). Writes: temporary
-directories. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument. Run: python3 -I installer/cli/reowon_unreadable_test.py"""
+Reads: a copy of the tool (reowon_rig.py), its serial package (`npm ci` in cli/; without it the test FAILS). Writes: temporary
+directories. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument. Run: python3 -I cli/reowon_unreadable_test.py"""
 import json
 import os
 import subprocess

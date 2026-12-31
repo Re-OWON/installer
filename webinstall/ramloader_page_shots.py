@@ -6,7 +6,7 @@ STATE...: only these states, a few per run, because node
 is stopped after NODE_SECONDS; none = every state. Reads: install.html, the oracle of ramloader_page_test.py. Writes the PNG files into
 the directory given, HTML copies and chip files into a temporary directory and the build of ramloader-host in ramloader/target. Opens no serial port.
 Exit code 0 = every picture is written, 1 = anything else.
-Run: python3 -I installer/webinstall/ramloader_page_shots.py OUTDIR [STATE...]"""
+Run: python3 -I webinstall/ramloader_page_shots.py OUTDIR [STATE...]"""
 import json
 import os
 import shutil

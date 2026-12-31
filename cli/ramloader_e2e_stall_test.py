@@ -2,7 +2,7 @@
 """The stall watch of the emulator runs (Bench.watch, ToolBench) on a fake clock and a fake machine: a run without an answer to the host and
 without a watchdog kick is ended after STALL_S, a long computation that kicks is not. No emulator, no port, no file.
 
-Run: python3 -I installer/cli/ramloader_e2e_stall_test.py (cwd hds307s/). Exit: 0 PASS, 1 FAIL."""
+Run: python3 -I cli/ramloader_e2e_stall_test.py. Exit: 0 PASS, 1 FAIL."""
 import contextlib
 import io
 import os

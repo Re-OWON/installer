@@ -5,7 +5,7 @@ never skips).
 Reads: rl_restore.js, the page's core files, the modules of ramloader_page_test.py.
 Writes: a temporary directory (oracle, page, chip files) and the build of ramloader-host in ramloader/target. Opens no port.
 Exit codes: 0 every case passed, 1 a case failed, node is missing or the run took too long, 2 an argument (it takes none).
-Run: python3 -I installer/webinstall/rl_unit_state_test.py (cwd hds307s/). RL_PAGE_CASE = a part of a case name runs those cases alone."""
+Run: python3 -I webinstall/rl_unit_state_test.py. RL_PAGE_CASE = a part of a case name runs those cases alone."""
 import argparse
 import json
 import os

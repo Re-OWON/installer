@@ -2,10 +2,10 @@
 """Test of rl_report.js, without a scope: installGate and reportFiles on made-up backups.
   gate      an unknown bootloader, a begun install, our own bootloader, an unknown drive, a small and a silent FPGA flash: the reasons of
             each, which files lie beside the backup, and the ADC link in the report. A wrong answer writes to a scope that nobody knows, or stops a good install
-  serial    neither file holds the serial number of the scope. Also on DUMP, the internal flash of a real HDS2102S, where it is given;
+  serial    neither file holds the serial number of the scope. Also on DUMP, the internal flash of a real HDS2102S with V3.0.1, where it is given;
             nothing of its serial number is printed
 Reads DUMP, writes a temporary directory. Opens no serial port. Exit 0 passed, 1 failed.
-Run: python3 -I installer/common/rl_report_test.py [DUMP]"""
+Run: python3 -I common/rl_report_test.py [DUMP]"""
 import os
 import subprocess
 import sys
@@ -75,8 +75,9 @@ for (const id of ["c84014", "ffffff"]) {
 }
 if (real) {
   const dump = new Uint8Array(fs.readFileSync(real));
-  check("dump of a real scope", "original", backup(dump, BOOT), [], REPORT);
-  check("the same with an unknown bootloader", "unknown", backup(strange(dump), NONE), [BOOTLOADER], BOTH);
+  const OTHER_BOARD = /original firmware V3\.0\.1, and Re:OWON is made only for the board with V4/;
+  check("dump of a real scope", "original", backup(dump, BOOT), [OTHER_BOARD], REPORT);
+  check("the same with an unknown bootloader", "unknown", backup(strange(dump), NONE), [OTHER_BOARD, BOOTLOADER], BOTH);
 }
 """
 

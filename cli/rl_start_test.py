@@ -2,9 +2,9 @@
 """The start of the RAM loader from the PC (rl_start.js, rl_start_node.mjs). rl_start_test.mjs holds the cases on fakes and is run here with
 images, release files and what ramloader_header.py says of the images; then the command runs as a Node process with the real serial package
 on pseudo terminals, behind which a small fake of the console rows and the program ramloader-host (loader_on_pty.py) answer.
-Reads: the files named and the serial package (`npm ci` in installer/cli/; without it or without node the test FAILS, it never skips). Writes:
+Reads: the files named and the serial package (`npm ci` in cli/; without it or without node the test FAILS, it never skips). Writes:
 temporary directories, ramloader/target (the build of the program). Opens no port of a scope.
-Exit 0 all passed, 1 not, 2 on an argument. Run: python3 -I installer/cli/rl_start_test.py"""
+Exit 0 all passed, 1 not, 2 on an argument. Run: python3 -I cli/rl_start_test.py"""
 import json
 import os
 import pty

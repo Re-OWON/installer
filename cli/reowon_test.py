@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The command line tool of the RAM loader (reowon.mjs, rl_node.mjs) as a user runs it: a Node process on a pseudo terminal, behind which
 the protocol and the write engine of the loader image answer (loader_on_pty.py builds and runs them), over chip files.
-Reads: a copy of the tool (reowon_rig.py), its serial package (`npm ci` in installer/cli/; without it or without node the test FAILS, it never
+Reads: a copy of the tool (reowon_rig.py), its serial package (`npm ci` in cli/; without it or without node the test FAILS, it never
 skips). Writes: temporary directories and the build of ramloader-host in ramloader/target. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument.
-Run: python3 -I installer/cli/reowon_test.py"""
+Run: python3 -I cli/reowon_test.py"""
 import hashlib
 import json
 import os

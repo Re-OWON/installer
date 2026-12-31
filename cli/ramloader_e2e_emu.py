@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The machine of ramloader_e2e_tool.py, host only: the built image of the RAM loader (hds307s/ramloader) runs under Unicorn on a given flash and on
+"""The machine of ramloader_e2e_tool.py, host only: the built image of the RAM loader (ramloader) runs under Unicorn on a given flash and on
 models of the USB device registers, the flash controller, the CRC unit, the ADC and both NOR flashes, with a model of a USB host in front of it.
 Also here: the steps and their log, the watch for a stall, the byte by byte judgment of an end flash, the starts of an end flash and of a cut one.
 A library; it writes no file, opens no serial port and no unit. Needs unicorn.

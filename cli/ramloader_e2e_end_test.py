@@ -3,7 +3,7 @@
 release of PA1 is the end of a step that wants OFF, with the tool ended by 0 and every flash write complete, and a problem at any other time.
 No emulator and no loader image; the tool is /bin/true or /bin/false. Writes only into fresh temporary directories.
 
-Run: python3 -I installer/cli/ramloader_e2e_end_test.py (cwd hds307s/). Exit: 0 PASS, 1 FAIL."""
+Run: python3 -I cli/ramloader_e2e_end_test.py. Exit: 0 PASS, 1 FAIL."""
 import os
 import pty
 import shutil

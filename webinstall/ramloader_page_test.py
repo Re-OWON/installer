@@ -6,7 +6,7 @@ This wrapper holds what only Python can say (the oracle, a temporary file for th
 update_file.py, and the pin of the program. Without node the test FAILS (it never skips).
 Reads: install.html and its core files, the modules named. Writes: a temporary directory (oracle, page, chip files) and the build of
 ramloader-host in ramloader/target. Opens no port. Exit: 0 PASS, 1 FAIL, 97 refused on a machine that is not the build host (heavy_guard.py).
-Run: python3 -I installer/webinstall/ramloader_page_test.py (cwd hds307s/)."""
+Run: python3 -I webinstall/ramloader_page_test.py."""
 import json
 import os
 import random

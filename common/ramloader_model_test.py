@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""ramloader_model.py equals the loader source (hds307s/ramloader/src): its constants and area table are those the source evaluates to, and
+"""ramloader_model.py equals the loader source (ramloader/src): its constants and area table are those the source evaluates to, and
 it keeps the write rules of src/engine, each with the error the loader names.
 The deadlines of rl_wire.js are checked against that source too. Reads the loader source and, through node, rl_wire.js. Writes nothing, opens no port. rc 0 = PASS.
-Run: python3 -I installer/common/ramloader_model_test.py (cwd hds307s/)."""
+Run: python3 -I common/ramloader_model_test.py."""
 import json
 import os
 import re

@@ -4,8 +4,8 @@ the program ramloader-host (built here) through the rig of the page tests. Then 
 no original flag on WRITE) must each fail the first case on the engine. Without node the test FAILS (it never skips).
 Reads: rl_restore.js, the page's core files, the modules of ramloader_page_test.py; with --real DIR the file internal.bin of that backup.
 Writes: a temporary directory (oracle, page, chip files, the mutants) and the build of ramloader-host in ramloader/target. Opens no port.
-Run: python3 -I installer/webinstall/rl_restore_engine_test.py [--real BACKUP_DIR]
-(cwd hds307s/). --real runs one case, first install, restore and install again, on the internal flash of a real backup."""
+Run: python3 -I webinstall/rl_restore_engine_test.py [--real BACKUP_DIR].
+--real runs one case, first install, restore and install again, on the internal flash of a real backup."""
 import argparse
 import json
 import os

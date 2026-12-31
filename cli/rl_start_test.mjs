@@ -467,7 +467,7 @@ const COMMAND_CASES = {
 };
 
 // ---------------------------------------------------------------- the file as a page loads it, and damaged copies of it
-const SOURCES = ["rl_wire.js", "rl_session.js", "adc_start.js", "rl_start.js"].map((name) => readFileSync(new URL(`../common/${name}`, import.meta.url), "utf8"));
+const SOURCES = ["rl_wire.js", "rl_boards.js", "rl_session.js", "adc_start.js", "rl_start.js"].map((name) => readFileSync(new URL(`../common/${name}`, import.meta.url), "utf8"));
 
 function theFileLoadsAsAPlainScript() {
   const page = vm.createContext({});
@@ -477,7 +477,7 @@ function theFileLoadsAsAPlainScript() {
 
 // rl_start.js with every `from` replaced (each stands in it once), as a script without module.
 function damaged(...changes) {
-  let source = SOURCES[3];
+  let source = SOURCES.at(-1);
   for (const [from, to] of changes) {
     assert.equal(source.split(from).length, 2, `once in rl_start.js: ${from}`);
     source = source.replace(from, () => to);

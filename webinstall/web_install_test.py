@@ -2,7 +2,7 @@
 """web_install.mjs --live before it meets a scope: the page in the real Chrome on a fake serial port, behind it the console of our app and the
 engine of the loader (the program ramloader-host, built here) on chip files. Cases in web_install_test.mjs: a whole install, a battery that
 drops during a write, a SIGTERM during a write. All three take about 3.5 minutes.
-Run: python3 -I installer/webinstall/web_install_test.py RELEASE [--keep DIR] [--case install|battery|sigterm]... (cwd hds307s/). By hand, on a PC with node and Chrome.
+Run: python3 -I webinstall/web_install_test.py RELEASE [--keep DIR] [--case install|battery|sigterm]... By hand, on a PC with node and Chrome.
 RELEASE: the directory of a release with manifest.json and the update files. First it says whether the loader pin of the page fits the
 loader of each of them. The page of the cases has the pin of ramloader-host with the loader hash of RELEASE. Opens no serial port.
 Writes: DIR, which must not exist (default: a temporary directory that is removed). Exit: 0 PASS, 1 FAIL, 2 wrong usage."""

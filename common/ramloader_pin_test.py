@@ -4,7 +4,7 @@ rule of the JavaScript core (Link.ask of rl_wire.js, which the page and reowon.m
 toward the pinned loader image. The loader is the program ramloader-host behind a Session (rl_session_rig.py). The pin file beside the
 tool: reowon_test.py. Reads: ramloader.pin, install.html, the core, ramloader/. Writes: temporary directories and the build of
 ramloader-host in ramloader/target. Opens no port of a scope. Needs node and arm-none-eabi-as, -ld, -objcopy, -nm; without them it FAILS.
-Run: python3 -I installer/common/ramloader_pin_test.py (cwd hds307s/). Exit code: 0 all passed, 1 a case failed, 2 an argument."""
+Run: python3 -I common/ramloader_pin_test.py. Exit code: 0 all passed, 1 a case failed, 2 an argument."""
 import contextlib
 import hashlib
 import io

@@ -19,7 +19,7 @@ interim page 0, runs from the reset vector until `status` has its answer: page 0
 must be high before the start code copies the loader.
 
 Usage: ramloader_e2e_tool.py ELF DUMP BOOTLOADER APP [--from-update-file] [--after-cut] [--update-app APP2] [--round-trip | --made-backup] [--fault NAME]
-  ELF: cargo build --release --bin hds307s-ramloader in hds307s/ramloader (any build: nothing here knows an address of it)
+  ELF: cargo build --release --bin hds307s-ramloader in ramloader (any build: nothing here knows an address of it)
   DUMP: the 512 KB internal flash of a unit with the original firmware; BOOTLOADER, APP: the files to install (APP may be a REOWON.UPP).
        The release file is made of the image of this ELF, BOOTLOADER, APP and two made-up FPGA
        images; the tool is a copy of the one beside this script with the pin of this ELF. ramloader.pin is neither read nor written.
@@ -31,7 +31,7 @@ Usage: ramloader_e2e_tool.py ELF DUMP BOOTLOADER APP [--from-update-file] [--aft
 Reads the files named and the tool; writes only into a fresh temporary directory (release file, copy of the tool, backups, the tool's output).
 Prints `step N <name> PASS|FAIL` as each step ends, the lines of the tool behind it, and a VERDICT line.
 Exit: 0 PASS, 1 FAIL, 2 usage, 97 refused on a machine that is not the build host.
-Needs unicorn, arm-none-eabi-objcopy, node and the serial package (`npm ci` in installer/cli/).
+Needs unicorn, arm-none-eabi-objcopy, node and the serial package (`npm ci` in cli/).
 
 How the bytes travel: the pump is the client thread of the machine, so the image and the pump never run at the same time, while the tool is a
 process of its own and runs in real time. At each poll of the image the pump does at most one transaction that changes the device: a waiting

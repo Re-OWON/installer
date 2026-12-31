@@ -5,7 +5,7 @@ Scope.upp (toolchain/package/loader_start.py). The original bootloaders of flash
 and the flash chips that rl_report.js installs on are those of ramloader/src/spi_flash.rs and fpga_image.rs.
 A wrong copy would let a write reach the status page, put the original app at a wrong place, take a backup without the original app for one that
 has it, or refuse the way back to a scope that the loader installed on. A file with another value is refused (scratch copies).
-Reads those files, writes only to a temp directory. rc 0 = PASS. Run: python3 -I installer/common/flashmap_copies_test.py."""
+Reads those files, writes only to a temp directory. rc 0 = PASS. Run: python3 -I common/flashmap_copies_test.py."""
 import os
 import re
 import sys

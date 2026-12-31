@@ -22,7 +22,7 @@ from loader_on_pty import made_up_app, made_up_bootloader, made_up_fpga  # noqa:
 
 NODE = shutil.which("node")
 NODE_SECONDS = 60
-CORE_FILES = ("common/rl_wire.js", "common/rl_session.js", "cli/rl_node.mjs")      # below the directory `core`
+CORE_FILES = ("common/rl_wire.js", "common/rl_boards.js", "common/rl_session.js", "cli/rl_node.mjs")      # below the directory `core`
 # ramloader/README.md "Data piece": area, flags, start, offset, total length and CRC-32;
 # the data follows
 PIECE_HEAD = struct.Struct("<BBIIII")

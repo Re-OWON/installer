@@ -1,7 +1,7 @@
 "use strict";
 /* The session with the RAM loader: Hello, Session (read, backup, write, bootloader, first install and update), the check of a
-   stored backup, the two stores of the page and the reader of an update file. Loaded after rl_wire.js, in the same two ways. */
-const RLSession = ((wire) => {
+   stored backup, the two stores of the page and the reader of an update file. Loaded after rl_wire.js and rl_boards.js, in the same two ways. */
+const RLSession = ((wire, table) => {
 const {
   WIRE, AREAS, ACCESS, REASONS, DEADLINE, TOOL, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view,
   reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, replyDeadlineS, commitDeadlineS, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
@@ -584,31 +584,26 @@ async function verifyBackup(files, hello, where, expected = null, helps = null) 
 /* Which scopes an image of ours may be written to. The FPGA loads its image by itself at power-on, so an image for another board drives
    pins of that board from the next power-on: the model tag and the version of the scope are compared before the first write.
    BOARDS: board name -> model tag -> the first number of the version text of the scopes with that board: a scope with the same tag and another
-   first number has another board (docs/reverse-engineering/devices/boards.md). The one list of them: toolchain/flash/board_tags.py reads it out
-   of this text, so it stays one JSON object. */
-const BOARDS = {
-  "parallel": {"HDS272SE_1": 8, "HDS272S_1": 8, "HDS272_1": 8, "HDS242S_1": 8, "HDS242_1": 8},
-  "hds2102_ls": {"HDS2102S_LS": 4, "HDS2102_LS": 4, "HDS2102SE_LS": 4},
-  "hds2202_ls": {"HDS2202S_LS": 2, "HDS2202_LS": 2, "HDS2202SE_LS": 2}
-};
+   first number has another board (docs/reverse-engineering/devices/boards.md). The table is that of rl_boards.js. */
+const ofEachBoard = (valueOf) => Object.fromEntries(Object.entries(table.boards).map(([board, row]) => [board, valueOf(row)]));
+const BOARDS = ofEachBoard(({update_version: version, models}) => {
+  const first = Number(/^V(\d+)\./.exec(version)[1]);
+  return Object.fromEntries(models.map(({tag}) => [tag, first]));
+});
 /* Board name -> the CRC-32 values of the original FPGA images (rl_report.js FPGA_IMAGE_BYTES of fpga.bin) that the pins of our image for the board
-   were checked against. One JSON object, too. */
+   were checked against. */
 const ORIGINAL_IMAGES = {
   "parallel": ["62732C27"],
   "hds2102_ls": ["6B9C037A"],
   "hds2202_ls": ["1A8279E0"]
 };
 /* Board name -> the name of its update file in a release, with the models it is for: release_pack.py writes these files, the page loads the one of its
-   scope. One JSON object, too, with the boards of BOARDS and no other (board_tags.py refuses another list). */
-const RELEASE_FILES = {
-  "parallel": "REOWON-HDS307S-HDS272-HDS242.UPP",
-  "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP",
-  "hds2202_ls": "REOWON-HDS2202-HDS3202S.UPP"
-};
+   scope. */
+const RELEASE_FILES = ofEachBoard((row) => row.release_file);
 /* The release file in a sentence for the user of the page or the tool. `board`: the board of the scope, or null while no backup names its model. */
 const releaseFileOf = (board) => (board === null ? "the release file for your model" : `the release file ${RELEASE_FILES[board]}`);
 // The only board that an image without a board name (a file of the user's own) is taken for.
-const UNNAMED_BOARD = "parallel";
+const UNNAMED_BOARD = table.unnamed_board;
 // Three texts in internal.bin, in the data that an install only reads: ASCII, ended by a zero. The version is that of the original firmware.
 const VERSION_AT = 0x7D814, VERSION_BYTES = 20, TAG_AT = 0x7D83C, TAG_BYTES = 20, MODEL_AT = 0x7D850, MODEL_BYTES = 20;
 
@@ -795,5 +790,5 @@ return {
   BOARDS, ORIGINAL_IMAGES, RELEASE_FILES, releaseFileOf, boardOf, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
-})(typeof module === "object" ? require("./rl_wire.js") : RLWire);
+})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_boards.js") : RLBoards);
 if (typeof module === "object") module.exports = RLSession;

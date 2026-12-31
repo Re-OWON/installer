@@ -1,6 +1,6 @@
 // What the RAM loader's core (rl_wire.js, rl_session.js) needs from Node.js: a serial port as transport and host of a Session, and a backup
 // folder on the disk. Used by reowon.mjs. Reads and writes: the serial port it is given and the backup folder.
-// The serial package comes from installer/cli/package.json (`npm ci` in installer/cli/).
+// The serial package comes from cli/package.json (`npm ci` in cli/).
 import {access, mkdir, open, readFile, rename} from "node:fs/promises";
 import {join} from "node:path";
 import {createInterface} from "node:readline";

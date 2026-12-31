@@ -1,33 +1,23 @@
 "use strict";
-/* Which original firmware this installer can launch our RAM loader on: MODELS, the one table of the models and the version of each. The
+/* Which original firmware this installer can launch our RAM loader on: MODELS, from the table of rl_boards.js. The
    launch module in installer/common/ holds addresses that belong to one app; OWON ships the same app in the files of V8.8.2, V4.7.1 and
    V2.5.1. classifyIdn says what an *IDN? answer means (no other file reads a version), stopSentence what the owner of another scope is told.
    The command line tool (rl_start_node.mjs) and the web page (rl_page_start.js) ask identifyStock for the launch module before any loader byte.
-   Every tag here has its board in BOARDS (rl_session.js).
    Another app: write installer/common/stock_vV.js (its own addresses, like stock_v8_8_2.js, setting its own browser global), add its
-   {module, global} and the rows of its models, and add its <script> tag to installer/webinstall/install.html. */
-const RLStock = ((wire, wayBack) => {
+   {module, global} and its version to APPS, and add its <script> tag to installer/webinstall/install.html. */
+const RLStock = ((wire, wayBack, {boards}) => {
 const {Failure, reasonOf, LinkLost} = wire;
 
 const STOCK_PRODUCT = 0x1234;     // the USB product id of a scope on the original firmware, seen on V8.8.2 only
 const STOCK_IDN_MS = 1500;        // a reply to *IDN? is expected within this
 
 const APP_V8_8_2 = {module: "stock_v8_8_2.js", global: "ReowonStockStream"};
-/* model: its name in *IDN?; tag: the model tag in its flash and in OWON's update file; version: the original firmware that takes the loader;
-   tried: the start was done on a real scope of this model. */
-const MODELS = [
-  {model: "HDS307S", tag: "HDS272SE_1", version: "V8.8.2", tried: true, app: APP_V8_8_2},
-  {model: "HDS272S", tag: "HDS272S_1", version: "V8.8.2", tried: false, app: APP_V8_8_2},
-  {model: "HDS272", tag: "HDS272_1", version: "V8.8.2", tried: false, app: APP_V8_8_2},
-  {model: "HDS242S", tag: "HDS242S_1", version: "V8.8.2", tried: false, app: APP_V8_8_2},
-  {model: "HDS242", tag: "HDS242_1", version: "V8.8.2", tried: false, app: APP_V8_8_2},
-  {model: "HDS2102S", tag: "HDS2102S_LS", version: "V4.7.1", tried: false, app: APP_V8_8_2},
-  {model: "HDS2102", tag: "HDS2102_LS", version: "V4.7.1", tried: false, app: APP_V8_8_2},
-  {model: "HDS310S", tag: "HDS2102SE_LS", version: "V4.7.1", tried: false, app: APP_V8_8_2},
-  {model: "HDS2202S", tag: "HDS2202S_LS", version: "V2.5.1", tried: false, app: APP_V8_8_2},
-  {model: "HDS2202", tag: "HDS2202_LS", version: "V2.5.1", tried: false, app: APP_V8_8_2},
-  {model: "HDS3202S", tag: "HDS2202SE_LS", version: "V2.5.1", tried: false, app: APP_V8_8_2},
-];
+// The version of the original firmware that takes the loader (update_version in rl_boards.js) -> the launch module of its app.
+const APPS = {"V8.8.2": APP_V8_8_2, "V4.7.1": APP_V8_8_2, "V2.5.1": APP_V8_8_2};
+/* One row for each model of rl_boards.js. model: its name in *IDN?; tag: the model tag in its flash and in OWON's update file; version: the
+   original firmware that takes the loader; tried: the start was done on a real scope of this model. */
+const MODELS = Object.values(boards).flatMap(({update_version: version, models}) =>
+  models.map(({model, tag, tried}) => ({model, tag, version, tried, app: APPS[version]})));
 const rowOf = (model) => MODELS.find((row) => row.model === model) ?? null;
 // The version of OWON's update file for the scope with this model tag, or null: no row names it.
 const updateVersion = (tag) => MODELS.find((row) => row.tag === tag)?.version ?? null;
@@ -142,5 +132,6 @@ async function updateFileText(blob, model) {
 }
 
 return {STOCK_PRODUCT, STOCK_IDN_MS, MODELS, updateVersion, updateVersionsText, UPDATE_GUIDE, updateFileName, classifyIdn, stopSentence, askStock, identifyStock, withoutSerial, updateFileText};
-})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_restore.js") : RLRestore);
+})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_restore.js") : RLRestore,
+  typeof module === "object" ? require("./rl_boards.js") : RLBoards);
 if (typeof module === "object") module.exports = RLStock;

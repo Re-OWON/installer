@@ -3,7 +3,7 @@
   sequence  under node, on a recording transport: every packet waits for the one before, a silent scope gets nothing but *IDN?, a failing
             last packet is normal, an earlier one ends the run
   image     the starter lies behind the image, where the trampoline jumps; a file that is not a loader image is refused before any packet
-Opens no serial port of the PC. Run: python3 -I installer/common/stock_v8_8_2_test.py (cwd hds307s/)."""
+Opens no serial port of the PC. Run: python3 -I common/stock_v8_8_2_test.py."""
 import os, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))

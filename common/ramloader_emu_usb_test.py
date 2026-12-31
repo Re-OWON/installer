@@ -12,7 +12,7 @@ Each again with a PC that asks for the reply LATE_POLLS polls of the loader late
 is the case that fails on an image that acts as soon as the reply is in the endpoint (run.rs without its wait for `sent`).
 
   ramloader_emu_usb_test.py [ELF]      ELF default: ramloader/target/thumbv7em-none-eabi/release/hds307s-ramloader, first brought
-                                       up to date by `cargo build --release --bin hds307s-ramloader` in hds307s/ramloader.
+                                       up to date by `cargo build --release --bin hds307s-ramloader` in ramloader.
 Needs node, unicorn and arm-none-eabi-objcopy / -nm. No port is opened, no scope is touched. Prints `PASS|FAIL name`, then `VERDICT`."""
 import os
 import re

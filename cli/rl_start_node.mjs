@@ -1,7 +1,7 @@
 // The command `start FILE` of the command line tool (reowon.mjs): finds the port of our app or of our bootloader (the rescue), takes the
 // loader image over it and starts it (rl_start.js), then finds the loader's port and says HELLO.
 // Reads: the release file, ramloader.pin, the list of serial ports. Writes: the console of the starter; nothing with --dry.
-// The serial package comes from installer/cli/package.json (`npm ci` in installer/cli/).
+// The serial package comes from cli/package.json (`npm ci` in cli/).
 import {access, realpath} from "node:fs/promises";
 import {createInterface} from "node:readline/promises";
 import {parseArgs} from "node:util";

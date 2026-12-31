@@ -3,7 +3,7 @@
 the one of loader_on_pty.py: the protocol and the write engine of the loader image over chip files.
 Reads: a copy of the tool (reowon_rig.py) and its serial package. Writes: temporary directories and the build of ramloader-host in
 ramloader/target. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument.
-Run: python3 -I installer/cli/reowon_rescue_test.py"""
+Run: python3 -I cli/reowon_rescue_test.py"""
 import contextlib
 import functools
 import json

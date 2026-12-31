@@ -4,7 +4,7 @@ file of ours puts it, in the place of the original app, and starts from there; t
 backup that `rescue` asks for is made by this script, so the tool does not read 10 MB through the emulated loader. No unit is opened.
 
 Usage: ramloader_e2e_rescue.py ELF FLASH FILE OUT [--put-loader]
-  ELF: cargo build --release --bin hds307s-ramloader in hds307s/ramloader
+  ELF: cargo build --release --bin hds307s-ramloader in ramloader
   FLASH: the 512 KB internal flash of a scope behind the update by Scope.upp; its app area must begin with the start code and the loader of ELF.
          Behind them it may hold anything: a rescue that a power cut ended leaves part of the original app there
   FILE: OWON's update file
@@ -17,7 +17,7 @@ Judges: both commands end with 0; the app of FILE is in the flash; all else in i
 Then each judge of the flash gets one planted fault, and exactly that judge must fail: one that does not makes the run FAIL.
 Reads the files named and the tool; writes OUT and a fresh temporary directory. Prints a line per step and a VERDICT line with the time.
 Exit: 0 PASS, 1 FAIL (OUT has the files of a rescue that was refused too), 2 usage, 97 refused on a machine that is not the build host.
-Needs unicorn, arm-none-eabi-objcopy, node and the serial package (`npm ci` in installer/cli/)."""
+Needs unicorn, arm-none-eabi-objcopy, node and the serial package (`npm ci` in cli/)."""
 import argparse
 import json
 import os

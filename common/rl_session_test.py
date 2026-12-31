@@ -2,8 +2,8 @@
 """The first install and the update of the JavaScript core (rl_session.js), which the loader page and reowon.mjs share: the order of the
 writes, the proof, the source files, lost links and refusals, on Session.planUpdate and Session.update. The loader is the program
 ramloader-host: the protocol and the write engine of the loader image over chip files (rl_session_rig.py). Node is needed: without it the
-test FAILS, it never skips. Writes: temporary directories. Opens no port of a scope. Run: python3 -I installer/common/rl_session_test.py
-(cwd hds307s/). Exit code: 0 all passed, 1 a case failed or node is missing, 2 an argument, 97 refused on a machine that is not
+test FAILS, it never skips. Writes: temporary directories. Opens no port of a scope. Run: python3 -I common/rl_session_test.py.
+Exit code: 0 all passed, 1 a case failed or node is missing, 2 an argument, 97 refused on a machine that is not
 the build host (heavy_guard.py)."""
 import contextlib
 import os

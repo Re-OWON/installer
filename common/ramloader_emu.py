@@ -24,7 +24,7 @@ So the claim is: the register writes, their values and their order are those tha
 manual DMA CHxCTL); what the hardware then does is not tested.
 
 Usage: ramloader_emu.py ELF [--selftest] [--cases A-B]      (ELF: cargo build --release -p ramloader --bin hds307s-ramloader in
-hds307s/ramloader; needs unicorn and arm-none-eabi-objcopy). Prints `case i/N <name> PASS|FAIL`; exit 0 = every selected case PASS.
+ramloader; needs unicorn and arm-none-eabi-objcopy). Prints `case i/N <name> PASS|FAIL`; exit 0 = every selected case PASS.
 --selftest: images with one start-up step patched out; each must FAIL the case that names that step."""
 import argparse
 import os
