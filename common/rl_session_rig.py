@@ -325,7 +325,7 @@ def small_install(tmp, seed):
     return save(tmp, boot=made_up_bootloader(5000, seed), app=made_up_app(3000, seed + 1))
 
 
-def make_upp(tmp, name="REOWON.UPP", load_address=flashmap.APP_BASE, app=made_up_app(3000, 21), loader=made_up(900, 23), board="parallel"):
+def make_upp(tmp, name="REOWON.UPP", load_address=flashmap.APP_BASE, app=made_up_app(3000, 21), loader=made_up(900, 23), board="hds307s"):
     """An update file for the scopes with `board`: its path, app and FPGA image."""
     image = made_up_fpga(70000, 22)
     path = os.path.join(tmp, name)

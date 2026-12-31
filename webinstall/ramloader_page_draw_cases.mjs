@@ -145,7 +145,7 @@ test("drawing: the page loaded again behind the start of the loader asks for the
 });
 
 test("drawing: the page from the web loads the release for its loader and says that the file follows, the page from the disk asks no server", async () => {
-  const server = releaseServer({parallel: releaseBytes()});
+  const server = releaseServer({hds307s: releaseBytes()});
   const fromDisk = drawnPage({protocol: "file:", fetch: server.get}), fromWeb = drawnPage({protocol: "https:", fetch: server.get});
   const shown = (page) => [page.app.all().find((node) => node.id === "file-release").hidden, page.text("release")];
   for (let turn = 0; turn < 1000 && !shown(fromWeb)[1].startsWith("Release 1"); turn++) await new Promise(setImmediate);

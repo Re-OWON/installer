@@ -6,17 +6,17 @@ import RLStock from "../common/rl_stock.js";
 import {test, same, ok, blockedWith, newUnit, originalUnit, controllerOn, loaderPackageOf, releaseBytes, releaseServer, MemDir} from "./ramloader_page_harness.mjs";
 import {drawnPage} from "./ramloader_page_draw_cases.mjs";
 
-const PARALLEL = ["HDS307S", "HDS272S", "HDS272", "HDS242S", "HDS242"];
+const HDS307S_MODELS = ["HDS307S", "HDS272S", "HDS272", "HDS242S", "HDS242"];
 const OTHERS = {hds2102_ls: ["HDS2102S", "HDS2102", "HDS310S"], hds2202_ls: ["HDS2202S", "HDS2202", "HDS3202S"]};
 const upp = (model) => new TextEncoder().encode(`the update file for the ${model}`);
-const UPDATES = Object.fromEntries(PARALLEL.map((model) => [model, ["parallel", upp(model)]]));
+const UPDATES = Object.fromEntries(HDS307S_MODELS.map((model) => [model, ["hds307s", upp(model)]]));
 const idn = (model, version) => ({idn: new TextEncoder().encode(`OWON,${model},1,${version}`)});
 const SILENT = {idn: new Uint8Array(0)};
 
 // The page from the web on a scope with the original firmware, connected. `updates`: the Scope-<model>.upp files of the release.
 async function stockPage(opts, {rig, updates = UPDATES} = {}) {
   rig ??= await newUnit();
-  const stock = rig.startsFromStock(opts), c = controllerOn(rig), server = releaseServer({parallel: releaseBytes()}, updates);
+  const stock = rig.startsFromStock(opts), c = controllerOn(rig), server = releaseServer({hds307s: releaseBytes()}, updates);
   ok(await c.loadRelease(server.get));
   ok(await rig.run(c.connect()));
   assert.equal(c.state.link, "original");
@@ -85,7 +85,7 @@ test("own update: not for another board, not from a release without such files, 
     for (const model of models) {
       const {version} = RLStock.MODELS.find((row) => row.model === model), older = `${version.slice(0, -1)}0`;
       const {c} = await stockPage(idn(model, older), {updates});
-      same([RL.nextStep(c.state).id, c.state.web.models, ...offered(c)], ["update", PARALLEL, false, false]);
+      same([RL.nextStep(c.state).id, c.state.web.models, ...offered(c)], ["update", HDS307S_MODELS, false, false]);
       same(offered((await failedStart(await stockPage({...idn(model, version), failAfter: 3}, {updates}))).c), [false, false]);
     }
   }
@@ -118,7 +118,7 @@ test("drawing: our update file stands behind Start the loader; its steps are dra
   same(shown(await stockPage(idn("HDS307S", "V8.5.0"))), ["update", "ownUpdate", "ownAbove"]);
   same(shown(await failedStart(await stockPage({...idn("HDS307S", "V8.8.2"), failAfter: 3}))), ["ownUpdate", "ownSteps"]);
   same(shown(await failedStart(await stockPage(SILENT))), ["ownUpdate", "ownSteps", "ownModel"]);
-  same(node("ownModel").all().filter(({tag}) => tag === "option").map(({attrs}) => attrs.value), ["", ...PARALLEL]);
+  same(node("ownModel").all().filter(({tag}) => tag === "option").map(({attrs}) => attrs.value), ["", ...HDS307S_MODELS]);
   page.draw((await stockPage(idn("HDS307S", "V8.8.2"))).c.state);
   assert.equal(node("ownUpdate").hidden, true);
 });

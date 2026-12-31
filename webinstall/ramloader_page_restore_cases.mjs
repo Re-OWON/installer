@@ -534,7 +534,7 @@ async function refused({rig, c}, words) {
 test("install: the release file goes only to a scope of its board, on that of the HDS2102 to all three models, and no file of the user's own goes there", async () => {
   const BOARD = "hds2102_ls";
   await refused(await pageWith(hds2102Of(RL, "HDS2102S_LS", "V3.0.1"), BOARD), "original firmware V3.0.1");
-  await refused(await pageWith(hds2102Of(RL, "HDS2102S_LS"), "parallel"), "the release file is for another board");
+  await refused(await pageWith(hds2102Of(RL, "HDS2102S_LS"), "hds307s"), "the release file is for another board");
   await refused(await pageWith(undefined, BOARD), "This scope has the model tag HDS272SE_1, and the release file is for another board");
   const good = await pageWith(hds2102Of(RL, "HDS2102S_LS"), BOARD), {c} = good;
   same(RL.blockedBy(c.state, "install"), null);
@@ -564,7 +564,7 @@ test("install: the models with the board hds2202_ls take the release file of tha
   for (const tag of ["HDS2202S_LS", "HDS2202_LS", "HDS2202SE_LS"]) {
     const page = await scope(tag, "V2.5.1", 0x1A8279E0), {rig, c} = page;
     same([c.state.gate.stop, c.state.gate.questions], [null, []]);
-    for (const board of ["parallel", "hds2102_ls"]) {
+    for (const board of ["hds307s", "hds2102_ls"]) {
       await chooseBoard(c, board);
       await refused(page, other("REOWON-HDS2202-HDS3202S.UPP"));
     }

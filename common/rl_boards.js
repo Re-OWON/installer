@@ -4,9 +4,9 @@
    release file, so it does not come with one. A change here is the same change there: rl_boards_test.py compares the two.
    Loaded before rl_session.js and rl_stock.js, in the same two ways as rl_wire.js. */
 const RLBoards = {
- "unnamed_board": "parallel",
+ "unnamed_board": "hds307s",
  "boards": {
-  "parallel": {
+  "hds307s": {
    "fpga": "hds307s",
    "release_file": "REOWON-HDS307S-HDS272-HDS242.UPP",
    "update_version": "V8.8.2",

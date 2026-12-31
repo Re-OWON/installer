@@ -68,7 +68,7 @@ test("controller: every choice of the release file, the drive and FPGA slot B: a
 
 // ---- the release from the web: a file for each board
 const LS = "hds2102_ls", LS_FILE = RL.RELEASE_FILES[LS], WEB_VERSION = "1.2.3+0123456789";
-const UPPS = {parallel: releaseBytes(), [LS]: releaseBytes({board: LS, app: appBlob(3100, 96)})};
+const UPPS = {hds307s: releaseBytes(), [LS]: releaseBytes({board: LS, app: appBlob(3100, 96)})};
 const hds2102 = () => originalUnit(hds2102Of(RL, "HDS2102_LS"));
 // A page from the web on the scope `rig` with its backup proven. `also`: runs before the backup.
 async function webPage(rig, server = releaseServer(UPPS), also = async () => {}) {
@@ -85,7 +85,7 @@ const boardsOf = (c) => ["app", "fpga_a", "fpga_b"].map((area) => RL.parseUpdate
 
 // The fault: the page takes the file of another board, which the scope refuses, or it takes none and the owner has to find the right one.
 test("web release: any file gives the loader, and behind the backup each scope gets the file of its board", async () => {
-  for (const [scope, board, files] of [[newUnit, "parallel", ["manifest.json", RELEASE]], [hds2102, LS, ["manifest.json", RELEASE, LS_FILE]]]) {
+  for (const [scope, board, files] of [[newUnit, "hds307s", ["manifest.json", RELEASE]], [hds2102, LS, ["manifest.json", RELEASE, LS_FILE]]]) {
     const {c, server} = await webPage(await scope()), upp = UPPS[board];
     same(askedFor(server), files);
     same(c.state.release, {name: RL.RELEASE_FILES[board], length: upp.length, version: WEB_VERSION});
@@ -93,6 +93,36 @@ test("web release: any file gives the loader, and behind the backup each scope g
     ok(c.setBootConfirmed(true));
     assert.equal(RL.blockedBy(c.state, "install"), null);
   }
+});
+
+// The fault: a release that calls its files anything else than this page does leaves every owner without a file, or a manifest that says two
+// things about a board gives the scope one of them by chance.
+test("web release: the file is found by the board of its row and loaded under the name written there; a manifest with two rows of it is refused", async () => {
+  const names = {hds307s: "reowon-hds307s-update-1.2.3-012345678.upp", [LS]: "reowon-hds2102_ls-update-1.2.3-012345678.upp"};
+  const {c, server} = await webPage(await hds2102(), releaseServer(UPPS, null, names));
+  same([askedFor(server), c.state.release.name], [["manifest.json", names.hds307s, names[LS]], names[LS]]);
+  same([boardsOf(c), c.state.gate.stop], [[LS, LS, LS], null]);
+  const manifest = JSON.parse(new TextDecoder().decode(server.files["manifest.json"])), [ours, other] = manifest.files;
+  for (const files of [[ours, {...ours, name: names[LS]}, other], [ours, {...ours, board: "parallel"}], [{...ours, board: "hds9999"}], [{...ours, board: undefined}], []]) {
+    server.files["manifest.json"] = new TextEncoder().encode(JSON.stringify({...manifest, files}));
+    const page = controllerOn(await newUnit());
+    await page.loadRelease(server.get);
+    assert.ok(plain(page.state.message).includes("is damaged or not complete"), JSON.stringify(files));
+    same([page.state.web, chosen(page)], [null, [null, [], false]]);
+  }
+});
+
+// The fault: the release before the rename of the board, on the server or on the disk of an owner, is "for another board" on the scope it was made for.
+test("web release: one of 0.1.2, which calls the board of the HDS307S `parallel`, is installed on it, from the web and from the disk", async () => {
+  const old = releaseBytes({board: "parallel"}), server = releaseServer({parallel: old}, {HDS307S: ["parallel", old]}, {parallel: RELEASE});
+  const {c} = await webPage(await newUnit(), server), disk = await webPage(await newUnit(), undefined, async (page) => ok(await page.chooseRelease(fileOf("own.upp", old))));
+  same([askedFor(server), c.state.release.name, c.state.web.models], [["manifest.json", RELEASE], RELEASE, ["HDS307S"]]);
+  for (const page of [c, disk.c]) {
+    same([chosen(page)[1], page.state.gate.stop, page.state.fileProblem], [PARTS, null, null]);
+    ok(page.setBootConfirmed(true));
+    assert.equal(RL.blockedBy(page.state, "install"), null);
+  }
+  assert.equal(disk.c.state.release.name, "own.upp");
 });
 
 test("web release: a second scope with another board gets its own file in place of the first one", async () => {
@@ -111,7 +141,7 @@ test("web release: a scope with another board gets the backup and no file; neith
   const {c, server} = await webPage(await originalUnit(otherBoardOf("HDS2102S", "HDS2102S_1")));
   same([askedFor(server), c.state.release, c.state.files, c.state.backup, RL.nextStep(c.state).id], [["manifest.json", RELEASE], null, {}, "proven", "refused"]);
   assert.equal(RL.allowedActions(c.state).install, false);
-  const left = await webPage(await hds2102(), releaseServer({parallel: UPPS.parallel}));
+  const left = await webPage(await hds2102(), releaseServer({hds307s: UPPS.hds307s}));
   same([askedFor(left.server), left.c.state.release, left.c.state.files], [["manifest.json", RELEASE], null, {}]);
   const sentence = "The newest release has no file for this scope, so nothing is installed.";
   same([RL.nextStep(left.c.state), RL.blockedBy(left.c.state, "install"), RL.nextHeading(left.c.state), RL.releaseLine(left.c.state)],
@@ -135,9 +165,9 @@ test("web release: a file chosen by hand wins and is refused for another board; 
 });
 
 test("web release: one that does not come, or is not the one of its manifest or of this page, is not used and one can be chosen", async () => {
-  const c = controllerOn(await newUnit()), upp = UPPS.parallel, changed = Uint8Array.from(upp);
+  const c = controllerOn(await newUnit()), upp = UPPS.hds307s, changed = Uint8Array.from(upp);
   changed[changed.length - 1] ^= 1;
-  const serve = (files, of = upp) => { const server = releaseServer({parallel: of}); Object.assign(server.files, files); return server.get; };
+  const serve = (files, of = upp) => { const server = releaseServer({hds307s: of}); Object.assign(server.files, files); return server.get; };
   const LOAD = "could not be loaded from the web", DAMAGED = "is damaged or not complete";
   for (const [get, words] of [[async () => { throw new TypeError("Failed to fetch"); }, LOAD], [serve({"manifest.json": null}), LOAD], [serve({[RELEASE]: null}), LOAD],
     [serve({[RELEASE]: changed}), DAMAGED], [serve({[RELEASE]: upp.subarray(0, 5000)}), DAMAGED], [serve({"manifest.json": new TextEncoder().encode("<html>")}), DAMAGED],

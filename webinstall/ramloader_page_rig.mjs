@@ -44,7 +44,7 @@ export const fpgaBlob = (n, seed) => withFpgaHeader(blob(n, seed));
 
 export const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-export const RELEASE = RLSession.RELEASE_FILES.parallel;
+export const RELEASE = RLSession.RELEASE_FILES.hds307s;
 // The loader of the release files made here, and the pin line of the page changed to name it.
 export const LOADER = makeImage();
 export const releasePin = (pagePin) => JSON.stringify({...JSON.parse(pagePin), sha256: sha256(LOADER)});
@@ -80,7 +80,7 @@ export function lastWordFor(RL, head, crc) {
   for (let i = 0; i < 32; i++) state = (state >>> 31 ? ((state ^ 0xEDB88320) << 1 | 1) : state << 1) >>> 0;
   return (state ^ ~RL.crc32(head)) >>> 0;
 }
-const ORIGINAL_IMAGE = {bytes: 742437, crc: 0x62732C27};             // rl_report.js FPGA_IMAGE_BYTES; ORIGINAL_IMAGES of rl_session.js, `parallel`
+const ORIGINAL_IMAGE = {bytes: 742437, crc: 0x62732C27};             // rl_report.js FPGA_IMAGE_BYTES; ORIGINAL_IMAGES of rl_session.js, `hds307s`
 // Changes the FPGA flash `fpga` so that an original image at its start has the CRC-32 `crc`.
 export const setOriginalImage = (RL, fpga, crc) => {
   fpga.writeUInt32LE(lastWordFor(RL, fpga.subarray(0, ORIGINAL_IMAGE.bytes - 4), crc), ORIGINAL_IMAGE.bytes - 4);
@@ -119,7 +119,7 @@ export const LAST_STEP_PAGE = 0x08000000 + RLRestore.ORIGINAL.appAt + 2 * 2048;
 export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: RL.KINDS, areas: RL.AREAS, bootWriteS: ORACLE.boot_write_s});
   unit.chips["internal.bin"][RL.DISPLAY_AT.type1] = 1;             // a display of type 1
-  unit.chips["internal.bin"].set(tagField("HDS272SE_1"), RLSession.TAG_AT);                     // an HDS307S: a scope of the board `parallel`
+  unit.chips["internal.bin"].set(tagField("HDS272SE_1"), RLSession.TAG_AT);                     // an HDS307S: a scope of the board `hds307s`
   unit.chips["internal.bin"].set(tagField("V8.8.2"), RLSession.VERSION_AT);
   unit.chips["option.bin"].set([0x00, 0x02]);                      // a processor with 512 KB of flash
   const originalFpga = Buffer.from(unit.chips["fpga.bin"]);
@@ -366,7 +366,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   }
 
   // A release file: the header of toolchain/package/update_file.py over five parts.
-  function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94), restore = fpgaBlob(15000, 95), board = "parallel"} = {}, loadAddress = 0x08006000) {
+  function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94), restore = fpgaBlob(15000, 95), board = "hds307s"} = {}, loadAddress = 0x08006000) {
     const parts = [loader, boot, app, fpga_a, restore], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
     head.set(new TextEncoder().encode(ORACLE.upp.magic)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(RL.UPP.LOAD_ADDRESS, loadAddress, true);
     head.set(new TextEncoder().encode(board), RL.UPP.BOARD);
@@ -376,9 +376,9 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   }
   const releaseFile = (parts) => fileOf(RELEASE, releaseBytes(parts));
 
-  // The server of the page with a release, `upps` = {board: the bytes of its file}, `updates` = {model: [board, the bytes of its Scope.upp]} or null: `get` answers like fetch, `files` may be changed (null: error 404), `asked` = the addresses.
-  function releaseServer(upps, updates = null) {
-    const rows = Object.entries(upps).map(([board, upp]) => ({name: RL.RELEASE_FILES[board], board, length: upp.length, sha256: sha256(upp)}));
+  // The server of the page with a release, `upps` = {board: the bytes of its file}, `updates` = {model: [board, the bytes of its Scope.upp]} or null, `names` = {board: the name of its file}: `get` answers like fetch, `files` may be changed (null: error 404), `asked` = the addresses.
+  function releaseServer(upps, updates = null, names = RL.RELEASE_FILES) {
+    const rows = Object.entries(upps).map(([board, upp]) => ({name: names[board], board, length: upp.length, sha256: sha256(upp)}));
     const manifest = {version: "1.2.3", app_build: "1.2.3+0123456789", files: rows}, named = rows.map(({name, board}) => [name, upps[board]]);
     if (updates) {
       manifest.loader_packages = Object.entries(updates).map(([model, [board, upp]]) => ({name: `Scope-${model}.upp`, model, board, length: upp.length, sha256: sha256(upp)}));

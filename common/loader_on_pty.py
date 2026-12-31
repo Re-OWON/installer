@@ -51,7 +51,7 @@ SHORT_AREAS = {"drive": 0x10000, "fpga_b": 0x20000}
 # rl_session.js DISPLAY_AT: a 1 in the first byte is a display of type 1, else in the second one of type 2; from the start of `cal`
 DISPLAY_TYPE_AT, TYPE_1, TYPE_2 = 0x7C, b"\1\0", b"\0\1"
 # The model tag and the version text in the area `cal` (rl_session.js TAG_AT, VERSION_AT, 20 bytes each) and those of an HDS307S, a scope of
-# the board `parallel`.
+# the board `hds307s`.
 TAG_AT, TAG_BYTES, TAG_OURS = 0x3C, 20, b"HDS272SE_1"
 VERSION_AT, VERSION_OURS = 0x14, b"V8.8.2"
 # ramloader/README.md "Commands", the reply of HELLO; the last field counts the rows
@@ -206,7 +206,7 @@ def internal_flash(layout):
     return flash
 
 
-# rl_report.js FPGA_IMAGE_BYTES, and the original image of the board `parallel` in ORIGINAL_IMAGES of rl_session.js
+# rl_report.js FPGA_IMAGE_BYTES, and the original image of the board `hds307s` in ORIGINAL_IMAGES of rl_session.js
 ORIGINAL_IMAGE_BYTES, ORIGINAL_IMAGE_CRC = 742437, 0x62732C27
 
 

@@ -61,7 +61,7 @@ async function webStockPage(opts) {
   const rig = await newUnit(), models = ["HDS307S", "HDS272S", "HDS272", "HDS242S", "HDS242"];
   rig.startsFromStock(opts);
   const p = await page(undefined, rig);
-  await p.ok(p.c.loadRelease(releaseServer({parallel: releaseBytes()}, Object.fromEntries(models.map((model) => [model, ["parallel", blob(300, 7)]]))).get));
+  await p.ok(p.c.loadRelease(releaseServer({hds307s: releaseBytes()}, Object.fromEntries(models.map((model) => [model, ["hds307s", blob(300, 7)]]))).get));
   await p.ok(p.c.connect());
   return p;
 }

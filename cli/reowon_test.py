@@ -449,14 +449,15 @@ BOARD_CASES = [   # the tag and the version of the scope, the board of the relea
     (b"HDS2102S_LS", b"V4.7.1", "hds2102_ls", False, None),
     (b"HDS2102S_LS", b"V3.0.1", "hds2102_ls", False,
      "This scope came with the original firmware V3.0.1, and Re:OWON is made only for the board with V4: nothing was written."),
-    (b"HDS2102S_LS", b"V4.7.1", "parallel", False,
+    (b"HDS2102S_LS", b"V4.7.1", "hds307s", False,
      "This scope has the model tag HDS2102S_LS, and the release file is for another board: nothing was written. Use the release file REOWON-HDS2102-HDS310S.UPP."),
     (b"HDS2102S_LS", b"V4.7.1", "hds2102_ls", True, "A file of your own does not say which board it is for: nothing was written. "
      "Use only the release file on a scope with the model tag HDS2102S_LS."),
     (b"HDS272SE_1", b"V8.8.2", "hds2102_ls", False,
      "This scope has the model tag HDS272SE_1, and the release file is for another board: nothing was written. Use the release file REOWON-HDS307S-HDS272-HDS242.UPP."),
-    (b"HDS272SE_1", b"V8.8.2", "parallel", True, None),
-    (b"HDS272SE_1", b"", "parallel", False,
+    (b"HDS272SE_1", b"V8.8.2", "hds307s", True, None),
+    (b"HDS272SE_1", b"V8.8.2", "parallel", True, None),       # a release file of 0.1.2
+    (b"HDS272SE_1", b"", "hds307s", False,
      "This scope does not name the version of its original firmware, so its board is not known: nothing was written."),
 ]
 
@@ -490,11 +491,11 @@ def original_scope(tag, version, crc):
     return unit
 
 
-# board -> the tags of its scopes (of `parallel` the one of the HDS307S), the version and the CRC-32 of the FPGA image of its original firmware
-ORIGINAL_SCOPES = {"parallel": ((b"HDS272SE_1",), b"V8.8.2", 0x62732C27),
+# board -> the tags of its scopes (of `hds307s` the one of the HDS307S), the version and the CRC-32 of the FPGA image of its original firmware
+ORIGINAL_SCOPES = {"hds307s": ((b"HDS272SE_1",), b"V8.8.2", 0x62732C27),
                    "hds2102_ls": ((b"HDS2102S_LS", b"HDS2102_LS", b"HDS2102SE_LS"), b"V4.7.1", 0x6B9C037A),
                    "hds2202_ls": ((b"HDS2202S_LS", b"HDS2202_LS", b"HDS2202SE_LS"), b"V2.5.1", 0x1A8279E0)}
-RELEASE_OF = {"parallel": "REOWON-HDS307S-HDS272-HDS242.UPP", "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP", "hds2202_ls": "REOWON-HDS2202-HDS3202S.UPP"}
+RELEASE_OF = {"hds307s": "REOWON-HDS307S-HDS272-HDS242.UPP", "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP", "hds2202_ls": "REOWON-HDS2202-HDS3202S.UPP"}
 
 
 def test_each_board_knows_its_own_original_image_only():

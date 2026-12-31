@@ -52,18 +52,21 @@ async function loadedBytes(name, get) {
   } catch (err) { throw new Failure(`The release file could not be loaded from the web (${reasonOf(err)}).`); }
 }
 
-/* The newest release as its manifest names it. `rows`: board -> the row of its file, {name, length, sha256}, for each board that RELEASE_FILES and
-   the release both have; `packages`: its list loader_packages, or none. A Failure when a manifest or a file does not come, or a file is not the one of the manifest. */
+// The rows of a list in the manifest, each with the board by its name in BOARDS.
+const rowsOf = (list) => (Array.isArray(list) ? list : []).filter(Boolean).map((row) => ({...row, board: session.boardNamed(row.board)}));
+
+/* The newest release as its manifest names it. `rows`: board -> the row of its file, {name, length, sha256}, for each board that BOARDS and
+   the release both have, whatever the name of the file; two rows of one board are a Failure; `packages`: its list loader_packages, or none. A Failure when a manifest or a file does not come, or a file is not the one of the manifest. */
 class WebRelease {
   static async open(get) {
     const text = new TextDecoder().decode(await loadedBytes("manifest.json", get));
     let manifest;
     try { manifest = JSON.parse(text); } catch { throw new Failure(NOT_THE_RELEASE); }
-    const {app_build: version, files} = manifest || {}, listed = Array.isArray(files) ? files : [];
-    const rows = Object.fromEntries(Object.entries(session.RELEASE_FILES).flatMap(([board, name]) =>
-      listed.filter((row) => row && row.board === board && row.name === name).map((row) => [board, row])));
-    if (!version || !Object.keys(rows).length) throw new Failure(NOT_THE_RELEASE);
-    return new WebRelease(get, version, rows, Array.isArray(manifest.loader_packages) ? manifest.loader_packages : []);
+    const {app_build: version, files, loader_packages: packages} = manifest || {}, listed = rowsOf(files);
+    const found = Object.keys(session.BOARDS).flatMap((board) => listed.filter((row) => row.board === board));
+    const rows = Object.fromEntries(found.map((row) => [row.board, row]));
+    if (!version || !found.length || found.length !== Object.keys(rows).length) throw new Failure(NOT_THE_RELEASE);
+    return new WebRelease(get, version, rows, rowsOf(packages));
   }
 
   constructor(get, version, rows, packages) { Object.assign(this, {get, version, rows, packages, boards: Object.keys(rows), files: {}}); }

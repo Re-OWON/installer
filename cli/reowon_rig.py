@@ -93,7 +93,7 @@ def script_beside_tool(image, script, good="", bad=""):
     return path
 
 
-def release(directory, name="REOWON.UPP", loader=LOADER, board="parallel", app_bytes=9000):
+def release(directory, name="REOWON.UPP", loader=LOADER, board="hds307s", app_bytes=9000):
     """A release file with `loader` and an app of that length for the scopes with `board`: its path and {area: bytes} of what an install writes."""
     path, _app, _fpga = make_upp(directory, name, app=made_up_app(app_bytes, 32), loader=loader, board=board)
     with open(path, "rb") as f:

@@ -593,15 +593,18 @@ const BOARDS = ofEachBoard(({update_version: version, models}) => {
 /* Board name -> the CRC-32 values of the original FPGA images (rl_report.js FPGA_IMAGE_BYTES of fpga.bin) that the pins of our image for the board
    were checked against. */
 const ORIGINAL_IMAGES = {
-  "parallel": ["62732C27"],
+  "hds307s": ["62732C27"],
   "hds2102_ls": ["6B9C037A"],
   "hds2202_ls": ["1A8279E0"]
 };
-/* Board name -> the name of its update file in a release, with the models it is for: release_pack.py writes these files, the page loads the one of its
-   scope. */
+/* Board name -> the name of its update file in a release, with the models it is for, as a sentence for the user names it: the page loads the file
+   that the manifest of the release names. */
 const RELEASE_FILES = ofEachBoard((row) => row.release_file);
 /* The release file in a sentence for the user of the page or the tool. `board`: the board of the scope, or null while no backup names its model. */
 const releaseFileOf = (board) => (board === null ? "the release file for your model" : `the release file ${RELEASE_FILES[board]}`);
+/* The board that the word in an update file or a manifest of a release names: the releases up to 0.1.2 call the board `hds307s` "parallel". Every reader
+   of such a word asks here, so BOARDS and what is compared with it have the one name. */
+const boardNamed = (word) => (word === "parallel" ? "hds307s" : word);
 // The only board that an image without a board name (a file of the user's own) is taken for.
 const UNNAMED_BOARD = table.unnamed_board;
 // Three texts in internal.bin, in the data that an install only reads: ASCII, ended by a zero. The version is that of the original firmware.
@@ -726,8 +729,8 @@ function parseUpdateFile(blob) {
   const parts = heads.map(({length}) => blob.slice(at, at += length));
   if (parts.some((part, i) => crc32(part) !== heads[i].crc)) throw new Error("image CRC");
   const [loader, bootloader, app, image, restore] = parts;
-  const name = blob.subarray(UPP.BOARD, UPP.BOARD + UPP.BOARD_BYTES), board = String.fromCharCode(...name.subarray(0, name.indexOf(0) < 0 ? name.length : name.indexOf(0)));
-  return {board, commit: toHex(blob.subarray(12, 32)), loadAddress: v.getUint32(UPP.LOAD_ADDRESS, true), loader, bootloader, app, restore,
+  const name = blob.subarray(UPP.BOARD, UPP.BOARD + UPP.BOARD_BYTES), word = String.fromCharCode(...name.subarray(0, name.indexOf(0) < 0 ? name.length : name.indexOf(0)));
+  return {board: boardNamed(word), commit: toHex(blob.subarray(12, 32)), loadAddress: v.getUint32(UPP.LOAD_ADDRESS, true), loader, bootloader, app, restore,
     fpga: {image, imageId: v.getUint16(76, true), mapRev: v.getUint16(78, true)}};
 }
 
@@ -787,7 +790,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, fpgaUnread, sameChips, wholeBackup, verifyBackup,
-  BOARDS, ORIGINAL_IMAGES, RELEASE_FILES, releaseFileOf, boardOf, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
+  BOARDS, ORIGINAL_IMAGES, RELEASE_FILES, releaseFileOf, boardNamed, boardOf, VERSION_AT, VERSION_BYTES, TAG_AT, TAG_BYTES, MODEL_AT, MODEL_BYTES, textAt, tagOf, versionOf, boardRefusal, DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_boards.js") : RLBoards);

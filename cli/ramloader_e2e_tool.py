@@ -258,7 +258,7 @@ class Bed:
 
     def release_file(self, name):
         path, fmt = os.path.join(self.work, name), reowon_rig.update_file
-        package = fmt.Package("0" * 40, APP_BASE, self.loader[0], self.boot, self.app, fmt.Fpga(self.fpga_image, 1, 1), self.restore_image, "parallel")
+        package = fmt.Package("0" * 40, APP_BASE, self.loader[0], self.boot, self.app, fmt.Fpga(self.fpga_image, 1, 1), self.restore_image, "hds307s")
         with open(path, "wb") as f:
             f.write(fmt.build(package))
         return path
@@ -297,7 +297,7 @@ class Bed:
 
     def yes_to_the_image(self, fpga):
         """The option an install needs on the FPGA flash `fpga`: slot A holds neither the image of this release file nor the original image of the
-        board `parallel`. So it is on the made-up flash of Bench."""
+        board `hds307s`. So it is on the made-up flash of Bench."""
         known = fpga.startswith(self.fpga_image) or zlib.crc32(fpga[:ORIGINAL_IMAGE_BYTES]) == ORIGINAL_IMAGE_CRC
         return [] if known else ["--unknown-original-image"]
 
