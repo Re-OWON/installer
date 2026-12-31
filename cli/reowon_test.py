@@ -133,7 +133,8 @@ def test_status_tells_what_the_loader_says():
         rows = {m[1]: (int(m[2], 16), int(m[3]), int(m[4])) for m in re.finditer(r"^  (\w+) +start 0x(\w+) length +(\d+) unit +(\d+) access \d$",
                                                                                 run.stdout, re.M)}
         assert rows == {name: area[1:] for name, area in loader.areas.items()} and set(rows) == set(wire().AREAS), rows
-        assert set(loader.kinds) == {"HELLO", "STATUS", "IMAGE"}, loader.kinds
+        assert set(loader.kinds) == {"HELLO", "STATUS", "IMAGE", "CRC", "READ"}, loader.kinds
+        assert "whole Re:OWON firmware, and the scope may be switched off. 'reowon.mjs restart' starts it" in run.stdout.splitlines()[-1], run.stdout
 
 
 def test_the_backup_holds_the_chips_and_its_manifest_describes_them():
@@ -169,7 +170,7 @@ def test_a_lost_reply_is_asked_for_again():
     with LoaderOnPty(EngineUnit(), lambda _kind, frame, count: None if count == 1 else frame) as loader:
         run = reowon(loader, "status")
         assert run.returncode == 0, run.stderr
-        assert loader.kinds == ["HELLO", "HELLO", "STATUS", "STATUS", "IMAGE", "IMAGE"], loader.kinds
+        assert loader.kinds[:6] == ["HELLO", "HELLO", "STATUS", "STATUS", "IMAGE", "IMAGE"], loader.kinds
 
 
 def test_a_wrong_byte_leaves_no_manifest():
@@ -810,6 +811,21 @@ def test_a_stop_of_an_install_says_what_is_unfinished_and_what_to_do():
             assert told == sentence, (at, told)
             assert unit.unfinished == unfinished, (at, unit.unfinished)
             assert at[0] != "BOOT" or unit.changes == [] and unit.layout() == layout, unit.changes
+
+
+def test_status_after_a_cut_update_says_that_the_install_goes_on():
+    """An owner who takes the cut scope for finished or for broken leaves it without an app."""
+    unit = EngineUnit()
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as first, LoaderOnPty(unit) as loader:
+        upp, parts = release(tmp)
+        unit.put("boot", 0, parts["boot"])
+        stopped(first, ("WRITE", 5), signal.SIGINT, "install", upp, "--backup", new_backup(first, tmp))
+        assert unit.unfinished == {"app"}, unit.unfinished
+        run = reowon(loader, "status")
+        assert run.returncode == 0, run.stderr
+        told = run.stdout.splitlines()[-1]
+        for words in ("the app unfinished: the scope may be switched off", "take a new backup into another folder, then run 'reowon.mjs install FILE --backup NEW_DIR'"):
+            assert words in told, told
 
 
 def install_after_a_stop(at, tool=None):

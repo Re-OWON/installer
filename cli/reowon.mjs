@@ -22,7 +22,7 @@ const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
                the running app, the scope in rescue mode, or a scope with an original firmware that takes the loader;
                --backup DIR: then the backup command with DIR, whose report.txt has the answers of that firmware,
                and of a running app on any board but that of the HDS307S what it says about the link to the ADC
-  status       what the loader says about itself and the scope
+  status       what the loader says about itself and the scope, what is in the flash, and what to do next
   backup DIR   every memory of the scope as files in DIR, manifest.json last; for a scope without the Re:OWON firmware,
                or one that nothing can be installed on, also report.txt, and bootloader.bin when the bootloader is not
                known; these two do not hold the serial number
@@ -78,10 +78,32 @@ function statusText(hello, status, image) {
     ...rows].join("\n");
 }
 
+const INSTALL_BEHIND_BACKUP = "'reowon.mjs backup DIR', then 'reowon.mjs install FILE --backup DIR'";
+// What `status` says of a scope with one whole firmware, by the answer of RLRestore.wholeFirmware.
+const WHOLE_NEXT = {
+  ours: "The flash holds the whole Re:OWON firmware, and the scope may be switched off. 'reowon.mjs restart' starts it; if an install or a restore was cut, " +
+    "take a new backup into another folder and run the same command again with it.",
+  original: `The flash holds the original firmware, and the scope may be switched off. To install Re:OWON, run ${INSTALL_BEHIND_BACKUP}.`,
+  loader: `The loader runs from the scope's flash, and the scope may be switched off: it then starts the loader again. To install Re:OWON, run ${INSTALL_BEHIND_BACKUP}.`,
+};
+// On a scope with a part of a firmware: an install or a restore may have stopped there.
+const EITHER_AGAIN = "take a new backup into another folder, then run 'reowon.mjs install FILE --backup NEW_DIR', or " +
+  "'reowon.mjs restore FIRST_BACKUP --backup NEW_DIR' for the original firmware";
+
+// The end of `status`: what is in the flash, whether the scope may be switched off, what to run next.
+async function nextText(session) {
+  const hint = rescueHint(session);
+  if (hint) return hint;
+  const state = await RLRestore.readUnitState(session, EITHER_AGAIN);
+  return (!state.unread && WHOLE_NEXT[RLRestore.wholeFirmware(state)]) || state.sentence;
+}
+
+const NO_BACKUP = "No backup given: take one with 'backup DIR' and name its folder with --backup DIR.";
+
 // What install needs from the disk. Everything that can be judged without the scope is judged here, before the port is opened.
 async function installInput(options, path) {
   const {blob, parts, pin} = await readRelease(path);
-  if (options.backup === undefined) throw new RLWire.Failure("No backup given: take one with 'backup DIR' and name its folder with --backup DIR.");
+  if (options.backup === undefined) throw new RLWire.Failure(NO_BACKUP);
   const backup = await new DiskFolder(options.backup).readAll();
   await RLSession.wholeBackup(backup, options.backup);
   const files = [{area: "boot", name: path, blob: parts.bootloader}, ...RLSession.updateFileAreas(path, blob).map((area) => ({area, name: path, blob}))].map((file) => ({...file, board: parts.board}));
@@ -152,6 +174,7 @@ class Writes {
 
 // What `restore` needs from the disk: both backups, judged before the port is opened.
 async function restoreInput(options, dir) {
+  if (options.backup === undefined) throw new RLWire.Failure(NO_BACKUP);
   const pin = await readPin();
   const original = await new DiskFolder(dir).readAll(), backup = await new DiskFolder(options.backup).readAll();
   const name = options["owon-file"], owonFile = name === undefined ? null : {name, blob: await fileBytes(name)};
@@ -239,7 +262,7 @@ async function rescue(session, options, _input, dir) {
 // Behind `status` and `backup`, for a scope that nothing else helps.
 function rescueHint({hello}) {
   if (!hello.ownCopy || !hello.ownCopy.mustRepeat && hello.layout() !== "unknown") return "";
-  return `${hello.ownCopy.mustRepeat ? RLRescue.LEFT_TEXT[RLRescue.LEFT.NOTHING_STARTS] : "The loader stands in the place of the original app."} 'reowon.mjs rescue DIR' puts that app back.`;
+  return `${hello.ownCopy.mustRepeat ? RLRescue.LEFT_TEXT[RLRescue.LEFT.NOTHING_STARTS] : "The loader stands in the place of the original app: the scope may be switched off, and it then starts the loader again."} 'reowon.mjs rescue DIR' puts that app back.`;
 }
 
 async function saveBackup(session, asked, dir) {
@@ -294,12 +317,13 @@ const NO_ANSWER_TWICE = "If 'status' gets no answer twice, with the USB cable pl
 const STOPPED = "Stopped: nothing was written to the scope.";
 const STOPPED_START = "Stopped: the loader may not run yet; run start again, and switch the scope off and on before it if the scope does not answer.";
 
-/* `operands`: how many; `options`: those beside --port; `complete`: whether the options make a command; `input`: what is read from the disk
+/* `operands`: how many; `options`: those beside --port; `input`: what is read from the disk
    before the port is opened ({pin} is the port's); `run` gives the last text. What a stop or a fault leaves is told by `log`, the record of
    the run, or read from the scope: `again` is then the clause that says how to go on. */
 const COMMANDS = {
   status: {operands: 0, options: {}, async run(session) {
-    return [statusText(session.hello, await session.status(), await session.link.image()), rescueHint(session)].filter(Boolean).join("\n");
+    const numbers = statusText(session.hello, await session.status(), await session.link.image());
+    return `${numbers}\n${await nextText(session)}`;
   }},
   backup: {operands: 1, options: {}, async run(session, _options, asked, dir) {
     return [await saveBackup(session, asked, dir), rescueHint(session)].filter(Boolean).join(" ");
@@ -307,7 +331,7 @@ const COMMANDS = {
   restart: {operands: 0, options: {}, run: restart},
   rescue: {operands: 1, options: {"owon-file": TEXT}, log: RescueSteps, run: rescue},
   install: {operands: 1, options: INSTALL_OPTIONS, input: installInput, log: Writes, run: install},
-  restore: {operands: 1, options: RESTORE_OPTIONS, complete: (options) => options.backup !== undefined, input: restoreInput, run: restoreRun,
+  restore: {operands: 1, options: RESTORE_OPTIONS, input: restoreInput, run: restoreRun,
     again: (options, dir) => RLRestore.toolAgain(`reowon.mjs restore ${dir} --backup NEW_DIR${options["owon-file"] ? ` --owon-file ${options["owon-file"]}` : ""}`)},
 };
 
@@ -318,7 +342,7 @@ function commandLine(argv) {
   const [name, ...operands] = parsed.positionals, options = parsed.values;
   if (!Object.hasOwn(COMMANDS, name ?? "")) return null;
   const command = COMMANDS[name], allowed = Object.keys(options).every((option) => Object.hasOwn(EVERY_COMMAND, option) || Object.hasOwn(command.options, option));
-  const known = allowed && command.operands === operands.length && !Object.values(options).includes("") && (!command.complete || command.complete(options));
+  const known = allowed && command.operands === operands.length && !Object.values(options).includes("");
   return known ? {command, operands, options} : null;
 }
 

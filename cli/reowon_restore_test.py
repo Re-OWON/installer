@@ -334,8 +334,12 @@ def test_a_low_battery_is_refused():
         assert "PROOF" not in loader.kinds, loader.kinds
 
 
-def test_a_restore_without_both_folders_is_a_wrong_command_line():
-    for args in (["restore"], ["restore", "a"], ["restore", "--backup", "b"], ["restore", "a", "b", "--backup", "c"],
+def test_a_restore_without_its_new_backup_says_so():
+    one_sentence(node(pinned_tool(running_image()), "restore", "a"), "No backup given", "--backup DIR")
+
+
+def test_a_restore_with_a_wrong_number_of_folders_is_a_wrong_command_line():
+    for args in (["restore"], ["restore", "--backup", "b"], ["restore", "a", "b", "--backup", "c"],
                  ["restore", "a", "--backup", "b", "--boot", "c"]):
         run = node(pinned_tool(running_image()), *args)
         assert run.returncode == 2 and run.stderr.startswith("usage: reowon.mjs"), (args, run.returncode, run.stderr)
@@ -393,6 +397,17 @@ def test_a_second_restore_that_writes_nothing_says_what_the_first_one_left():
         paths["now"] = new_backup(second, paths["tmp"])
         told = stopped_restore(third, paths, ("CHECK", 3))
         assert told.startswith("Stopped. " + BOOT_OPEN) and "WRITE" not in third.kinds and unit.changes == [], (told, unit.changes)
+
+
+def test_status_with_an_unfinished_bootloader_keeps_the_scope_on():
+    """A scope that is switched off here may not start again."""
+    with installed_unit() as (first, paths, unit), LoaderOnPty(unit) as loader:
+        stopped_restore(first, paths, ("WRITE", SLOT + APP + LANDED))
+        assert unit.unfinished == {"boot"}, unit.unfinished
+        run = reowon(loader, "status")
+        assert run.returncode == 0, run.stderr
+        told = run.stdout.splitlines()[-1]
+        assert told.startswith(BOOT_OPEN) and "'reowon.mjs restore FIRST_BACKUP --backup NEW_DIR'" in told and "may be switched off" not in told, told
 
 
 def test_a_link_that_is_gone_gives_the_sentence_of_a_state_that_was_not_read():

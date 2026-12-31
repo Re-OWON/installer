@@ -27,17 +27,19 @@ The page and the tool do the same.
 
 ## Install or update
 
-1. Connect the charger and the USB cable, and switch the scope on.
-2. **Start the loader**, a small program that runs in the scope until it restarts.
+The steps have the numbers of the cards on the page.
+
+1. **Connect the scope.** Connect the charger and the USB cable, and switch the scope on. Then start the loader, a small program that runs in the scope until it restarts.
    Page: press "Connect", then "Start the loader". If the page could not load the release file, or was opened from the disk, choose the release file for your model first. When the page asks, press "Connect" again and choose "HDS307S loader".
-   Tool: `node cli/reowon.mjs start FILE`
-3. **Back up the scope** into a new, empty folder (`DIR`).
-   Page: "Back up into a folder…". Tool: `node cli/reowon.mjs backup DIR`
-   On any model but the HDS307S, please send us `report.txt` from the backup folder as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues).
+   Tool: `node cli/reowon.mjs start FILE --backup DIR`. This takes the backup of step 2 too; `DIR` is a new, empty folder.
+2. **Back up the scope** into a new, empty folder.
+   Page: "Back up into a folder…". Tool: step 1 has done it; for another backup while the loader runs, `node cli/reowon.mjs backup DIR`
+   From an HDS272S, HDS272, HDS242S or HDS242 with the original firmware, and from an HDS2102S, HDS2102, HDS310S, HDS2202S, HDS2202 or HDS3202S
+   whose firmware still starts, please send us `report.txt` from the backup folder as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues).
    It does not hold the serial number. The other files do: keep them for yourself.
-4. **Install.** This takes a few minutes. The PC shows the progress, the scope does not.
+3. **Install.** This takes a few minutes. The PC shows the progress, the scope does not.
    Page: tick the box about the risk and press "Install". Tool: `node cli/reowon.mjs install FILE --backup DIR`
-5. After the first install the scope switches itself off: press the power key. After an update it restarts by itself.
+   After the first install the scope switches itself off: press the power key. After an update it restarts by itself.
    If the screen stays dark or shows RESTORE MODE, switch the scope off and on.
 
 If the installer says that your kind of display has not been tested, nothing has been written yet, and you decide whether to go on.
@@ -56,7 +58,7 @@ For an HDS307S, HDS272S, HDS272, HDS242S or HDS242, if "Start the loader" fails,
 V8 to V8.8.2. Simulated, not run on a scope. It replaces the original app **without a backup of it**: first get OWON's update file for your model
 from https://en.owon.com.cn/download.html and keep it, the way back needs it (tool: `--owon-file`).
 Take `reowon-hds307s-starter_<model>-….upp` from the [release](https://github.com/Re-OWON/firmware/releases). On the scope: System key, F4, USB: MSC. Copy the file to
-the drive as `Scope.upp`. Then System key, System, 1/2, Upgrade. After the update do "Install or update" from step 3; on the page press "Connect" first.
+the drive as `Scope.upp`. Then System key, System, 1/2, Upgrade. After the update do "Install or update" from step 2; on the page press "Connect" first.
 
 ## Your scope is not in the table above
 
@@ -97,7 +99,7 @@ The two groups have different boards: the image for one is refused on the other.
 You need the first backup, taken before the first install.
 
 1. Copy your files from the scope's drive to the PC. The original firmware may format the drive.
-2. Start the loader and take a new backup into another folder: steps 1 to 3 above.
+2. Start the loader and take a new backup into another folder: steps 1 and 2 above.
 3. Page: in card 4, choose the folder of the first backup, tick the box and press "Write the original firmware".
    Tool: `node cli/reowon.mjs restore FIRST_BACKUP --backup NEW_BACKUP`
 4. When the PC says that it is done, switch the scope off and on.
@@ -105,7 +107,7 @@ You need the first backup, taken before the first install.
 ## The scope does not start
 
 **Dark or frozen screen.** Connect the charger and the USB cable, then hold the System key while you switch the scope on. When the light of
-the Run/Stop key changes between red and green, or the PC shows a new serial port, the scope waits for the loader: do "Install or update" from step 2.
+the Run/Stop key changes between red and green, or the PC shows a new serial port, the scope waits for the loader: do "Install or update" from step 1.
 
 **The screen says RESTORE MODE, FPGA IMAGE BROKEN.** Switch the scope off and on once. If the text comes back, do "Install or update" from
 step 1; the USB connection still works.
@@ -121,6 +123,6 @@ a second try fails too, or the PC shows no port of the scope: hold the power key
 **The scope lost its power.** Start the loader again, take a new backup into another folder, and repeat the install or the way back
 from its beginning with the same files. If the scope does not start, see the section above.
 
-**Still dark, and no port on the PC.** Switch the scope off, then on with the Save key held, and try once more. If that does not help, the
+**Still dark, and no port on the PC.** Switch the scope off, then on with the Save key held, and try once more; this has not been tried on a scope yet. If that does not help, the
 scope must be opened and repaired with a debug probe (SWD) or a flash clip. A power cut in the wrong second of a write can cause this; in the last
 seconds of `rescue` (page: "Write the original app") it does.
